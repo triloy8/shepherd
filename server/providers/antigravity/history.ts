@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { HistoryTurn, ListStoredThreadsRequest, ThreadRecord } from "../../../shared/protocol/requests.js";
+import type { HistoryTurn, ListStoredThreadsRequest, ThreadRecord, ThreadTokenUsage } from "../../../shared/protocol/requests.js";
 import { paginate } from "../shared/history_pages.js";
 
 export type StoredThread = ThreadRecord & {
@@ -12,6 +12,7 @@ export type StoredThread = ThreadRecord & {
   effort: string | null;
   instructions: string;
   baselineEfforts?: Array<[string, string]>;
+  tokenUsage?: ThreadTokenUsage | null;
 };
 
 function atomicWrite(path: string, data: unknown): void {
@@ -21,7 +22,7 @@ function atomicWrite(path: string, data: unknown): void {
   catch (error) { unlinkSync(temp); throw error; }
 }
 
-export function visibleThread({ instructions: _instructions, effort: _effort, baselineEfforts: _baselineEfforts, ...thread }: StoredThread): ThreadRecord {
+export function visibleThread({ instructions: _instructions, effort: _effort, baselineEfforts: _baselineEfforts, tokenUsage: _tokenUsage, ...thread }: StoredThread): ThreadRecord {
   return thread;
 }
 

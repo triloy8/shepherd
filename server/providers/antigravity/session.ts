@@ -13,7 +13,7 @@ import { antigravityCapabilities, bypassProfile } from "./capabilities.js";
 import { assertProfile, prepareProfile, profileName, type AntigravityConfig } from "./config.js";
 import { AntigravityHistory, type StoredThread } from "./history.js";
 import { openMcpBridge, type AcpMcpBridge } from "./mcp_bridge.js";
-import { activity, configOptions, modelPage, promptContent, type Option } from "./presentation.js";
+import { activity, addUsage, configOptions, modelPage, promptContent, usageBreakdown, type Option } from "./presentation.js";
 import { AcpTurn } from "./turn.js";
 
 type Approval = { id: RpcId; replies: Map<string, unknown>; turnId: string };
@@ -44,6 +44,7 @@ export class AntigravitySession implements ThreadSession {
     private readonly tools: ProviderTools,
     private readonly running: Map<string, AntigravitySession>,
     private readonly onStop: () => void,
+    private readonly onPlan?: (plan: string | null) => void,
   ) {}
 
   get activeHistory() { return this.active?.record; }
@@ -104,6 +105,7 @@ export class AntigravitySession implements ThreadSession {
       if (!id) throw new Error("Antigravity did not return a session identity.");
       const now = Date.now() / 1000;
       const thread: StoredThread = { id, cwd, model: null, effort: null, instructions: request.instructions ?? "", createdAt: now, updatedAt: now };
+      this.observeTier(result);
       this.acceptOptions(result);
       await this.select(rpc, id, request.model, request.effort, true);
       this.bind(thread);
@@ -134,6 +136,7 @@ export class AntigravitySession implements ThreadSession {
     if (previous && this.rpcProfile !== this.profile) previous.close();
     await this.reconnect(thread, request);
     this.publish("thread.settings.changed", this.settings());
+    if (this.thread?.tokenUsage) this.publish("thread.tokenUsage.updated", { turnId: null, tokenUsage: this.thread.tokenUsage });
     return this.bootstrapInfo();
   }
 
@@ -186,6 +189,7 @@ export class AntigravitySession implements ThreadSession {
       this.finish(turn, turn.cancelRequested ? "interrupted" : turn.failure ? "failed" : "completed", turn.failure);
     };
     void rpc.request("session/prompt", { sessionId: this.currentThread().id, prompt }, 0).then(result => {
+      this.recordPromptUsage(turn.id, fields(result.usage));
       if (result.stopReason === "cancelled") turn.cancelRequested = true;
       settle();
     }, error => {
@@ -288,6 +292,7 @@ export class AntigravitySession implements ThreadSession {
     const instructions = request.instructions ?? thread.instructions;
     this.baselineEffort = new Map(thread.baselineEfforts);
     const result = await rpc.request("session/resume", this.setup(thread.cwd, instructions, thread.id));
+    this.observeTier(result);
     this.acceptOptions(result);
     await this.select(rpc, thread.id, request.model, request.effort);
     this.bind({ ...thread, instructions });
@@ -356,6 +361,8 @@ export class AntigravitySession implements ThreadSession {
     if (update.sessionUpdate === "config_option_update") {
       this.acceptOptions(update);
       if (!this.preparingTurn) this.updateSettings();
+    } else if (update.sessionUpdate === "usage_update") {
+      this.recordContextUsage(update);
     } else if (update.sessionUpdate === "session_info_update") {
       if (typeof update.title === "string" || update.title === null) this.thread.name = update.title;
       this.history.write(this.thread);
@@ -414,5 +421,47 @@ export class AntigravitySession implements ThreadSession {
     if (this.thread && !this.closed) this.eventBus.publish(bridgeEvent({
       id: randomUUID(), sessionId: this.sessionId, threadId: this.thread.id, ts: new Date().toISOString(), type, payload,
     }));
+  }
+
+  private observeTier(data: Fields): void {
+    const name = string(fields(fields(fields(data._meta).antigravity).tier).name);
+    if (name) this.onPlan?.(name);
+  }
+
+  private recordContextUsage(update: Fields): void {
+    if (!this.thread) return;
+    const used = typeof update.used === "number" && Number.isFinite(update.used) && update.used >= 0 ? update.used : null;
+    const size = typeof update.size === "number" && Number.isFinite(update.size) && update.size > 0 ? update.size : null;
+    if (used === null && size === null) return;
+    const previous = this.thread.tokenUsage;
+    const last = used !== null && used > 0
+      ? {
+          inputTokens: previous?.last?.inputTokens ?? null,
+          cacheReadInputTokens: previous?.last?.cacheReadInputTokens ?? null,
+          cacheWriteInputTokens: previous?.last?.cacheWriteInputTokens ?? null,
+          outputTokens: previous?.last?.outputTokens ?? null,
+          reasoningOutputTokens: previous?.last?.reasoningOutputTokens ?? null,
+          totalTokens: used,
+        }
+      : previous?.last ?? null;
+    const tokenUsage = { last, total: previous?.total ?? null, contextWindow: size ?? previous?.contextWindow ?? null };
+    this.thread.tokenUsage = tokenUsage;
+    this.history.write(this.thread);
+    this.publish("thread.tokenUsage.updated", { turnId: this.active?.id ?? null, tokenUsage });
+  }
+
+  private recordPromptUsage(turnId: string, data: Fields): void {
+    if (!this.thread) return;
+    const last = usageBreakdown(data);
+    if (!last) return;
+    const previous = this.thread.tokenUsage;
+    const tokenUsage = {
+      last,
+      total: addUsage(previous?.total ?? null, last),
+      contextWindow: previous?.contextWindow ?? null,
+    };
+    this.thread.tokenUsage = tokenUsage;
+    this.history.write(this.thread);
+    this.publish("thread.tokenUsage.updated", { turnId, tokenUsage });
   }
 }

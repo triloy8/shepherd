@@ -1,5 +1,5 @@
 import { commandResult, type Activity } from "../../../shared/protocol/activity.js";
-import type { ListModelsRequest, ListModelsResponse } from "../../../shared/protocol/requests.js";
+import type { ListModelsRequest, ListModelsResponse, TokenUsageBreakdown } from "../../../shared/protocol/requests.js";
 import type { UserInput } from "../../../shared/protocol/user_input.js";
 import { UnsupportedProviderOperationError } from "../../ports/provider_session.js";
 import { paginate } from "../shared/history_pages.js";
@@ -74,4 +74,33 @@ export function modelPage(options: Option[], images: boolean, request: ListModel
     defaultEffort: row.value === model?.current ? defaultEffortId : null,
   })), request);
   return { data: page.data, nextCursor: page.nextCursor };
+}
+
+const tokenCount = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+
+export function usageBreakdown(data: Fields): TokenUsageBreakdown | null {
+  const breakdown: TokenUsageBreakdown = {
+    inputTokens: tokenCount(data.inputTokens),
+    cacheReadInputTokens: tokenCount(data.cachedReadTokens),
+    cacheWriteInputTokens: tokenCount(data.cachedWriteTokens),
+    outputTokens: tokenCount(data.outputTokens),
+    reasoningOutputTokens: tokenCount(data.thoughtTokens),
+    totalTokens: tokenCount(data.totalTokens),
+  };
+  return Object.values(breakdown).some(value => value !== null) ? breakdown : null;
+}
+
+const sumCounts = (left: number | null, right: number | null): number | null =>
+  left === null ? right : right === null ? left : left + right;
+
+export function addUsage(previous: TokenUsageBreakdown | null, next: TokenUsageBreakdown): TokenUsageBreakdown {
+  if (!previous) return { ...next };
+  return {
+    inputTokens: sumCounts(previous.inputTokens, next.inputTokens),
+    cacheReadInputTokens: sumCounts(previous.cacheReadInputTokens, next.cacheReadInputTokens),
+    cacheWriteInputTokens: sumCounts(previous.cacheWriteInputTokens, next.cacheWriteInputTokens),
+    outputTokens: sumCounts(previous.outputTokens, next.outputTokens),
+    reasoningOutputTokens: sumCounts(previous.reasoningOutputTokens, next.reasoningOutputTokens),
+    totalTokens: sumCounts(previous.totalTokens, next.totalTokens),
+  };
 }

@@ -16,6 +16,7 @@ import { ClaudeModelCache } from "../providers/claude/model_cache.js";
 import { assembleProviderServices, describeThreadDefaults, type ProviderRegistration } from "./provider_registration.js";
 import type { ThreadDefaults } from "../../shared/protocol/provider_support.js";
 import { resolveProfile } from "../../shared/protocol/execution_policy.js";
+import { AntigravityAccount } from "../providers/antigravity/account.js";
 import { AntigravityProvider } from "../providers/antigravity/provider.js";
 import { antigravityCapabilities } from "../providers/antigravity/capabilities.js";
 
@@ -59,8 +60,15 @@ const definitions: readonly Definition[] = [
   {
     id: "antigravity", displayName: "Antigravity", capabilities: antigravityCapabilities,
     register(stateDirectory) {
-      const provider = new AntigravityProvider(join(stateDirectory, "antigravity"));
-      return { provider, hasStoredThreads: (_id, request) => !request.archived, ownsStoredThread: id => provider.ownsStoredThread(id) };
+      const account = new AntigravityAccount();
+      const provider = new AntigravityProvider(join(stateDirectory, "antigravity"), undefined, plan => account.observePlan(plan));
+      return {
+        provider,
+        account: { read: refresh => account.read(refresh) },
+        hasStoredThreads: (_id, request) => !request.archived,
+        ownsStoredThread: id => provider.ownsStoredThread(id),
+        shutdown: () => account.stop(),
+      };
     },
   },
 ];

@@ -13,14 +13,18 @@ export class AntigravityProvider implements Provider {
   private readonly sessions = new Set<AntigravitySession>();
   private readonly running = new Map<string, AntigravitySession>();
 
-  constructor(directory: string, private readonly config: AntigravityConfig = antigravityConfig()) {
+  constructor(
+    directory: string,
+    private readonly config: AntigravityConfig = antigravityConfig(),
+    private readonly onPlan?: (plan: string | null) => void,
+  ) {
     this.history = new AntigravityHistory(directory);
   }
 
   ownsStoredThread(id: string): boolean { return this.history.owns(id); }
 
   openSession(tools: ProviderTools): AntigravitySession {
-    const session = new AntigravitySession(this.history, this.config, tools, this.running, () => this.sessions.delete(session));
+    const session = new AntigravitySession(this.history, this.config, tools, this.running, () => this.sessions.delete(session), this.onPlan);
     this.sessions.add(session);
     return session;
   }

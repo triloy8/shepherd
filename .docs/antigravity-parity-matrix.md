@@ -63,7 +63,7 @@ provider contract. **Deferred** means the control is unavailable in this release
 | Execution policy | Google documents `--dangerously-skip-permissions`, native permission rules, and an optional terminal sandbox. [Google ACP flags](https://antigravity.google/docs/ide/extensions/acp#flags) · [Antigravity permissions](https://antigravity.google/docs/cli-permissions) | **Implemented with limits.** `bypass` launches `agy acp --dangerously-skip-permissions`; `provider_default` leaves native permissions in effect. Shepherd refuses stricter policies. |
 | Structured questions | Google documents ACP elicitation forms and a chat fallback. [Google ACP features](https://antigravity.google/docs/ide/extensions/acp) | **Deferred.** Verify the elicitation payload and answer lifecycle before enabling dedicated forms. |
 | Fork, rename, archive, revert, compaction, skill management, workspace changes | Google documents session lifecycle and native customization. ACP sets the working directory during setup. [Google ACP sessions](https://antigravity.google/docs/ide/extensions/acp#sessions) · [ACP session metadata](https://agentclientprotocol.com/protocol/v1/session-list#updating-session-metadata) · [Google Antigravity FAQ](https://antigravity.google/docs/faq) | **Deferred.** Create each thread in its intended workspace. Defer moving an existing thread and importing sessions created in other clients. |
-| Account allowance, resets, and context usage | ACP defines optional session usage updates. Account allowance and reset semantics need separate evidence. [ACP prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn) | **Deferred.** Add each control when Antigravity supplies the corresponding data or operation. |
+| Account allowance and context usage | ACP emits `usage_update` context fill and `session/prompt` token breakdowns; `agy usage --json` reports subscription quota windows. [ACP prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn) | **Implemented.** Stream and persist per-conversation context/token usage (`thread.tokenUsage.updated`) and report global quota windows through `agy usage --json`. Banked resets remain unsupported. |
 
 ## Implementation constraints
 
@@ -79,7 +79,8 @@ provider contract. **Deferred** means the control is unavailable in this release
   [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup)
 - **Capabilities.** Model discovery starts after conversation creation.
   The adapter validates image input and choices against the current ACP
-  session. The account and context panels have no Antigravity usage data.
+  session. Context usage comes from ACP `usage_update` and `session/prompt`
+  results, and account quota windows come from `agy usage --json`.
   [ACP session options](https://agentclientprotocol.com/protocol/v1/session-config-options)
 - **Shepherd Swarm.** The adapter installs its restricted `shepherd` agent at
   `~/.gemini/config/agents/shepherd.md` on first use if needed. It verifies

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationService } from "../server/core/conversation/conversation_service.js";
+import { AntigravityAccount, mapAntigravityUsage } from "../server/providers/antigravity/account.js";
 import { AntigravityProvider } from "../server/providers/antigravity/provider.js";
 import { antigravityConfig, profileContents, profileFile } from "../server/providers/antigravity/config.js";
 import { ProviderUnavailableError } from "../server/ports/provider_session.js";
@@ -66,6 +67,11 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     expect((await until("turn.completed")).payload.turnId).toBe(turnId);
     expect(app.getThreadModel(threadId).currentModel).toBe("gemini-4-neon");
     expect((await app.getThreadEffort(threadId)).currentEffort).toBe("high");
+    expect((await app.readThreadTokenUsage(threadId)).tokenUsage).toEqual({
+      last: { inputTokens: 1450, cacheReadInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 50, reasoningOutputTokens: 10, totalTokens: 1500 },
+      total: { inputTokens: 1450, cacheReadInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 50, reasoningOutputTokens: 10, totalTokens: 1500 },
+      contextWindow: 1048576,
+    });
     const completed = (await app.listThreadTurns(threadId, {})).data[0]!;
     expect(completed.items.map(item => item.type)).toEqual(["user_message", "assistant_message", "activity", "assistant_message"]);
     expect(completed.items.at(-1)).toMatchObject({ text: "done", phase: "final" });
@@ -83,6 +89,8 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     const page = await app.listStoredThreads({ cwd: workspace, searchTerm: "run a probe" });
     expect(page.threads.map(thread => thread.threadId)).toEqual([threadId]);
     await app.resumeThread(threadId, { cwd: workspace, instructions: "resumed guidance" });
+    expect((await app.readThreadTokenUsage(threadId)).tokenUsage?.contextWindow).toBe(1048576);
+    expect((await app.readThreadTokenUsage(threadId)).tokenUsage?.last?.totalTokens).toBe(1500);
     const saved = await app.listThreadTurns(threadId, {});
     expect(saved.data[0]?.status).toBe("interrupted");
     expect(saved.data[1]).toEqual(completed);
@@ -182,3 +190,59 @@ test("Antigravity supports AGY_MODEL/AGY_EFFORT overrides, MCP tools, inline ima
     await expect(app.createThread({ cwd: shadowed, instructions: "manager guidance" })).rejects.toThrow("conflicting Shepherd Antigravity agent");
   } finally { app.stopAll(); rmSync(root, { force: true, recursive: true }); }
 }, 18_000);
+
+test("Antigravity account usage maps quota windows, filters epoch resets, caches and degrades to stale on error", async () => {
+  const sample = {
+    status: "SUCCESS",
+    command: {
+      name: "usage",
+      data: {
+        groups: [
+          {
+            name: "Gemini Models",
+            buckets: [
+              { id: "gemini-weekly", name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.96637, reset_time: "2026-12-12T09:28:35Z" },
+              { id: "gemini-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 0.86918, reset_time: "2026-12-05T14:28:35Z" },
+            ],
+          },
+          {
+            name: "Claude and GPT models",
+            buckets: [
+              { id: "3p-5h", name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" },
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const mapped = mapAntigravityUsage(sample, "Google AI Pro", 1_700_000_000);
+  expect(mapped.availability).toBe("available");
+  expect(mapped.account.plan).toBe("Google AI Pro");
+  expect(mapped.ordinaryUsageAllowed).toBe(true);
+  expect(mapped.windows.map(w => ({ id: w.id, subtitle: w.subtitle, usedPercent: w.usedPercent, resetsAt: w.resetsAt }))).toEqual([
+    { id: "gemini-5h", subtitle: "5-hour window", usedPercent: 13.1, resetsAt: Date.parse("2026-12-05T14:28:35Z") / 1000 },
+    { id: "gemini-weekly", subtitle: "Weekly window", usedPercent: 3.4, resetsAt: Date.parse("2026-12-12T09:28:35Z") / 1000 },
+    { id: "3p-5h", subtitle: "5-hour window", usedPercent: 0, resetsAt: null },
+  ]);
+
+  let calls = 0;
+  let failNext = false;
+  const account = new AntigravityAccount(antigravityConfig({ AGY_EXECUTABLE: "/bin/true" }), async () => {
+    calls++;
+    if (failNext) throw new Error("network down");
+    return sample;
+  });
+  account.observePlan("Google AI Pro");
+  const first = await account.read();
+  const cached = await account.read();
+  expect(calls).toBe(1);
+  expect(cached.account.plan).toBe("Google AI Pro");
+  expect(first.windows).toHaveLength(3);
+
+  failNext = true;
+  const stale = await account.read(true);
+  expect(calls).toBe(2);
+  expect(stale.stale).toBe(true);
+  expect(stale.windows.every(w => w.stale)).toBe(true);
+  account.stop();
+});

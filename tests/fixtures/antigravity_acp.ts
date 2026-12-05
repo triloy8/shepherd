@@ -38,7 +38,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         mcpUrl = params.mcpServers[0].url;
       }
       assert.equal(params._meta.antigravity.systemPrompt.append, method === "session/new" ? "manager guidance" : "resumed guidance");
-      respond({ sessionId, configOptions: options });
+      respond({ sessionId, configOptions: options, _meta: { antigravity: { tier: { name: "Google AI Pro", id: "g1-pro-tier" } } } });
       break;
     case "session/set_config_option":
       options.find(option => option.id === params.configId)!.currentValue = params.value;
@@ -90,7 +90,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       if (skipPermissions) {
         update({ sessionUpdate: "tool_call_update", toolCallId: toolCall.toolCallId, status: "completed" });
         update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } });
-        respond({ stopReason: "end_turn" });
+        update({ sessionUpdate: "usage_update", used: 2148, size: 1048576 });
+        respond({ stopReason: "end_turn", usage: { inputTokens: 2125, outputTokens: 23, cachedReadTokens: 100, cachedWriteTokens: 0, thoughtTokens: 21, totalTokens: 2148 } });
         active = undefined;
         break;
       }
@@ -113,7 +114,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       const allowed = result.outcome.outcome === "selected" && result.outcome.optionId === "yes";
       update({ sessionUpdate: "tool_call_update", toolCallId: `tool-${turn}`, status: allowed ? "completed" : "failed" });
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: allowed ? "done" : "denied" } });
-      send({ id: active, result: { stopReason: "end_turn" } });
+      update({ sessionUpdate: "usage_update", used: 1500, size: 1048576 });
+      send({ id: active, result: { stopReason: "end_turn", usage: { inputTokens: 1450, outputTokens: 50, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 10, totalTokens: 1500 } } });
       active = undefined;
     }
   }

@@ -7,6 +7,13 @@ export class UnsupportedProviderOperationError extends Error {
   constructor(provider: string, operation: string) { super(`${provider} provider does not support ${operation}.`); }
 }
 
+export class ProviderApprovalPendingError extends Error {
+  constructor() { super("Answer the pending tool approval before sending a follow-up."); }
+}
+
+/** Expected setup or authentication failure with a message suitable for an operator. */
+export class ProviderUnavailableError extends Error {}
+
 /** Host-wide preferences. `policy: null` leaves each agent's own configured defaults. */
 export type ThreadDefaults = { policy?: ExecutionPolicy | null };
 

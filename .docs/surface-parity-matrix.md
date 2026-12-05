@@ -28,25 +28,26 @@ inventories are the [Codex parity matrix](codex-parity-matrix.md) and
 [Claude parity matrix](claude-parity-matrix.md). The surface rows below describe
 available workflows; provider capabilities can restrict an individual conversation.
 They must not be read as a promise that every row is available with Claude.
+The [Antigravity parity matrix](antigravity-parity-matrix.md) details the
+provider's ACP coverage and verification limits.
 
-| Feature | Codex | Claude | Surface consequence |
-| --- | --- | --- | --- |
-| Create with an explicit provider | Default unless `SHEPHERD_DEFAULT_PROVIDER` names another agent | Web, Discord and API choice | Web Agent picker and Discord `!newthread [provider]`; both use the configured default agent when none is named |
-| Resume/fork with saved provider | Yes | Yes | Identity is preserved; no in-place provider switch |
-| Text/images, follow-ups, interruption | Yes | Yes, with adapter input/queue limits | Shared controls; see each provider inventory for limits |
-| Tool approvals | Yes | Yes, native permission mapping differs | Shared decision cards; not identical sandbox/policy semantics |
-| Tool call detail | Command text, file summaries, tool names; no output | Tool name and input detail while running; shared activity detail in history | The web UI retains its main timeline; providers supply shared activity records |
-| Structured questions | Yes | Yes | Web supports multiple selections; Discord redirects any question set with a multiple-selection or secret question, or more than five questions, to web |
-| Stored history and metadata actions | Yes | Yes, from each provider's own sessions | Shared navigation, rename, archive, restore, and detach |
-| Model and effort controls | Yes | Yes, model-dependent | Discovery follows the conversation provider, or the default agent when there is no conversation |
-| Manual compaction | Yes | No | Disabled in the web context dialog for Claude and hidden in Discord `!help`; unsupported calls rejected |
-| Turn-based conversation revert | Yes | No | Hidden for Claude in web; unsupported calls rejected |
-| Skill discovery and toggles | Yes | No | Hidden for Claude in web and Discord `!help`; native Claude skill loading is separate |
-| Execution policy selection | Host configuration (`SHEPHERD_POLICY`) | Host configuration (`SHEPHERD_POLICY`) | With an explicit host policy, each conversation uses its agent's least restrictive profile within it; an agent with no such profile is refused. The default `provider_default` leaves each agent's own configured defaults. Policy never loosens |
-| Sidebar account usage and resets | Codex account and resets | Claude account allowances | Main dialog styling with a neutral provider selector and account allowances; resets appear only when supported |
-| Context-window percentage | When reported | Yes, from the SDK model context window | Shown beside the web composer for both providers when usage is reported; the context dialog shows the underlying token counts |
+| Feature | Codex | Claude | Antigravity | Surface consequence |
+| --- | --- | --- | --- | --- |
+| Create with an explicit provider | Default unless `SHEPHERD_DEFAULT_PROVIDER` names another agent | Web, Discord and API choice | Yes | Web Agent picker and Discord `!newthread [provider]`; both use the configured default agent when none is named |
+| Resume/fork with saved provider | Yes | Yes | Resume only | Identity is preserved; no in-place provider switch |
+| Text/images, follow-ups, interruption | Yes | Yes, with adapter input/queue limits | Yes | Shared controls; see each provider inventory for limits |
+| Tool approvals | Yes | Yes, native permission mapping differs | Yes | Shared decision cards; not identical sandbox/policy semantics |
+| Tool call detail | Command text, file summaries, tool names; no output | Tool name and input detail while running; shared activity detail in history | Yes | The web UI retains its main timeline; providers supply shared activity records |
+| Structured questions | Yes | Yes | Deferred | Web supports multiple selections; Discord redirects any question set with a multiple-selection or secret question, or more than five questions, to web |
+| Stored history and metadata actions | Yes | Yes, from each provider's own sessions | History for Shepherd-created sessions | Shared navigation, rename, archive, restore, and detach |
+| Model and effort controls | Yes | Yes, model-dependent | Yes, for loaded conversations | Discovery follows the conversation provider, or the default agent when there is no conversation |
+| Manual compaction | Yes | No | Deferred | Disabled in the web context dialog for Claude and hidden in Discord `!help`; unsupported calls rejected |
+| Turn-based conversation revert | Yes | No | Deferred | Hidden for Claude in web; unsupported calls rejected |
+| Skill discovery and toggles | Yes | No | Deferred | Hidden for Claude in web and Discord `!help`; native Claude skill loading is separate |
+| Execution policy selection | Host configuration (`SHEPHERD_POLICY`) | Host configuration (`SHEPHERD_POLICY`) | Native permissions, stricter host policies refused | With an explicit host policy, each conversation uses its agent's least restrictive profile within it; an agent with no such profile is refused. The default `provider_default` leaves each agent's own configured defaults. Policy never loosens |
+| Sidebar account usage and resets | Codex account and resets | Claude account allowances | Deferred | Main dialog styling with a neutral provider selector and account allowances; resets appear only when supported |
+| Context-window percentage | When reported | Yes, from the SDK model context window | Deferred | Shown beside the web composer when usage is reported. The context dialog shows the underlying token counts |
 
-These are implemented distinctions, not approval for every missing feature.
 Account-limit reporting uses host accounts. It does not assign a separate
 allowance to each conversation, and context tokens do not determine subscription
 quota. Discord `!limits [provider]` reads the named agent's account, otherwise the

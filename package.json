@@ -1,8 +1,10 @@
 {
   "type": "module",
   "scripts": {
-    "build": "bun run build:ui && tsc -p tsconfig.server.json",
+    "build": "bun run build:ui && bun run build:server",
+    "build:server": "tsc -p tsconfig.server.json",
     "check": "bun run build && tsc -p tests/tsconfig.contracts.json",
+    "check:server": "bun run build:server && tsc -p tests/tsconfig.contracts.json",
     "test": "bun test --timeout 30000",
     "start": "bun run server/main.ts",
     "dev": "bun run build && bun run start",

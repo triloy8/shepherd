@@ -6,7 +6,7 @@ model settings, and host operations. Run either surface or both in one process.
 
 You can send text and images, follow agent activity, approve actions, answer questions, switch
 conversations, and manage the host without opening a terminal for each turn.
-Provider adapters use `codex app-server` and the Claude Agent SDK behind the same application interface.
+Provider adapters use `codex app-server`, the Claude Agent SDK, and Antigravity ACP behind the same application interface.
 
 For existing installations, rename common policy settings before deploying this branch;
 see [provider configuration](.docs/provider-abstraction.md#configuration-and-persistence).
@@ -98,7 +98,7 @@ Shepherd refuses to start while either is set. `bypass` + `unrestricted` becomes
 `SHEPHERD_POLICY=bypass`, and `review_sensitive` + `workspace_write` becomes
 `SHEPHERD_POLICY=workspace`.
 
-Choose **Codex** or **Claude** in the web UI's new-conversation dialog. The choice
+Choose a registered agent in the web UI's new-conversation dialog. The choice
 belongs to the conversation; resume and fork preserve it. Codex is the default
 unless `SHEPHERD_DEFAULT_PROVIDER=claude` is set; the dialog preselects the default and
 Discord's `!newthread` uses it when no agent is named. Core/API callers can pass
@@ -174,7 +174,7 @@ User message attachments and provider-managed external MCP tools use separate pa
 
 Claude supports text and image messages, streaming, follow-up input, interruption,
 approvals, structured questions (including multiple selections), model/effort selection, stored history, rename, archive, resume, fork,
-and Shepherd dynamic tools through MCP. `SHEPHERD_POLICY` applies to both providers:
+and Shepherd dynamic tools through MCP. Claude maps `SHEPHERD_POLICY` to native modes:
 `bypass` runs Claude with permission bypass; `review` uses Claude's `default` permission mode,
 which asks through Shepherd before tools its rules do not allow; `workspace` and `read_only`
 use plan mode, which makes no changes; `provider_default` sets no mode, so Claude applies the
@@ -208,6 +208,32 @@ Install the shared GitHub and browser skills using the
 covers the private GitHub identity and repository policy. Claude conversations
 also need `~/.claude/skills` to be a symbolic link to the shared skills
 directory; see [Claude Code discovery](.docs/shared-skills-location.md#claude-code-discovery).
+
+### Antigravity
+
+Install the official Antigravity 1.x CLI (1.5.25 or later) and run `agy acp --login` as the OS user
+running Shepherd. The adapter uses `~/.local/bin/agy` unless
+`AGY_EXECUTABLE` names an absolute path. New conversations default to
+`gemini-4-neon` with `medium` thinking effort (`AGY_MODEL` and `AGY_EFFORT`
+override them). Choose **Antigravity** in Web or `!newthread antigravity` in
+Discord. Only the account holder should have access to a Shepherd instance
+using their personal login.
+
+Shepherd uses a restricted agent profile at `~/.gemini/config/agents/shepherd.md`
+(installed automatically on first use) for native tools and its own Swarm
+implementation for delegation. `SHEPHERD_POLICY=bypass` launches `agy acp`
+with `--dangerously-skip-permissions`; `SHEPHERD_POLICY=provider_default`
+uses Antigravity's native permissions. Shepherd rejects stricter policies
+for this provider.
+
+Host-local provider files outside the repository checkout (preserve or re-create
+when migrating a host):
+
+- `~/.shepherd/providers/` (or `SHEPHERD_PROVIDER_STATE_DIR`): Shepherd thread bindings and Antigravity conversation history.
+- `~/.gemini/config/agents/shepherd.md`: Shepherd-managed Antigravity agent profile (auto-created on first run; must match Shepherd's expected contents).
+- `~/.gemini/` (`agy` login/settings), `~/.claude/` (or `CLAUDE_CONFIG_DIR`), and `~/.codex/`: native CLI credentials, sessions, and provider configuration.
+
+[Antigravity parity matrix](.docs/antigravity-parity-matrix.md)
 
 ### Discord
 
@@ -449,6 +475,7 @@ route lifetime, and delivery behavior.
 
 - [Codex parity matrix](.docs/codex-parity-matrix.md)
 - [Claude parity matrix](.docs/claude-parity-matrix.md)
+- [Antigravity parity matrix](.docs/antigravity-parity-matrix.md)
 - [Surface parity matrix](.docs/surface-parity-matrix.md)
 - [Surface selection and lifecycle](.docs/surface-launch.md)
 - [Web API and private access](.docs/web-api.md)

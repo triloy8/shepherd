@@ -102,4 +102,4 @@ export interface ThreadSession extends ProviderExecution {
   writeSkillConfig?(request: Protocol.SkillsConfigWriteRequest): Promise<Protocol.SkillsConfigWriteResponse>;
 }
 
-export { UnsupportedProviderOperationError } from "../../shared/protocol/provider_support.js";
+export { ProviderApprovalPendingError, ProviderUnavailableError, UnsupportedProviderOperationError } from "../../shared/protocol/provider_support.js";

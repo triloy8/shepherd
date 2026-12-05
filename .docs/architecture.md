@@ -76,10 +76,16 @@ composition names and registers the installed providers.
   for rename, archive and fork. Subagent transcripts join their delegation.
   `permissions.ts` maps profiles to permission modes, and `mcp_bridge.ts` exposes
   application tools.
-- **Provider support** (`providers/shared/`): approval choice tokens.
+- **Antigravity** (`providers/antigravity/`): `session.ts` runs the official
+  ACP subprocess and translates its settings, permissions, and updates.
+  `history.ts` stores Shepherd-created conversations and normalized turns.
+  `mcp_bridge.ts` binds application tools to the active session.
+- **Provider support** (`providers/shared/`): approval choice tokens,
+  history pagination, and application MCP tool handlers.
 
 See [provider adapters](provider-abstraction.md) for the complete boundary, and the
-[Codex](codex-parity-matrix.md) and [Claude](claude-parity-matrix.md) parity matrices.
+[Codex](codex-parity-matrix.md), [Claude](claude-parity-matrix.md), and
+[Antigravity](antigravity-parity-matrix.md) parity matrices.
 
 ## Core
 

@@ -2,7 +2,7 @@ import type { SurfaceConversation } from "../../../shared/protocol/conversation.
 import type { BridgeEvent } from "../../../shared/protocol/events.js";
 import { Buffer } from "node:buffer";
 import { UnsupportedModelInputError } from "../../../shared/protocol/model_capabilities.js";
-import { UnsupportedProviderOperationError } from "../../ports/provider_session.js";
+import { ProviderApprovalPendingError, ProviderUnavailableError, UnsupportedProviderOperationError } from "../../ports/provider_session.js";
 import type { AgentProvider, EffortSelection } from "../../../shared/protocol/requests.js";
 import { presentHistoryItem } from "./browser_history.js";
 import { readImageInputs, WEB_MESSAGE_MAX_BODY_BYTES } from "./browser_image_input.js";
@@ -351,6 +351,8 @@ export class WebSurfaceApi {
     } catch (error) {
       if (error instanceof UnsupportedModelInputError) return fail(422, "unsupported_model_input", error.message);
       if (error instanceof UnsupportedProviderOperationError) return fail(422, "unsupported_provider_operation", error.message);
+      if (error instanceof ProviderApprovalPendingError) return fail(409, "approval_pending", error.message);
+      if (error instanceof ProviderUnavailableError) return fail(503, "provider_unavailable", error.message);
       if (error instanceof WebRequestError) return fail(error.status, error.code, error.message);
       if (error instanceof BodyTooLargeError) return fail(413, "body_too_large", `Request body exceeds ${formatBytes(error.maxBytes)}.`);
       if (error instanceof ThreadBindingConflictError) return fail(409, "thread_in_use", error.message);

@@ -11,6 +11,7 @@ const layers: Array<{ name: string; paths: string[]; may: string[] }> = [
   { name: "provider-support", paths: ["server/providers/shared"], may: ["ports", "protocol"] },
   { name: "provider:claude", paths: ["server/providers/claude"], may: ["provider-support", "ports", "protocol"] },
   { name: "provider:codex", paths: ["server/providers/codex"], may: ["provider-support", "ports", "protocol"] },
+  { name: "provider:antigravity", paths: ["server/providers/antigravity"], may: ["provider-support", "ports", "protocol"] },
   { name: "config", paths: ["server/config"], may: ["protocol"] },
   { name: "storage", paths: ["server/storage"], may: ["ports", "protocol"] },
   // Core's sub-layers, lowest first. Conversation is the heart; signals and lifecycle build on

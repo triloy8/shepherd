@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { stripVTControlCharacters } from "node:util";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -175,13 +176,14 @@ export class DeploymentService {
     const deployedCommit = await this.readCommit("FETCH_HEAD");
     const changed = previousCommit !== deployedCommit;
 
+    const uiBuildRequired = await this.requiresUiBuild(previousCommit, deployedCommit, changed);
     if (changed) {
       await this.git(["checkout", "--quiet", "--detach", deployedCommit]);
     }
 
     try {
       await this.run("bun", ["install", "--frozen-lockfile"]);
-      await this.run("bun", ["run", "check"]);
+      await this.run("bun", ["run", uiBuildRequired ? "check" : "check:server"]);
       await this.run("bun", ["run", "check:config"]);
       await this.run("bun", ["test", "--timeout", "30000"]);
     } catch (error) {
@@ -192,8 +194,8 @@ export class DeploymentService {
       try {
         await this.git(["checkout", "--quiet", "--detach", previousCommit]);
         await this.run("bun", ["install", "--frozen-lockfile"]);
-        // Restore generated artifacts (including UI assets) with the restored source.
-        await this.run("bun", ["run", "build"]);
+        // Restore generated artifacts (including UI assets when rebuilt) with the restored source.
+        await this.run("bun", ["run", uiBuildRequired ? "build" : "build:server"]);
       } catch (rollbackError) {
         throw new Error(
           [
@@ -215,6 +217,17 @@ export class DeploymentService {
       changed,
       target,
     };
+  }
+
+  private async requiresUiBuild(previousCommit: string, deployedCommit: string, changed: boolean): Promise<boolean> {
+    if (!existsSync(path.join(this.projectDir, "ui", "dist", "index.html"))) return true;
+    if (!changed) return false;
+    try {
+      const diff = await this.git(["diff", "--name-only", previousCommit, deployedCommit, "--", "ui", "shared", "package.json", "bun.lock"]);
+      return diff.trim().length > 0;
+    } catch {
+      return true;
+    }
   }
 
   private async readCommit(ref: string): Promise<string> {

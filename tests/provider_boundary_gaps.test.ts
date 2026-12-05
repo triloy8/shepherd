@@ -406,9 +406,11 @@ test("startup notices name each installed agent that cannot apply SHEPHERD_POLIC
   expect(threadDefaultNotices({ policy: POLICY_PRESETS.workspace })).toEqual([
     expect.stringContaining('Codex has no mode matching SHEPHERD_POLICY (writes=workspace, network=any, review=risky) exactly; its conversations use the stricter "Workspace writes, asks when needed"'),
     expect.stringContaining('Claude has no mode matching SHEPHERD_POLICY (writes=workspace, network=any, review=risky) exactly; its conversations use the stricter "Plan without changes"'),
+    expect.stringContaining("Antigravity has no mode within SHEPHERD_POLICY (writes=workspace, network=any, review=risky); Shepherd refuses to start or resume its conversations"),
   ]);
   expect(threadDefaultNotices({ policy: { writes: "none", network: "none", review: "risky" } })).toEqual([
     expect.stringContaining("Claude has no mode within SHEPHERD_POLICY (writes=none, network=none, review=risky); Shepherd refuses to start or resume its conversations"),
+    expect.stringContaining("Antigravity has no mode within SHEPHERD_POLICY (writes=none, network=none, review=risky); Shepherd refuses to start or resume its conversations"),
   ]);
 });
 

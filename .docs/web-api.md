@@ -115,7 +115,8 @@ Fork inherits the source handle's project target internally, including restored
 absolute local workspace targets.
 
 Messages follow the same submit/steer policy as Discord: a message during an
-active turn steers it. HTTP completion acknowledges routing, not completion of
+active turn steers it. Providers that need a permission decision before steering
+return `409 approval_pending`. HTTP completion acknowledges routing, not completion of
 the agent's response. Use events/history to follow the result. The messages endpoint has no
 idempotency key: do not blindly retry a message after losing its HTTP
 response; inspect state/history first. Competing mutations on one handle return

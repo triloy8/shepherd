@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HistoryTurn, ListStoredThreadsRequest, ThreadRecord, ThreadTokenUsage } from "../../../shared/protocol/requests.js";
 import { paginate } from "../shared/history_pages.js";
@@ -13,6 +13,7 @@ export type StoredThread = ThreadRecord & {
   instructions: string;
   baselineEfforts?: Array<[string, string]>;
   tokenUsage?: ThreadTokenUsage | null;
+  archived?: boolean;
 };
 
 function atomicWrite(path: string, data: unknown): void {
@@ -22,7 +23,7 @@ function atomicWrite(path: string, data: unknown): void {
   catch (error) { unlinkSync(temp); throw error; }
 }
 
-export function visibleThread({ instructions: _instructions, effort: _effort, baselineEfforts: _baselineEfforts, tokenUsage: _tokenUsage, ...thread }: StoredThread): ThreadRecord {
+export function visibleThread({ instructions: _instructions, effort: _effort, baselineEfforts: _baselineEfforts, tokenUsage: _tokenUsage, archived: _archived, ...thread }: StoredThread): ThreadRecord {
   return thread;
 }
 
@@ -54,6 +55,32 @@ export class AntigravityHistory {
     atomicWrite(join(this.folder(id), `turn-${key}.json`), turn);
   }
 
+  rename(id: string, name: string): StoredThread {
+    const thread = this.read(id);
+    thread.name = name;
+    this.write(thread);
+    return thread;
+  }
+
+  setArchived(id: string, archived: boolean): StoredThread {
+    const thread = this.read(id);
+    thread.archived = archived;
+    this.write(thread);
+    return thread;
+  }
+
+  copyTurns(sourceId: string, targetId: string): void {
+    this.read(sourceId);
+    const sourceDir = this.folder(sourceId);
+    const targetDir = this.folder(targetId);
+    mkdirSync(targetDir, { recursive: true, mode: 0o700 });
+    for (const name of readdirSync(sourceDir)) {
+      if (/^turn-[0-9a-f]{64}\.json$/.test(name)) {
+        copyFileSync(join(sourceDir, name), join(targetDir, name));
+      }
+    }
+  }
+
   turns(id: string, active?: HistoryTurn): HistoryTurn[] {
     this.read(id);
     const dir = this.folder(id);
@@ -69,7 +96,8 @@ export class AntigravityHistory {
   }
 
   list(request: ListStoredThreadsRequest) {
-    if (request.archived || !existsSync(this.root)) return paginate([], request);
+    if (!existsSync(this.root)) return paginate([], request);
+    const wantArchived = Boolean(request.archived);
     const roots = request.cwd ? [request.cwd].flat() : null;
     const query = request.searchTerm?.toLowerCase();
     const key = request.sortKey === "created_at" ? "createdAt" : "updatedAt";
@@ -77,7 +105,7 @@ export class AntigravityHistory {
     const threads = readdirSync(this.root).filter(name => /^[0-9a-f]{64}$/.test(name))
       .map(name => join(this.root, name)).filter(dir => existsSync(join(dir, "thread.json")))
       .map(dir => this.readMetadata(dir))
-      .filter(thread => (!roots || roots.includes(thread.cwd)) && (!query || `${thread.name ?? ""} ${thread.preview ?? ""}`.toLowerCase().includes(query)))
+      .filter(thread => Boolean(thread.archived) === wantArchived && (!roots || roots.includes(thread.cwd)) && (!query || `${thread.name ?? ""} ${thread.preview ?? ""}`.toLowerCase().includes(query)))
       .sort((a, b) => direction * (a[key] - b[key]) || a.id.localeCompare(b.id));
     return paginate(threads.map(visibleThread), request);
   }

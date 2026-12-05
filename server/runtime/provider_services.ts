@@ -65,7 +65,7 @@ const definitions: readonly Definition[] = [
       return {
         provider,
         account: { read: refresh => account.read(refresh) },
-        hasStoredThreads: (_id, request) => !request.archived,
+        hasStoredThreads: () => true,
         ownsStoredThread: id => provider.ownsStoredThread(id),
         shutdown: () => account.stop(),
       };

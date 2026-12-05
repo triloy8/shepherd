@@ -5,8 +5,8 @@ import { POLICY_PRESETS, type PolicyProfile } from "../../../shared/protocol/exe
 export const bypassProfile = Object.freeze({ id: "bypass", label: "Bypass permissions", policy: Object.freeze({ ...POLICY_PRESETS.bypass }) }) satisfies PolicyProfile;
 
 export const antigravityCapabilities: ProviderCapabilities = Object.freeze({
-  steer: true, interrupt: true, rename: false, archive: false, unarchive: false,
+  steer: true, interrupt: true, rename: true, archive: true, unarchive: true,
   workspaceChange: false, modelCatalog: true, modelCatalogScope: "provider", modelCatalogAuthoritative: true, modelSelection: true, effortSelection: true,
-  skillConfig: false, questions: false, skills: false, compact: false, revert: false, fork: false, accountReset: false,
+  skillConfig: false, questions: false, skills: true, compact: false, revert: false, fork: true, accountReset: false,
   policyProfiles: Object.freeze([bypassProfile]), inputKinds: Object.freeze(["text", "image"] as const), imageDetail: false,
 });

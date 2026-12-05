@@ -41,6 +41,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "session/new":
     case "session/resume":
+    case "session/fork":
       if (params._meta.antigravity.systemPrompt.append === "require auth") {
         send({ id, error: { code: -32000, message: "Authentication required" } });
         break;
@@ -49,8 +50,26 @@ for await (const line of createInterface({ input: process.stdin })) {
         assert.equal(process.argv.includes("--process-per-session"), true);
         mcpUrl = params.mcpServers[0].url;
       }
-      assert.equal(params._meta.antigravity.systemPrompt.append, method === "session/new" ? "manager guidance" : "resumed guidance");
-      respond({ sessionId, configOptions: options, _meta: { antigravity: { tier: { name: "Google AI Pro", id: "g1-pro-tier" } } } });
+      assert.equal(params._meta.antigravity.systemPrompt.append,
+        method === "session/new" ? "manager guidance" : method === "session/fork" ? "forked guidance" : "resumed guidance");
+      respond({
+        sessionId: method === "session/fork" ? "fixture-forked-thread" : sessionId,
+        configOptions: options,
+        _meta: { antigravity: { tier: { name: "Google AI Pro", id: "g1-pro-tier" } } },
+      });
+      send({
+        method: "session/update",
+        params: {
+          sessionId: method === "session/fork" ? "fixture-forked-thread" : sessionId,
+          update: {
+            sessionUpdate: "available_commands_update",
+            availableCommands: [
+              { name: "github", description: "GitHub task execution." },
+              { name: "research", description: "Run experiments." },
+            ],
+          },
+        },
+      });
       break;
     case "session/set_config_option":
       options.find(option => option.id === params.configId)!.currentValue = params.value;

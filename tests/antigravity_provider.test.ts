@@ -203,6 +203,30 @@ test("Antigravity supports AGY_MODEL/AGY_EFFORT overrides, MCP tools, inline ima
     mkdirSync(join(shadowed, ".agents", "agents"), { recursive: true });
     writeFileSync(join(shadowed, ".agents", "agents", "shepherd.md"), "shadow");
     await expect(app.createThread({ cwd: shadowed, instructions: "manager guidance" })).rejects.toThrow("conflicting Shepherd Antigravity agent");
+
+    // Read-only skill discovery from ACP available_commands_update.
+    const skills = await app.listSkills(threadId, {});
+    expect(skills.skills.map(s => ({ name: s.name, description: s.description, enabled: s.enabled }))).toEqual([
+      { name: "github", description: "GitHub task execution.", enabled: true },
+      { name: "research", description: "Run experiments.", enabled: true },
+    ]);
+
+    // Rename, archive/unarchive, and fork parity.
+    await app.setThreadName(threadId, { name: "Renamed Antigravity chat" });
+    expect((await app.readThread(threadId, false)).thread.name).toBe("Renamed Antigravity chat");
+
+    await app.archiveThread(threadId);
+    expect((await app.listStoredThreads({ cwd: workspace, archived: false })).threads.map(t => t.threadId)).not.toContain(threadId);
+    expect((await app.listStoredThreads({ cwd: workspace, archived: true })).threads.map(t => t.threadId)).toContain(threadId);
+
+    await app.unarchiveThread(threadId);
+    expect((await app.listStoredThreads({ cwd: workspace, archived: false })).threads.map(t => t.threadId)).toContain(threadId);
+
+    const forked = await app.forkThread(threadId, { cwd: workspace, instructions: "forked guidance" });
+    expect(forked.threadId).not.toBe(threadId);
+    expect(app.getThreadModel(forked.threadId).currentModel).toBe("example-model");
+    expect((await app.getThreadEffort(forked.threadId)).currentEffort).toBe("high");
+    expect((await app.listThreadTurns(forked.threadId, {})).data.length).toBeGreaterThan(0);
   } finally { app.stopAll(); rmSync(root, { force: true, recursive: true }); }
 }, 18_000);
 

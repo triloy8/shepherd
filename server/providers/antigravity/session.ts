@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import type { ApprovalDecisionRequest } from "../../../shared/protocol/approvals.js";
 import { bridgeEvent, type BridgeEventPayloads, type BridgeEventType } from "../../../shared/protocol/events.js";
+import type { SkillMetadata, SkillsListing } from "../../../shared/protocol/requests.js";
 import type { UserInput } from "../../../shared/protocol/user_input.js";
 import { EventBus } from "../../ports/event_bus.js";
-import { ProviderApprovalPendingError, ProviderUnavailableError, type ProviderThreadRequest, type ThreadBootstrapInfo, type ThreadSession, type TurnSettings } from "../../ports/provider_session.js";
+import { ProviderApprovalPendingError, ProviderUnavailableError, type ProviderSkillsRequest, type ProviderThreadRequest, type ThreadBootstrapInfo, type ThreadSession, type TurnSettings } from "../../ports/provider_session.js";
 import type { ProviderTools } from "../../ports/provider_tools.js";
 import { approvalChoices, type NativeApprovalChoice } from "../shared/approval_choices.js";
 import { AcpProcess, fields, list, string, type Fields, type RpcId } from "./acp.js";
@@ -37,6 +38,7 @@ export class AntigravitySession implements ThreadSession {
   private resolveCompletion?: () => void;
   private mcp?: AcpMcpBridge;
   private contextUsed: number | null = null;
+  private availableSkills: SkillMetadata[] = [];
 
   constructor(
     private readonly history: AntigravityHistory,
@@ -48,6 +50,17 @@ export class AntigravitySession implements ThreadSession {
   ) {}
 
   get activeHistory() { return this.active?.record; }
+
+  applyName(name: string): void {
+    if (!this.thread) return;
+    this.thread.name = name;
+    this.publish("thread.name.updated", { threadName: name });
+  }
+
+  applyArchived(archived: boolean): void {
+    if (!this.thread) return;
+    this.thread.archived = archived;
+  }
 
   async initialize(): Promise<void> {
     if (this.closed) throw new Error("Antigravity session stopped.");
@@ -94,6 +107,7 @@ export class AntigravitySession implements ThreadSession {
   }
 
   async startThread(request: ProviderThreadRequest): Promise<ThreadBootstrapInfo> {
+    this.availableSkills = [];
     this.applyProfile(request);
     await this.connect();
     try {
@@ -139,10 +153,61 @@ export class AntigravitySession implements ThreadSession {
       if (this.running.get(this.thread.id) === this) this.running.delete(this.thread.id);
     }
     if (previous && this.rpcProfile !== this.profile) previous.close();
+    this.availableSkills = [];
     await this.reconnect(thread, request);
     this.publish("thread.settings.changed", this.settings());
     if (this.thread?.tokenUsage) this.publish("thread.tokenUsage.updated", { turnId: null, tokenUsage: this.thread.tokenUsage });
     return this.bootstrapInfo();
+  }
+
+  async forkThread(id: string, request: ProviderThreadRequest): Promise<ThreadBootstrapInfo> {
+    if (this.active || this.preparingTurn) throw new Error("Antigravity thread is active.");
+    const source = this.history.read(id);
+    if (request.cwd && this.workspace(request.cwd) !== source.cwd) {
+      throw new Error("Antigravity cannot fork a conversation into a different workspace.");
+    }
+    this.availableSkills = [];
+    this.applyProfile(request);
+    await this.connect();
+    try {
+      this.workspace(source.cwd);
+      await this.initializeMcp();
+      const rpc = this.connection();
+      const instructions = request.instructions ?? source.instructions;
+      const result = await rpc.request("session/fork", this.setup(source.cwd, instructions, source.id));
+      const forkedId = string(result.sessionId);
+      if (!forkedId) throw new Error("Antigravity did not return a forked session identity.");
+      const now = Date.now() / 1000;
+      const forked: StoredThread = {
+        id: forkedId,
+        cwd: source.cwd,
+        name: source.name,
+        preview: source.preview,
+        model: null,
+        effort: null,
+        instructions,
+        createdAt: now,
+        updatedAt: now,
+        baselineEfforts: source.baselineEfforts,
+        tokenUsage: source.tokenUsage ? structuredClone(source.tokenUsage) : null,
+      };
+      this.baselineEffort = new Map(source.baselineEfforts);
+      this.observeTier(result);
+      this.acceptOptions(result);
+      await this.select(rpc, forkedId, request.model, request.effort, { model: source.model, effort: source.effort });
+      this.history.copyTurns(source.id, forkedId);
+      this.bind(forked);
+      this.publish("thread.started", {});
+      if (forked.tokenUsage) this.publish("thread.tokenUsage.updated", { turnId: null, tokenUsage: forked.tokenUsage });
+      return this.bootstrapInfo();
+    } catch (error) {
+      if (!this.thread) {
+        this.mcp?.close();
+        this.mcp = undefined;
+        this.rpc?.close();
+      }
+      throw error;
+    }
   }
 
   async startTurn(input: UserInput[], settings: TurnSettings): Promise<string> {
@@ -226,6 +291,10 @@ export class AntigravitySession implements ThreadSession {
     this.connection().respond(request.id, { outcome: { outcome: "selected", optionId } });
     this.approvals.delete(id);
     return { approvalId: id };
+  }
+
+  async listSkills(_request: ProviderSkillsRequest): Promise<SkillsListing> {
+    return { skills: structuredClone(this.availableSkills), errors: [] };
   }
 
   stop(): void {
@@ -364,8 +433,22 @@ export class AntigravitySession implements ThreadSession {
   }
 
   private update(params: Fields): void {
-    if (!this.thread || params.sessionId !== this.thread.id) return;
     const update = fields(params.update);
+    if (update.sessionUpdate === "available_commands_update" && (!this.thread || params.sessionId === this.thread.id)) {
+      this.availableSkills = list(update.availableCommands).map(fields).flatMap(cmd => {
+        const name = string(cmd.name)?.trim();
+        if (!name) return [];
+        return [{
+          name,
+          description: string(cmd.description)?.trim() ?? "",
+          path: `antigravity:${name}`,
+          scope: "antigravity",
+          enabled: true,
+        }];
+      });
+      return;
+    }
+    if (!this.thread || params.sessionId !== this.thread.id) return;
     if (update.sessionUpdate === "config_option_update") {
       this.acceptOptions(update);
       if (!this.preparingTurn) this.updateSettings();

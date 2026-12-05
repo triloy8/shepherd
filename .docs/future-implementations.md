@@ -78,3 +78,25 @@ the rest of the team keeps working.
 - Verify that retirement survives reload, existing receipts still resolve to
   the right turns, and other workers continue receiving assignments and sending
   updates.
+
+## Future 002 — Centralize provider configuration and reduce global CLI reliance
+
+### Status
+
+Proposed (deferred until a Claude subscription is available for live verification).
+
+### Context
+
+Today each provider loads its own environment variables and inherits different amounts of user-global CLI state:
+
+- **Claude** passes `settingSources: ["user", "project", "local"]`, pulling in personal `~/.claude` settings, hooks, and `CLAUDE.md`, and reads `CLAUDE_MODEL` / `CLAUDE_EFFORT` in its own `defaults.ts`.
+- **Codex** inherits `~/.codex/config.toml` unless overridden via `-c` flags, and reads `CODEX_MODEL` directly inside `session.ts`.
+- **Antigravity** already isolates default customizations (`--include-default-customizations=false`), installs its managed agent profile at `~/.gemini/config/agents/shepherd.md`, and reads `AGY_MODEL` / `AGY_EFFORT` in `config.ts`.
+- `createProviderServices()` eagerly constructs every registered provider at startup, so a malformed env var for an unused provider can fail startup.
+
+### Proposed direction
+
+- Keep CLI authentication in each provider's native login store (`~/.codex`, `~/.claude`, `~/.gemini`).
+- Decouple Shepherd conversation behavior from personal global CLI configs (e.g., drop `"user"` from Claude `settingSources` or make it opt-in, and explicitly pass Shepherd-owned overrides for Codex).
+- Standardize provider default model, effort, and executable loading/validation under a shared config convention so every provider behaves consistently and unused providers don't break host startup.
+- Verify live across Codex, Claude, and Antigravity before shipping.

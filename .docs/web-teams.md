@@ -40,6 +40,9 @@ New isolated workers require an owner/repo project. Local-path chats can work
 alone. Closed teams retain history. Creating another team for the same parent
 requires new delegation; old worker identities remain workers.
 
+Workers can finish with edits and verification in their own workspace. Stage,
+commit, push, or open a pull request only when the user requests it.
+
 `swarm_delegate` accepts an optional exact `model` ID for the selected `provider`.
 Fresh workers use the host's default provider when `provider` is omitted. Shepherd
 watches the new worker before sending its real assignment as the first turn with

@@ -16,10 +16,16 @@ import { ClaudeModelCache } from "../providers/claude/model_cache.js";
 import { assembleProviderServices, describeThreadDefaults, type ProviderRegistration } from "./provider_registration.js";
 import type { ThreadDefaults } from "../../shared/protocol/provider_support.js";
 import { resolveProfile } from "../../shared/protocol/execution_policy.js";
+import { AntigravityProvider } from "../providers/antigravity/provider.js";
+import { antigravityCapabilities } from "../providers/antigravity/capabilities.js";
 
 /** One source for installed identities, configuration checks and runtime registrations.
  * Reading metadata never starts clients or opens provider storage. */
-const installedDefinitions = [
+type Definition = Pick<ProviderRegistration, "id" | "displayName" | "capabilities"> & {
+  register(stateDirectory: string): Omit<ProviderRegistration, "id" | "displayName" | "capabilities">;
+};
+
+const definitions: readonly Definition[] = [
   {
     id: "codex", displayName: "Codex", capabilities: codexCapabilities,
     register() {
@@ -28,6 +34,7 @@ const installedDefinitions = [
       const account = new CodexAccount(() => new CodexSession(noProviderTools, undefined, server));
       return {
         provider: new CodexProvider(undefined, server),
+        threadIdentity: "application",
         account, hasStoredThreads: () => true,
         ownsStoredThread: id => codexOwnsStoredThread(id),
         shutdown: () => account.stop(),
@@ -41,6 +48,7 @@ const installedDefinitions = [
       const models = new ClaudeModelCache();
       return {
         provider: new ClaudeProvider(claudeNative, limits, models),
+        threadIdentity: "application",
         account: { read: refresh => limits.readAccount(refresh) },
         hasStoredThreads: () => claudeHasSessions(),
         ownsStoredThread: id => claudeSessionExists(id),
@@ -48,9 +56,16 @@ const installedDefinitions = [
       } satisfies Omit<ProviderRegistration, "id" | "displayName" | "capabilities">;
     },
   },
+  {
+    id: "antigravity", displayName: "Antigravity", capabilities: antigravityCapabilities,
+    register(stateDirectory) {
+      const provider = new AntigravityProvider(join(stateDirectory, "antigravity"));
+      return { provider, hasStoredThreads: (_id, request) => !request.archived, ownsStoredThread: id => provider.ownsStoredThread(id) };
+    },
+  },
 ];
 
-export const installedProviders = installedDefinitions.map(definition => definition.id);
+export const installedProviders = definitions.map(definition => definition.id);
 const fallbackDefaultProvider = "codex";
 
 export function assertInstalledProvider(id: string): void {
@@ -58,18 +73,19 @@ export function assertInstalledProvider(id: string): void {
 }
 
 export function threadDefaultNotices(defaults: ThreadDefaults): string[] {
-  return describeThreadDefaults(defaults, installedDefinitions);
+  return describeThreadDefaults(defaults, definitions);
 }
 
 /** Every new conversation without a named agent would be refused, so this is a configuration error. */
 export function assertDefaultProviderAcceptsThreadDefaults(defaults: ThreadDefaults, defaultProvider: string = fallbackDefaultProvider): void {
   assertInstalledProvider(defaultProvider);
-  const definition = installedDefinitions.find(entry => entry.id === defaultProvider)!;
+  const definition = definitions.find(entry => entry.id === defaultProvider)!;
   if (defaults.policy && !resolveProfile(definition.capabilities.policyProfiles, defaults.policy)) throw new Error(describeThreadDefaults(defaults, [definition]).join("\n"));
 }
 
 export function createProviderServices(defaultProvider: string = fallbackDefaultProvider): ProviderServices {
   assertInstalledProvider(defaultProvider);
-  return assembleProviderServices(installedDefinitions.map(({ register, ...definition }) => ({ ...definition, ...register(), threadIdentity: "application" as const })),
-    process.env.SHEPHERD_PROVIDER_STATE_DIR ?? join(homedir(), ".shepherd", "providers"), defaultProvider);
+  const stateDirectory = process.env.SHEPHERD_PROVIDER_STATE_DIR ?? join(homedir(), ".shepherd", "providers");
+  return assembleProviderServices(definitions.map(({ register, ...definition }) => ({ ...definition, ...register(stateDirectory) })),
+    stateDirectory, defaultProvider);
 }

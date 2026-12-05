@@ -1,0 +1,75 @@
+import { commandResult, type Activity } from "../../../shared/protocol/activity.js";
+import type { ListModelsRequest, ListModelsResponse } from "../../../shared/protocol/requests.js";
+import type { UserInput } from "../../../shared/protocol/user_input.js";
+import { UnsupportedProviderOperationError } from "../../ports/provider_session.js";
+import { paginate } from "../shared/history_pages.js";
+import { fields, list, string, type Fields } from "./acp.js";
+
+export function activity(tool: Fields): Activity {
+  const title = string(tool.title) ?? "Antigravity tool";
+  const input = fields(tool.rawInput);
+  const output = fields(tool.rawOutput);
+  const contents = list(tool.content).map(fields);
+  const shepherdTool = /^Run mcp_shepherd_([\w-]+)$/.exec(title)?.[1];
+  if (shepherdTool) {
+    const [first, name] = shepherdTool.split("__", 2);
+    return { kind: "tool", source: "application", server: name ? first : null, name: name ?? first, target: null };
+  }
+  const paths = [...new Set([...list(tool.locations).map(location => string(fields(location).path)),
+    ...contents.map(content => content.type === "diff" ? string(content.path) : null), string(input.path)].filter((value): value is string => !!value))];
+  switch (tool.kind) {
+    case "execute": {
+      const outputText = contents.map(c => string(fields(c.content).text)).filter(Boolean).join("\n");
+      const code = typeof output.exitCode === "number" ? output.exitCode : null;
+      const result = commandResult(outputText || string(tool.rawOutput) || string(output.output), code);
+      return { kind: "command", command: string(input.command) ?? title, cwd: string(input.cwd), ...(result ? { result } : {}) };
+    }
+    case "edit": case "delete": case "move": return { kind: "file_change", paths };
+    case "read": case "search": return { kind: "tool", source: "builtin", server: null,
+      name: tool.kind === "read" ? "file read" : "search", target: paths.join(", ") || title };
+    case "fetch": return { kind: "web", query: null, url: string(input.url) };
+    default: return { kind: "other", title, detail: null };
+  }
+}
+
+export function promptContent(input: UserInput[], images: boolean): Fields[] {
+  return input.map(part => {
+    if (part.type === "text") {
+      if (/^\s*\/[a-z][\w-]*(?:\s|$)/i.test(part.text)) {
+        throw new UnsupportedProviderOperationError("Antigravity", "native slash commands");
+      }
+      return { type: "text", text: part.text };
+    }
+    if (part.type === "image" && images) {
+      const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(part.url);
+      if (match) return { type: "image", mimeType: match[1], data: match[2] };
+    }
+    throw new UnsupportedProviderOperationError("Antigravity", "this input format. Use text or a supported inline image");
+  });
+}
+
+export type Option = { id: string; category: string; current: string; values: Array<{ value: string; name: string; description: string }>; defaultValue: string | null };
+
+export function configOptions(data: Fields): Option[] {
+  return list(data.configOptions).map(fields).flatMap(option => {
+    const id = string(option.id), category = string(option.category), current = string(option.currentValue);
+    if (option.type !== "select" || !id || !category || !current) return [];
+    const values = list(option.options).map(fields).flatMap(value => Array.isArray(value.options) ? list(value.options).map(fields) : [value]);
+    return [{ id, category, current, defaultValue: string(option.defaultValue), values: values.flatMap(row => {
+      const value = string(row.value);
+      return value ? [{ value, name: string(row.name) ?? value, description: string(row.description) ?? "" }] : [];
+    }) }];
+  });
+}
+
+export function modelPage(options: Option[], images: boolean, request: ListModelsRequest): ListModelsResponse {
+  const model = options.find(option => option.category === "model");
+  const effort = options.find(option => option.category === "thought_level");
+  const page = paginate((model?.values ?? []).map(row => ({
+    id: row.value, displayName: row.name, description: row.description, hidden: false, isDefault: row.value === model?.defaultValue,
+    inputModalities: images ? ["text", "image"] as const : ["text"] as const,
+    supportedEfforts: row.value === model?.current && effort ? effort.values.map(value => ({ value: value.value, description: value.description || value.name })) : null,
+    defaultEffort: row.value === model?.current ? effort?.defaultValue ?? null : null,
+  })), request);
+  return { data: page.data, nextCursor: page.nextCursor };
+}

@@ -20,6 +20,8 @@ Agents:
   app-server surface.
 - [Claude parity matrix](claude-parity-matrix.md) — Claude Agent SDK and subscription
   support, native behavior, missing controls, and verification limits.
+- [Antigravity parity matrix](antigravity-parity-matrix.md) — ACP
+  integration, account scope, capability coverage, and live verification.
 
 Surfaces:
 

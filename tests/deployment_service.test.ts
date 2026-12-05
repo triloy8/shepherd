@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   DEFAULT_DEPLOYMENT_COMMAND_TIMEOUT_MS,
@@ -12,6 +15,7 @@ function makeRunner(options?: {
   deployedCommit?: string;
   failCommand?: string;
   remoteRefs?: string;
+  uiDiff?: string;
 }) {
   const calls: string[] = [];
   const timeoutValues: number[] = [];
@@ -37,6 +41,9 @@ function makeRunner(options?: {
     }
     if (command.startsWith("git for-each-ref ")) {
       return { stdout: options?.remoteRefs ?? "", stderr: "" };
+    }
+    if (command.startsWith("git diff --name-only ")) {
+      return { stdout: options?.uiDiff ?? "", stderr: "" };
     }
     if (executable === "git" && args[0] === "checkout") {
       checkout = args.at(-1) ?? checkout;
@@ -103,6 +110,7 @@ describe("DeploymentService", () => {
     const commit = "1111111111111111111111111111111111111111";
     const runner = makeRunner({ deployedCommit: commit });
     const service = new DeploymentService({
+      projectDir: "/srv/shepherd",
       runCommand: runner.runCommand,
     });
 
@@ -124,6 +132,7 @@ describe("DeploymentService", () => {
   test("restores source, dependencies and generated assets when validation fails", async () => {
     const runner = makeRunner({ failCommand: "bun run check" });
     const service = new DeploymentService({
+      projectDir: "/srv/shepherd",
       runCommand: runner.runCommand,
     });
 
@@ -252,9 +261,29 @@ test("invalid selected surface configuration rolls back before tests or restart"
 
 test("rollback reports artifact rebuild failure instead of claiming restoration succeeded", async () => {
   const runner = makeRunner({ failCommand: "bun run check" });
-  const service = new DeploymentService({ runCommand: async (command, args, options) => {
+  const service = new DeploymentService({ projectDir: "/srv/shepherd", runCommand: async (command, args, options) => {
     if (command === "bun" && args.join(" ") === "run build") throw new Error("asset rebuild failed");
     return runner.runCommand(command, args, options);
   } });
   await expect(service.deploy()).rejects.toThrow("Automatic rollback");
+});
+
+test("skips UI rebuild during deploy when ui/dist exists and UI inputs did not change", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "shepherd-deploy-ui-skip-"));
+  try {
+    mkdirSync(path.join(dir, "ui", "dist"), { recursive: true });
+    writeFileSync(path.join(dir, "ui", "dist", "index.html"), "<!doctype html>");
+
+    const unchanged = makeRunner({ uiDiff: "" });
+    await new DeploymentService({ projectDir: dir, runCommand: unchanged.runCommand }).deploy();
+    expect(unchanged.calls).toContain("bun run check:server");
+    expect(unchanged.calls).not.toContain("bun run check");
+
+    const touched = makeRunner({ uiDiff: "ui/src/App.tsx\n" });
+    await new DeploymentService({ projectDir: dir, runCommand: touched.runCommand }).deploy();
+    expect(touched.calls).toContain("bun run check");
+    expect(touched.calls).not.toContain("bun run check:server");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

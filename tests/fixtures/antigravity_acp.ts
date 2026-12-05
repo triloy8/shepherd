@@ -66,8 +66,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       if (params.prompt[0]?.text === "background wakeup") {
         update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "progress update" } });
-        update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "checking result" } });
-        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all checks passed" } });
+        update({ sessionUpdate: "tool_call", toolCallId: `wake-${id}`, title: "Run mcp_shepherd_shepherd__swarm_status", kind: "other", status: "completed" });
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n\nall checks passed" } });
         respond({ stopReason: "end_turn" });
         break;
       }

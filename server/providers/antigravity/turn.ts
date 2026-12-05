@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { BridgeEventPayloads, BridgeEventType, MessagePhase } from "../../../shared/protocol/events.js";
+import type { BridgeEventPayloads, BridgeEventType } from "../../../shared/protocol/events.js";
 import type { HistoryItem, HistoryTurn } from "../../../shared/protocol/requests.js";
 import type { UserInput } from "../../../shared/protocol/user_input.js";
 import type { MessageSource } from "../../../shared/protocol/message_source.js";
@@ -23,10 +23,10 @@ export class AcpTurn {
 
   get id(): string { return this.record.id; }
 
-  checkpoint(): void { this.flush("final"); }
+  checkpoint(): void { this.flush(); }
 
   input(input: UserInput[], source?: MessageSource): void {
-    this.flush("interim");
+    this.flush();
     this.complete({ id: randomUUID(), type: "user_message", content: structuredClone(input), ...(source ? { source } : {}) });
   }
 
@@ -36,7 +36,7 @@ export class AcpTurn {
       case "agent_thought_chunk": this.appendText("reasoning", string(fields(update.content).text)); break;
       case "tool_call": case "tool_call_update": this.toolUpdate(update); break;
       case "plan": {
-        this.flush("interim");
+        this.flush();
         const entries = list(update.entries).map(entry => string(fields(entry).content)).filter(Boolean);
         if (entries.length) this.complete({ id: randomUUID(), type: "plan", text: entries.join("\n") });
         break;
@@ -45,7 +45,7 @@ export class AcpTurn {
   }
 
   finish(status: "completed" | "failed" | "interrupted", message: string | null): void {
-    this.flush("final");
+    this.flush();
     for (const [toolCallId, tool] of this.tools) {
       if (!tool.done) this.toolUpdate({ toolCallId, status: "failed" });
     }
@@ -59,10 +59,13 @@ export class AcpTurn {
 
   private appendText(type: "assistant_message" | "reasoning", delta: string | null): void {
     if (!delta) return;
-    if (this.text?.type !== type) {
-      // Reasoning after an assistant message signals a new step (e.g. background task wakeup);
-      // keep that completed reply visible as final while tool preambles stay interim.
-      this.flush(type === "reasoning" ? "final" : "interim");
+    const startingNew = this.text?.type !== type;
+    if (type === "assistant_message" && (startingNew || !this.text || (this.text.type === "assistant_message" && !this.text.text))) {
+      delta = delta.replace(/^\n+/, "");
+      if (!delta) return;
+    }
+    if (startingNew) {
+      this.flush();
       this.text = type === "assistant_message"
         ? { id: randomUUID(), type, text: "" }
         : { id: randomUUID(), type, form: "full", parts: [""] };
@@ -75,11 +78,12 @@ export class AcpTurn {
       ...(item.type === "assistant_message" ? { channel: "message" } : { channel: "reasoning", form: item.form }) });
   }
 
-  private flush(phase: MessagePhase): void {
+  private flush(): void {
     const item = this.text;
     if (!item) return;
     this.text = undefined;
-    this.complete(item.type === "assistant_message" ? { ...item, phase } : item);
+    // Antigravity puts thinking in agent_thought_chunk; every assistant message is user-facing.
+    this.complete(item.type === "assistant_message" ? { ...item, phase: "final" } : item);
   }
 
   private toolUpdate(update: Fields): void {
@@ -88,7 +92,7 @@ export class AcpTurn {
     let tool = this.tools.get(key);
     const first = !tool;
     if (!tool) {
-      this.flush("interim");
+      this.flush();
       tool = { id: randomUUID(), data: {}, done: false };
       this.tools.set(key, tool);
     }

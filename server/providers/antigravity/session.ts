@@ -49,6 +49,17 @@ export class AntigravitySession implements ThreadSession {
 
   get activeHistory() { return this.active?.record; }
 
+  applyName(name: string): void {
+    if (!this.thread) return;
+    this.thread.name = name;
+    this.publish("thread.name.updated", { threadName: name });
+  }
+
+  applyArchived(archived: boolean): void {
+    if (!this.thread) return;
+    this.thread.archived = archived;
+  }
+
   async initialize(): Promise<void> {
     if (this.closed) throw new Error("Antigravity session stopped.");
   }
@@ -143,6 +154,55 @@ export class AntigravitySession implements ThreadSession {
     this.publish("thread.settings.changed", this.settings());
     if (this.thread?.tokenUsage) this.publish("thread.tokenUsage.updated", { turnId: null, tokenUsage: this.thread.tokenUsage });
     return this.bootstrapInfo();
+  }
+
+  async forkThread(id: string, request: ProviderThreadRequest): Promise<ThreadBootstrapInfo> {
+    if (this.active || this.preparingTurn) throw new Error("Antigravity thread is active.");
+    const source = this.history.read(id);
+    if (request.cwd && this.workspace(request.cwd) !== source.cwd) {
+      throw new Error("Antigravity cannot fork a conversation into a different workspace.");
+    }
+    this.applyProfile(request);
+    await this.connect();
+    try {
+      this.workspace(source.cwd);
+      await this.initializeMcp();
+      const rpc = this.connection();
+      const instructions = request.instructions ?? source.instructions;
+      const result = await rpc.request("session/fork", this.setup(source.cwd, instructions, source.id));
+      const forkedId = string(result.sessionId);
+      if (!forkedId) throw new Error("Antigravity did not return a forked session identity.");
+      const now = Date.now() / 1000;
+      const forked: StoredThread = {
+        id: forkedId,
+        cwd: source.cwd,
+        name: source.name,
+        preview: source.preview,
+        model: null,
+        effort: null,
+        instructions,
+        createdAt: now,
+        updatedAt: now,
+        baselineEfforts: source.baselineEfforts,
+        tokenUsage: source.tokenUsage ? structuredClone(source.tokenUsage) : null,
+      };
+      this.baselineEffort = new Map(source.baselineEfforts);
+      this.observeTier(result);
+      this.acceptOptions(result);
+      await this.select(rpc, forkedId, request.model, request.effort, { model: source.model, effort: source.effort });
+      this.history.copyTurns(source.id, forkedId);
+      this.bind(forked);
+      this.publish("thread.started", {});
+      if (forked.tokenUsage) this.publish("thread.tokenUsage.updated", { turnId: null, tokenUsage: forked.tokenUsage });
+      return this.bootstrapInfo();
+    } catch (error) {
+      if (!this.thread) {
+        this.mcp?.close();
+        this.mcp = undefined;
+        this.rpc?.close();
+      }
+      throw error;
+    }
   }
 
   async startTurn(input: UserInput[], settings: TurnSettings): Promise<string> {

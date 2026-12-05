@@ -42,6 +42,21 @@ export class AntigravityProvider implements Provider {
   async listThreadItems(id: string, request: P.ListThreadItemsRequest) { return itemPage(this.turns(id), request); }
   async listModels(request: P.ListModelsRequest) { return this.models.list(request); }
 
+  async setThreadName(id: string, name: string): Promise<void> {
+    this.history.rename(id, name);
+    this.running.get(id)?.applyName(name);
+  }
+
+  async archiveThread(id: string): Promise<void> {
+    this.history.setArchived(id, true);
+    this.running.get(id)?.applyArchived(true);
+  }
+
+  async unarchiveThread(id: string): Promise<void> {
+    this.history.setArchived(id, false);
+    this.running.get(id)?.applyArchived(false);
+  }
+
   stop(): void {
     this.models.stop();
     for (const session of this.sessions) session.stop();

@@ -36,6 +36,7 @@ export class AntigravitySession implements ThreadSession {
   private completion?: Promise<void>;
   private resolveCompletion?: () => void;
   private mcp?: AcpMcpBridge;
+  private contextUsed: number | null = null;
 
   constructor(
     private readonly history: AntigravityHistory,
@@ -157,6 +158,7 @@ export class AntigravitySession implements ThreadSession {
       this.history.write(thread);
       this.history.writeTurn(thread.id, turn.record);
       this.active = turn;
+      this.contextUsed = null;
       this.publish("turn.started", { turnId: turn.id });
       turn.input(input, settings.source);
       this.completion = new Promise(resolve => { this.resolveCompletion = resolve; });
@@ -428,14 +430,15 @@ export class AntigravitySession implements ThreadSession {
     const used = typeof update.used === "number" && Number.isFinite(update.used) && update.used >= 0 ? update.used : null;
     const size = typeof update.size === "number" && Number.isFinite(update.size) && update.size > 0 ? update.size : null;
     if (used === null && size === null) return;
+    if (used !== null && used > 0) this.contextUsed = used;
     const previous = this.thread.tokenUsage;
     const last = used !== null && used > 0
       ? {
-          inputTokens: previous?.last?.inputTokens ?? null,
-          cacheReadInputTokens: previous?.last?.cacheReadInputTokens ?? null,
-          cacheWriteInputTokens: previous?.last?.cacheWriteInputTokens ?? null,
-          outputTokens: previous?.last?.outputTokens ?? null,
-          reasoningOutputTokens: previous?.last?.reasoningOutputTokens ?? null,
+          inputTokens: null,
+          cacheReadInputTokens: null,
+          cacheWriteInputTokens: null,
+          outputTokens: null,
+          reasoningOutputTokens: null,
           totalTokens: used,
         }
       : previous?.last ?? null;
@@ -447,12 +450,23 @@ export class AntigravitySession implements ThreadSession {
 
   private recordPromptUsage(turnId: string, data: Fields): void {
     if (!this.thread) return;
-    const last = usageBreakdown(data);
-    if (!last) return;
+    const turnUsage = usageBreakdown(data);
+    if (!turnUsage) return;
     const previous = this.thread.tokenUsage;
+    // `session/prompt` sums all tool steps in the turn; keep `usage_update.used` as context fill.
+    const last = this.contextUsed !== null && turnUsage.totalTokens !== null && turnUsage.totalTokens > this.contextUsed
+      ? {
+          inputTokens: null,
+          cacheReadInputTokens: null,
+          cacheWriteInputTokens: null,
+          outputTokens: null,
+          reasoningOutputTokens: null,
+          totalTokens: this.contextUsed,
+        }
+      : turnUsage;
     const tokenUsage = {
       last,
-      total: addUsage(previous?.total ?? null, last),
+      total: addUsage(previous?.total ?? null, turnUsage),
       contextWindow: previous?.contextWindow ?? null,
     };
     this.thread.tokenUsage = tokenUsage;

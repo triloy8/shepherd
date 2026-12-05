@@ -130,6 +130,11 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     await app.submitTurn(bypass.threadId, { input: [{ type: "text", text: "run a probe" }] });
     await bypassDone;
     expect((await app.listThreadTurns(bypass.threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "done", phase: "final" });
+    // Multi-step turn keeps usage_update.used as context fill while total records the full turn sum.
+    const bypassUsage = (await app.readThreadTokenUsage(bypass.threadId)).tokenUsage;
+    expect(bypassUsage?.last?.totalTokens).toBe(2148);
+    expect(bypassUsage?.total?.totalTokens).toBe(4500);
+    expect(bypassUsage?.contextWindow).toBe(1048576);
   } finally { app.stopAll(); rmSync(root, { force: true, recursive: true }); }
 }, 18_000);
 

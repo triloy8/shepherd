@@ -103,7 +103,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         update({ sessionUpdate: "tool_call_update", toolCallId: toolCall.toolCallId, status: "completed" });
         update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } });
         update({ sessionUpdate: "usage_update", used: 2148, size: 1048576 });
-        respond({ stopReason: "end_turn", usage: { inputTokens: 2125, outputTokens: 23, cachedReadTokens: 100, cachedWriteTokens: 0, thoughtTokens: 21, totalTokens: 2148 } });
+        respond({ stopReason: "end_turn", usage: { inputTokens: 4200, outputTokens: 300, cachedReadTokens: 100, cachedWriteTokens: 0, thoughtTokens: 50, totalTokens: 4500 } });
         active = undefined;
         break;
       }

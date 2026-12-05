@@ -9,7 +9,7 @@ import { ProviderApprovalPendingError, ProviderUnavailableError, type ProviderTh
 import type { ProviderTools } from "../../ports/provider_tools.js";
 import { approvalChoices, type NativeApprovalChoice } from "../shared/approval_choices.js";
 import { AcpProcess, fields, list, string, type Fields, type RpcId } from "./acp.js";
-import { antigravityCapabilities, nativeProfile } from "./capabilities.js";
+import { antigravityCapabilities, bypassProfile } from "./capabilities.js";
 import { assertProfile, prepareProfile, profileName, type AntigravityConfig } from "./config.js";
 import { AntigravityHistory, type StoredThread } from "./history.js";
 import { openMcpBridge, type AcpMcpBridge } from "./mcp_bridge.js";
@@ -29,6 +29,7 @@ export class AntigravitySession implements ThreadSession {
   private options: Option[] = [];
   private imageInput = false;
   private profile: string | null = null;
+  private rpcProfile: string | null = null;
   private closed = false;
   private preparingTurn = false;
   private baselineEffort = new Map<string, string>();
@@ -47,12 +48,19 @@ export class AntigravitySession implements ThreadSession {
 
   get activeHistory() { return this.active?.record; }
 
-  initialize(): Promise<void> {
+  async initialize(): Promise<void> {
+    if (this.closed) throw new Error("Antigravity session stopped.");
+  }
+
+  private connect(): Promise<void> {
     if (this.closed) return Promise.reject(new Error("Antigravity session stopped."));
     if (this.initialization) return this.initialization;
     prepareProfile(this.config.home);
+    const profile = this.profile;
     const rpc = new AcpProcess(this.config.executable,
-      ["acp", "--agent", profileName, "--include-default-customizations=false", ...(this.tools.hasTools() ? ["--process-per-session"] : [])],
+      ["acp", "--agent", profileName, "--include-default-customizations=false",
+        ...(profile === bypassProfile.id ? ["--dangerously-skip-permissions"] : []),
+        ...(this.tools.hasTools() ? ["--process-per-session"] : [])],
       this.config.env, {
         update: params => this.update(params),
         permission: (id, params) => this.permission(id, params),
@@ -63,6 +71,7 @@ export class AntigravitySession implements ThreadSession {
         },
       });
     this.rpc = rpc;
+    this.rpcProfile = profile;
     this.initialization = rpc.request("initialize", {
       protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "shepherd", version: "1.0.0" },
     }).then(result => {
@@ -85,7 +94,7 @@ export class AntigravitySession implements ThreadSession {
 
   async startThread(request: ProviderThreadRequest): Promise<ThreadBootstrapInfo> {
     this.applyProfile(request);
-    await this.initialize();
+    await this.connect();
     const cwd = this.workspace(request.cwd);
     await this.initializeMcp();
     const rpc = this.connection();
@@ -110,8 +119,10 @@ export class AntigravitySession implements ThreadSession {
     this.applyProfile(request);
     const previous = this.rpc;
     if (this.thread && previous) {
-      await previous.request("session/close", { sessionId: id }, 8_000);
+      await previous.request("session/close", { sessionId: this.thread.id }, 8_000);
+      if (this.running.get(this.thread.id) === this) this.running.delete(this.thread.id);
     }
+    if (previous && this.rpcProfile !== this.profile) previous.close();
     await this.reconnect(thread, request);
     this.publish("thread.settings.changed", this.settings());
     return this.bootstrapInfo();
@@ -239,7 +250,7 @@ export class AntigravitySession implements ThreadSession {
   }
 
   private applyProfile(request: ProviderThreadRequest): void {
-    if (request.profile && request.profile !== nativeProfile.id) throw new Error("Unsupported Antigravity execution profile.");
+    if (request.profile && request.profile !== bypassProfile.id) throw new Error("Unsupported Antigravity execution profile.");
     if (request.profile !== undefined) this.profile = request.profile;
   }
 
@@ -260,7 +271,7 @@ export class AntigravitySession implements ThreadSession {
 
   private async reconnect(thread: StoredThread, request: ProviderThreadRequest): Promise<void> {
     this.workspace(thread.cwd);
-    await this.initialize();
+    await this.connect();
     await this.initializeMcp();
     const rpc = this.connection();
     const instructions = request.instructions ?? thread.instructions;

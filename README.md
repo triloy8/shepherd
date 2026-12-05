@@ -218,8 +218,9 @@ running Shepherd. The adapter uses `~/.local/bin/agy` unless
 access to a Shepherd instance using their personal login.
 
 Shepherd uses a restricted agent profile for native tools and its own Swarm
-implementation for delegation. Antigravity's native permissions apply with
-`SHEPHERD_POLICY=provider_default` or `bypass`. Shepherd rejects stricter policies
+implementation for delegation. `SHEPHERD_POLICY=bypass` launches `agy acp`
+with `--dangerously-skip-permissions`; `SHEPHERD_POLICY=provider_default`
+uses Antigravity's native permissions. Shepherd rejects stricter policies
 for this provider. Preserve Shepherd's provider state along with Antigravity's
 native session state to resume on another host.
 [Antigravity parity matrix](.docs/antigravity-parity-matrix.md)

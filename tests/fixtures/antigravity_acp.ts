@@ -12,6 +12,7 @@ let active: number | undefined;
 let sentPermission = 0;
 const calls = new Map<number, number>();
 
+const skipPermissions = process.argv.includes("--dangerously-skip-permissions");
 assert.deepEqual(process.argv.slice(2, 6), ["acp", "--agent", "shepherd", "--include-default-customizations=false"]);
 assert.equal(process.env.DISCORD_BOT_TOKEN, undefined);
 
@@ -50,6 +51,13 @@ for await (const line of createInterface({ input: process.stdin })) {
       const toolCall = { toolCallId: `tool-${id}`, title: "printf probe", kind: "execute", status: "pending" };
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "progress" } });
       update({ sessionUpdate: "tool_call", ...toolCall });
+      if (skipPermissions) {
+        update({ sessionUpdate: "tool_call_update", toolCallId: toolCall.toolCallId, status: "completed" });
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } });
+        respond({ stopReason: "end_turn" });
+        active = undefined;
+        break;
+      }
       const permissionId = --sentPermission;
       calls.set(permissionId, id);
       send({ id: permissionId, method: "session/request_permission", params: { sessionId, toolCall,

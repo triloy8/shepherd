@@ -16,12 +16,12 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
   const fixture = join(import.meta.dir, "fixtures", "antigravity_acp.ts");
   writeFileSync(executable, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o700 });
   const config = { ...antigravityConfig({ AGY_EXECUTABLE: executable, DISCORD_BOT_TOKEN: "test-token" }), home };
-  function service() {
+  function service(policy: typeof POLICY_PRESETS.bypass | null = null) {
     const provider = new AntigravityProvider(join(root, "history"), config);
     return new ConversationService({
       providers: assembleProviderServices([{ id: "antigravity", displayName: "Antigravity", provider, capabilities: provider.capabilities,
         hasStoredThreads: () => true, ownsStoredThread: id => provider.ownsStoredThread(id) }], join(root, "bindings"), "antigravity"),
-      threadDefaults: { policy: POLICY_PRESETS.bypass },
+      threadDefaults: { policy },
     });
   }
   let app = service();
@@ -95,5 +95,20 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     expect((await until("turn.completed")).payload.turnId).toBe(steered.turnId);
     expect((await app.listThreadTurns(threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "steering received", phase: "final" });
     unsubscribe();
+    app.stopAll();
+
+    // Bypass policy passes --dangerously-skip-permissions so tool calls run without approval prompts.
+    app = service(POLICY_PRESETS.bypass);
+    const bypass = await app.createThread({ cwd: workspace, instructions: "manager guidance" });
+    const bypassDone = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Missing bypass turn.completed")), 4000);
+      const stop = app.subscribeToThreadEvents(bypass.threadId, event => {
+        if (event.type === "approval.requested") { clearTimeout(timer); stop(); reject(new Error("Unexpected approval under bypass policy")); }
+        if (event.type === "turn.completed") { clearTimeout(timer); stop(); resolve(); }
+      }, { replay: false });
+    });
+    await app.submitTurn(bypass.threadId, { input: [{ type: "text", text: "run a probe" }] });
+    await bypassDone;
+    expect((await app.listThreadTurns(bypass.threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "done", phase: "final" });
   } finally { app.stopAll(); rmSync(root, { force: true, recursive: true }); }
 }, 18_000);

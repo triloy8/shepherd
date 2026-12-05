@@ -60,7 +60,7 @@ provider contract. **Deferred** means the control is unavailable in this release
 | Resume and stored history | Google documents listing, loading, resuming, and closing sessions. ACP `session/load` replays history when advertised. `session/resume` restores context without replay. [Google ACP sessions](https://antigravity.google/docs/ide/extensions/acp#sessions) · [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup) | **Implemented.** Resume native sessions and serve durable normalized history for Shepherd-created conversations. |
 | Model and effort controls | Google documents session options for model and thinking level. Google restricts third-party models to specified clients. [Google ACP model options](https://antigravity.google/docs/ide/extensions/acp#models-and-thinking-level) | **Implemented.** Use the loaded conversation’s choices. Refresh thinking options after changing model and report applied settings. |
 | Host-supplied instructions | Google documents `_meta.antigravity.systemPrompt.append` for its ACP server. CLI 1.5.25 applied distinct instructions on create, load, and resume in the direct probe. [Antigravity changelog](https://antigravity.google/docs/changelog) | **Implemented.** Append Shepherd role instructions on create and resume using the negotiated ACP extension. |
-| Execution policy | Google documents native permission rules and an optional terminal sandbox. [Google ACP flags](https://antigravity.google/docs/ide/extensions/acp#flags) · [Antigravity permissions](https://antigravity.google/docs/cli-permissions) | **Implemented with limits.** Native permissions remain in effect with `provider_default` or the unrestricted host preset. Shepherd refuses stricter policies. |
+| Execution policy | Google documents `--dangerously-skip-permissions`, native permission rules, and an optional terminal sandbox. [Google ACP flags](https://antigravity.google/docs/ide/extensions/acp#flags) · [Antigravity permissions](https://antigravity.google/docs/cli-permissions) | **Implemented with limits.** `bypass` launches `agy acp --dangerously-skip-permissions`; `provider_default` leaves native permissions in effect. Shepherd refuses stricter policies. |
 | Structured questions | Google documents ACP elicitation forms and a chat fallback. [Google ACP features](https://antigravity.google/docs/ide/extensions/acp) | **Deferred.** Verify the elicitation payload and answer lifecycle before enabling dedicated forms. |
 | Fork, rename, archive, revert, compaction, skill management, workspace changes | Google documents session lifecycle and native customization. ACP sets the working directory during setup. [Google ACP sessions](https://antigravity.google/docs/ide/extensions/acp#sessions) · [ACP session metadata](https://agentclientprotocol.com/protocol/v1/session-list#updating-session-metadata) · [Google Antigravity FAQ](https://antigravity.google/docs/faq) | **Deferred.** Create each thread in its intended workspace. Defer moving an existing thread and importing sessions created in other clients. |
 | Account allowance, resets, and context usage | ACP defines optional session usage updates. Account allowance and reset semantics need separate evidence. [ACP prompt turn](https://agentclientprotocol.com/protocol/v1/prompt-turn) | **Deferred.** Add each control when Antigravity supplies the corresponding data or operation. |
@@ -98,11 +98,12 @@ provider contract. **Deferred** means the control is unavailable in this release
   rule. Shepherd's existing Swarm workspace isolation uses an owner/repo project.
   [Google's rules guide](https://antigravity.google/docs/rules/) ·
   [Shepherd Swarm workspaces](web-teams.md)
-- **Permissions and process exit.** Antigravity applies its configured
-  permissions. Shepherd does not pass ACP permission bypass. The native
-  profile makes no sandbox, network, or mandatory review guarantees.
-  Cancellation expires native permission requests. A subprocess exit
-  fails the turn and the next submission reconnects without replaying
+- **Permissions and process exit.** `SHEPHERD_POLICY=bypass` launches
+  `agy acp` with `--dangerously-skip-permissions` to auto-approve tool calls.
+  `SHEPHERD_POLICY=provider_default` omits that flag so Antigravity's native
+  permissions apply. Neither mode makes sandbox, network, or mandatory review
+  guarantees. Cancellation expires native permission requests. A subprocess
+  exit fails the turn and the next submission reconnects without replaying
   the failed request. [Google ACP permissions](https://antigravity.google/docs/ide/extensions/acp#permissions) ·
   [ACP cancellation](https://agentclientprotocol.com/protocol/v1/prompt-turn#cancellation)
 

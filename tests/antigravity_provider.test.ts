@@ -164,6 +164,17 @@ test("Antigravity supports AGY_MODEL/AGY_EFFORT overrides, MCP tools, inline ima
     await imgDone;
     expect((await app.listThreadTurns(threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "image:image/png", phase: "final" });
 
+    // Assistant message followed by reasoning (e.g. background task wakeup) stays final, not buried in interim.
+    const wakeDone = waitDone();
+    await app.submitTurn(threadId, { input: [{ type: "text", text: "background wakeup" }] });
+    await wakeDone;
+    const wakeReplies = (await app.listThreadTurns(threadId, {})).data[0]!.items
+      .filter((item): item is Extract<typeof item, { type: "assistant_message" }> => item.type === "assistant_message");
+    expect(wakeReplies.map(item => ({ text: item.text, phase: item.phase }))).toEqual([
+      { text: "progress update", phase: "final" },
+      { text: "all checks passed", phase: "final" },
+    ]);
+
     // Workspace shadowing the Shepherd profile is refused.
     const shadowed = join(root, "shadowed");
     mkdirSync(join(shadowed, ".agents", "agents"), { recursive: true });

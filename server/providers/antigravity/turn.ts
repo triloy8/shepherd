@@ -23,7 +23,7 @@ export class AcpTurn {
 
   get id(): string { return this.record.id; }
 
-  checkpoint(): void { this.flush("interim"); }
+  checkpoint(): void { this.flush("final"); }
 
   input(input: UserInput[], source?: MessageSource): void {
     this.flush("interim");
@@ -60,8 +60,9 @@ export class AcpTurn {
   private appendText(type: "assistant_message" | "reasoning", delta: string | null): void {
     if (!delta) return;
     if (this.text?.type !== type) {
-      // Thinking may follow a completed message. Keep the final reply distinct from tool preambles.
-      this.flush("interim");
+      // Reasoning after an assistant message signals a new step (e.g. background task wakeup);
+      // keep that completed reply visible as final while tool preambles stay interim.
+      this.flush(type === "reasoning" ? "final" : "interim");
       this.text = type === "assistant_message"
         ? { id: randomUUID(), type, text: "" }
         : { id: randomUUID(), type, form: "full", parts: [""] };

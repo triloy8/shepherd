@@ -64,6 +64,13 @@ for await (const line of createInterface({ input: process.stdin })) {
         respond({ stopReason: "end_turn" });
         break;
       }
+      if (params.prompt[0]?.text === "background wakeup") {
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "progress update" } });
+        update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "checking result" } });
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all checks passed" } });
+        respond({ stopReason: "end_turn" });
+        break;
+      }
       if (params.prompt[0]?.text === "initial stream") {
         active = id;
         update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "initial answer" } });

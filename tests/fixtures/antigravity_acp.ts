@@ -57,6 +57,19 @@ for await (const line of createInterface({ input: process.stdin })) {
         configOptions: options,
         _meta: { antigravity: { tier: { name: "Google AI Pro", id: "g1-pro-tier" } } },
       });
+      send({
+        method: "session/update",
+        params: {
+          sessionId: method === "session/fork" ? "fixture-forked-thread" : sessionId,
+          update: {
+            sessionUpdate: "available_commands_update",
+            availableCommands: [
+              { name: "github", description: "GitHub task execution." },
+              { name: "research", description: "Run experiments." },
+            ],
+          },
+        },
+      });
       break;
     case "session/set_config_option":
       options.find(option => option.id === params.configId)!.currentValue = params.value;

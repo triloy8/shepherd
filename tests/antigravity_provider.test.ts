@@ -204,6 +204,13 @@ test("Antigravity supports AGY_MODEL/AGY_EFFORT overrides, MCP tools, inline ima
     writeFileSync(join(shadowed, ".agents", "agents", "shepherd.md"), "shadow");
     await expect(app.createThread({ cwd: shadowed, instructions: "manager guidance" })).rejects.toThrow("conflicting Shepherd Antigravity agent");
 
+    // Read-only skill discovery from ACP available_commands_update.
+    const skills = await app.listSkills(threadId, {});
+    expect(skills.skills.map(s => ({ name: s.name, description: s.description, enabled: s.enabled }))).toEqual([
+      { name: "github", description: "GitHub task execution.", enabled: true },
+      { name: "research", description: "Run experiments.", enabled: true },
+    ]);
+
     // Rename, archive/unarchive, and fork parity.
     await app.setThreadName(threadId, { name: "Renamed Antigravity chat" });
     expect((await app.readThread(threadId, false)).thread.name).toBe("Renamed Antigravity chat");

@@ -206,8 +206,10 @@ for the shared conversation model.
 Install the shared GitHub and browser skills using the
 [skills installation guide](.docs/shared-skills-location.md). That guide also
 covers the private GitHub identity and repository policy. Claude conversations
-also need `~/.claude/skills` to be a symbolic link to the shared skills
-directory; see [Claude Code discovery](.docs/shared-skills-location.md#claude-code-discovery).
+need `~/.claude/skills` and Antigravity conversations need
+`~/.gemini/config/skills` to be symbolic links to the shared skills directory;
+see [Claude Code discovery](.docs/shared-skills-location.md#claude-code-discovery)
+and [Antigravity discovery](.docs/shared-skills-location.md#antigravity-discovery).
 
 ### Antigravity
 
@@ -231,6 +233,7 @@ when migrating a host):
 
 - `~/.shepherd/providers/` (or `SHEPHERD_PROVIDER_STATE_DIR`): Shepherd thread bindings and Antigravity conversation history.
 - `~/.gemini/config/agents/shepherd.md`: Shepherd-managed Antigravity agent profile (auto-created on first run; must match Shepherd's expected contents).
+- `~/.gemini/config/skills`: symbolic link to `~/.agents/skills` for Antigravity user skill discovery.
 - `~/.gemini/` (`agy` login/settings), `~/.claude/` (or `CLAUDE_CONFIG_DIR`), and `~/.codex/`: native CLI credentials, sessions, and provider configuration.
 
 [Antigravity parity matrix](.docs/antigravity-parity-matrix.md)

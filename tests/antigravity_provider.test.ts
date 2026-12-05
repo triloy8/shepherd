@@ -83,7 +83,7 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     expect(completed.items.map(item => item.type)).toEqual(["user_message", "assistant_message", "activity", "assistant_message"]);
     expect(completed.items.at(-1)).toMatchObject({ text: "done", phase: "final" });
 
-    await app.submitTurn(threadId, { input: [{ type: "text", text: "cancel a probe" }] });
+    await app.submitTurn(threadId, { effort: "medium", input: [{ type: "text", text: "cancel a probe" }] });
     await until("approval.requested");
     await expect(app.steerTurn(threadId, { input: [{ type: "text", text: "steer input" }] })).rejects.toThrow("pending tool approval");
     await app.interruptTurn(threadId);
@@ -96,6 +96,9 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     const page = await app.listStoredThreads({ cwd: workspace, searchTerm: "run a probe" });
     expect(page.threads.map(thread => thread.threadId)).toEqual([threadId]);
     await app.resumeThread(threadId, { cwd: workspace, instructions: "resumed guidance" });
+    // Resuming restores saved model and effort even when ACP resets to its native defaults on reconnect.
+    expect(app.getThreadModel(threadId).currentModel).toBe("gemini-4-neon");
+    expect((await app.getThreadEffort(threadId)).currentEffort).toBe("medium");
     expect((await app.readThreadTokenUsage(threadId)).tokenUsage?.contextWindow).toBe(1048576);
     expect((await app.readThreadTokenUsage(threadId)).tokenUsage?.last?.totalTokens).toBe(1500);
     const saved = await app.listThreadTurns(threadId, {});

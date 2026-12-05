@@ -107,7 +107,12 @@ export class AntigravitySession implements ThreadSession {
       const thread: StoredThread = { id, cwd, model: null, effort: null, instructions: request.instructions ?? "", createdAt: now, updatedAt: now };
       this.observeTier(result);
       this.acceptOptions(result);
-      await this.select(rpc, id, request.model, request.effort, true);
+      await this.select(rpc, id, request.model, request.effort, {
+        model: this.config.defaultModel,
+        effort: this.config.defaultEffort,
+        strictModel: this.config.explicitModel,
+        strictEffort: this.config.explicitEffort,
+      });
       this.bind(thread);
       this.publish("thread.started", {});
       return this.bootstrapInfo();
@@ -291,7 +296,7 @@ export class AntigravitySession implements ThreadSession {
     const result = await rpc.request("session/resume", this.setup(thread.cwd, instructions, thread.id));
     this.observeTier(result);
     this.acceptOptions(result);
-    await this.select(rpc, thread.id, request.model, request.effort);
+    await this.select(rpc, thread.id, request.model, request.effort, { model: thread.model, effort: thread.effort });
     this.bind({ ...thread, instructions });
   }
 
@@ -324,20 +329,26 @@ export class AntigravitySession implements ThreadSession {
     if (model && effort && !this.baselineEffort.has(model)) this.baselineEffort.set(model, effort);
   }
 
-  private async select(rpc: AcpProcess, id: string, model?: string, effort?: string | null, applyDefaults = false): Promise<void> {
+  private async select(
+    rpc: AcpProcess,
+    id: string,
+    model?: string,
+    effort?: string | null,
+    defaults?: { model?: string | null; effort?: string | null; strictModel?: boolean; strictEffort?: boolean },
+  ): Promise<void> {
     const set = async (option: Option | undefined, value: string) => {
       if (!option?.values.some(row => row.value === value)) throw new Error(`Antigravity does not offer "${value}" for this session.`);
       if (option.current === value) return;
       this.acceptOptions(await rpc.request("session/set_config_option", { sessionId: id, configId: option.id, value }));
       if (this.option(option.category)?.current !== value) throw new Error(`Antigravity did not apply "${value}".`);
     };
-    const selectedModel = model ?? (applyDefaults && (this.config.explicitModel || this.hasOption("model", this.config.defaultModel)) ? this.config.defaultModel : undefined);
+    const selectedModel = model ?? (defaults?.model && (defaults.strictModel || this.hasOption("model", defaults.model)) ? defaults.model : undefined);
     if (selectedModel) await set(this.option("model"), selectedModel);
     const option = this.option("thought_level");
     const fallback = this.option("model")?.current;
     const value = effort === null
       ? option?.defaultValue ?? (fallback ? this.baselineEffort.get(fallback) : undefined)
-      : effort ?? (applyDefaults && (this.config.explicitEffort || this.hasOption("thought_level", this.config.defaultEffort)) ? this.config.defaultEffort : undefined);
+      : effort ?? (defaults?.effort && (defaults.strictEffort || this.hasOption("thought_level", defaults.effort)) ? defaults.effort : undefined);
     if (value) await set(option, value);
   }
 

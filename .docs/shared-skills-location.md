@@ -136,6 +136,55 @@ The output must include `github` and `playwright-cli`. With a custom
 `SHEPHERD_SKILLS_DIR` or `CLAUDE_CONFIG_DIR`, the block uses those configured
 directories. An already-running session must be reopened to load the new link.
 
+## Antigravity discovery
+
+Antigravity CLI reads global user skills from `~/.gemini/config/skills` rather
+than `~/.agents/skills`, and workspace discovery stops at each repository's
+`.git` root. Link the shared user directory so additions are discovered across
+Codex, Claude Code, and Antigravity.
+
+The following Bash block accepts an already-correct link, refuses another link
+or a non-empty existing directory, and links `~/.gemini/config/skills` to the
+whole shared skills directory (Antigravity ignores `.git` inside the checkout):
+
+```bash
+bash <<'SH'
+set -eu
+shared_skills_root="${SHEPHERD_SKILLS_DIR:-$HOME/.agents/skills}"
+agy_config_root="$HOME/.gemini/config"
+agy_skills_path="$agy_config_root/skills"
+test -d "$shared_skills_root" || { echo 'Install the shared skills directory first.' >&2; exit 1; }
+shared_skills_target="$(realpath -- "$shared_skills_root")"
+stop() { echo "$1" >&2; exit 1; }
+
+if [ ! -L "$agy_skills_path" ]; then
+  agy_skills_absolute="$(realpath -m -- "$agy_skills_path")"
+  [ "$agy_skills_absolute" != "$shared_skills_target" ] || stop 'The configured directories coincide; review the configuration before linking.'
+fi
+if [ -L "$agy_skills_path" ]; then
+  existing_target="$(realpath -- "$agy_skills_path")" || stop 'Existing Antigravity skill link is broken.'
+  [ "$existing_target" = "$shared_skills_target" ] || stop 'Antigravity skills points elsewhere; preserve it and review the migration.'
+elif [ -e "$agy_skills_path" ]; then
+  [ -d "$agy_skills_path" ] || stop 'Antigravity skills is not a directory.'
+  rmdir -- "$agy_skills_path" 2>/dev/null || stop 'Unrelated Antigravity skills remain; merge them explicitly before linking.'
+fi
+
+if [ ! -L "$agy_skills_path" ]; then
+  mkdir -p -- "$agy_config_root"
+  ln -sT -- "$shared_skills_target" "$agy_skills_path"
+fi
+SH
+```
+
+Verify in a new Antigravity CLI process; an already-running session keeps its
+discovered skill list until reopened:
+
+```bash
+agy -p "List the names of every user skill available to you from ~/.gemini/config/skills, comma-separated." --effort low
+```
+
+The output must include `github` and `playwright-cli`.
+
 ## Updates and recovery
 
 Keep generic skill edits in the skills repository, including the GitHub skill's
@@ -148,5 +197,5 @@ startup. Preserve ignored policy and local changes during upgrades.
 
 If verification fails, keep or restore the previous checkout and private policy.
 Do not remove the only working installation. A healthy host has one discoverable copy
-of each generic skill, a `~/.claude/skills` link to the shared checkout, and one
-readable, ignored private policy file.
+of each generic skill, `~/.claude/skills` and `~/.gemini/config/skills` links to the
+shared checkout, and one readable, ignored private policy file.

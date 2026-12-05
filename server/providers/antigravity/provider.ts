@@ -57,9 +57,9 @@ export class AntigravityProvider implements Provider {
     this.running.get(id)?.applyArchived(false);
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.models.stop();
-    for (const session of this.sessions) session.stop();
+    await Promise.allSettled([...this.sessions].map(session => session.stop()));
   }
 
   private turns(id: string) { return this.history.turns(id, this.running.get(id)?.activeHistory); }

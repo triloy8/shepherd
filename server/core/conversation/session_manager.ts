@@ -593,16 +593,28 @@ export class SessionManager {
     }
   }
 
-  stopAll(): void {
+  stopAll(): Promise<void> {
     this.stopped = true;
     this.pendingReleases.clear();
-    for (const session of this.ownedSessions) this.releaseSession(session);
+    const pending: Promise<void>[] = [];
+    for (const session of [...this.ownedSessions]) {
+      try {
+        const result = this.releaseSession(session);
+        if (result) pending.push(result);
+      } catch (error) {
+        pending.push(Promise.reject(error));
+      }
+    }
     this.sessionsByThread.clear();
     this.tokenUsageByThread.clear();
     this.cwdByThread.clear();
     this.modelStateByThread.clear();
     this.effortStateByThread.clear();
     this.runtimeByThread.clear();
+    return Promise.allSettled(pending).then(results => {
+      const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failed) throw failed.reason;
+    });
   }
 
   /** Stops a thread's session once it has no running turn, background work or pending approval,
@@ -655,16 +667,17 @@ export class SessionManager {
     return session;
   }
 
-  private releaseSession(session: ProviderSession): void {
-    if (this.ownedSessions.delete(session)) {
-      try { session.stop(); }
-      finally {
-        this.sessionSubscriptions.get(session)?.();
-        this.sessionSubscriptions.delete(session);
-        this.applicationEvents.delete(session);
-        this.sessionTurns.delete(session);
-      }
+  private releaseSession(session: ProviderSession): void | Promise<void> {
+    if (!this.ownedSessions.delete(session)) return;
+    let stopped: void | Promise<void>;
+    try { stopped = session.stop(); }
+    finally {
+      this.sessionSubscriptions.get(session)?.();
+      this.sessionSubscriptions.delete(session);
+      this.applicationEvents.delete(session);
+      this.sessionTurns.delete(session);
     }
+    return stopped;
   }
 
   private attachSessionSubscriptions(session: ProviderSession): void {

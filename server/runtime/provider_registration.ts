@@ -31,7 +31,7 @@ export interface ProviderRegistration {
   threadIdentity?: "native" | "application";
   hasStoredThreads: ProviderServices["hasStoredThreads"];
   ownsStoredThread?: (id: string) => boolean;
-  shutdown?: () => void;
+  shutdown?: () => void | Promise<void>;
 }
 
 /** Whether an implementation reports the registered capabilities, compared after defaults. */
@@ -97,7 +97,14 @@ export function assembleProviderServices(registrations: readonly ProviderRegistr
       return entry.provider;
     },
     hasStoredThreads: (provider, request) => entries.get(provider)?.registration.hasStoredThreads(provider, request) ?? false,
-    shutdown: () => { for (const registration of registrations) { registration.provider.stop?.(); registration.shutdown?.(); } },
+    shutdown: async () => {
+      const results = await Promise.allSettled(registrations.flatMap(registration => [
+        Promise.resolve().then(() => registration.provider.stop?.()),
+        Promise.resolve().then(() => registration.shutdown?.()),
+      ]));
+      const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failed) throw failed.reason;
+    },
     directory: new FileThreadProviderDirectory(stateDirectory, id => {
       const identity = parseScopedThreadId(id);
       const owners = registrations.filter(registration => registration.threadIdentity === "application"

@@ -79,6 +79,7 @@ export class AcpProcess {
     try {
       for await (const line of createInterface({ input: this.child.stdout, crlfDelay: Infinity })) {
         if (this.failure) return;
+        if (!line.trim()) continue;
         this.receive(fields(JSON.parse(line)));
       }
     } catch { this.close(new Error("Antigravity returned invalid ACP data or the adapter could not apply it.")); }

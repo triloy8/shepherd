@@ -62,14 +62,16 @@ export function configOptions(data: Fields): Option[] {
   });
 }
 
-export function modelPage(options: Option[], images: boolean, request: ListModelsRequest): ListModelsResponse {
+export function modelPage(options: Option[], images: boolean, request: ListModelsRequest, defaults?: { model?: string; effort?: string }): ListModelsResponse {
   const model = options.find(option => option.category === "model");
   const effort = options.find(option => option.category === "thought_level");
+  const defaultModelId = defaults?.model && model?.values.some(row => row.value === defaults.model) ? defaults.model : model?.defaultValue ?? null;
+  const defaultEffortId = defaults?.effort && effort?.values.some(row => row.value === defaults.effort) ? defaults.effort : effort?.defaultValue ?? null;
   const page = paginate((model?.values ?? []).map(row => ({
-    id: row.value, displayName: row.name, description: row.description, hidden: false, isDefault: row.value === model?.defaultValue,
+    id: row.value, displayName: row.name, description: row.description, hidden: false, isDefault: row.value === defaultModelId,
     inputModalities: images ? ["text", "image"] as const : ["text"] as const,
     supportedEfforts: row.value === model?.current && effort ? effort.values.map(value => ({ value: value.value, description: value.description || value.name })) : null,
-    defaultEffort: row.value === model?.current ? effort?.defaultValue ?? null : null,
+    defaultEffort: row.value === model?.current ? defaultEffortId : null,
   })), request);
   return { data: page.data, nextCursor: page.nextCursor };
 }

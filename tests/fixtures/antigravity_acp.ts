@@ -3,13 +3,16 @@ import assert from "node:assert/strict";
 
 const sessionId = "fixture-native-thread";
 const options = [
-  { id: "model", category: "model", type: "select", currentValue: "example-model", options: [{ value: "example-model", name: "Example" }] },
-  { id: "thinking", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }] },
+  { id: "model", category: "model", type: "select", currentValue: "example-model", defaultValue: "example-model",
+    options: [{ value: "example-model", name: "Example" }, { value: "gemini-4-neon", name: "Gemini 4 Neon" }] },
+  { id: "thinking", category: "thought_level", type: "select", currentValue: "high", defaultValue: "high",
+    options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }] },
 ];
 const send = (body: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...body }) + "\n");
 const update = (payload: object) => send({ method: "session/update", params: { sessionId, update: payload } });
 let active: number | undefined;
 let sentPermission = 0;
+let mcpUrl: string | undefined;
 const calls = new Map<number, number>();
 
 const skipPermissions = process.argv.includes("--dangerously-skip-permissions");
@@ -26,6 +29,14 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "session/new":
     case "session/resume":
+      if (params._meta.antigravity.systemPrompt.append === "require auth") {
+        send({ id, error: { code: -32000, message: "Authentication required" } });
+        break;
+      }
+      if (params.mcpServers?.length) {
+        assert.equal(process.argv.includes("--process-per-session"), true);
+        mcpUrl = params.mcpServers[0].url;
+      }
       assert.equal(params._meta.antigravity.systemPrompt.append, method === "session/new" ? "manager guidance" : "resumed guidance");
       respond({ sessionId, configOptions: options });
       break;
@@ -35,6 +46,24 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "session/prompt": {
       if (params.prompt[0]?.text === "exit process") process.exit(1);
+      if (params.prompt[0]?.text === "call shepherd tool") {
+        active = id;
+        const response = await fetch(mcpUrl!, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "shepherd__ping", arguments: { value: "ok" } } }),
+        });
+        const body = await response.json() as { result?: { content?: Array<{ text?: string }> } };
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: body.result?.content?.[0]?.text ?? "missing" } });
+        respond({ stopReason: "end_turn" });
+        active = undefined;
+        break;
+      }
+      if (params.prompt[0]?.type === "image") {
+        update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `image:${params.prompt[0].mimeType}` } });
+        respond({ stopReason: "end_turn" });
+        break;
+      }
       if (params.prompt[0]?.text === "initial stream") {
         active = id;
         update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "initial answer" } });

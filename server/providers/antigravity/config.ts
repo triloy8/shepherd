@@ -22,17 +22,36 @@ tools:
 Follow the workspace instructions and any role guidance supplied by Shepherd. Work independently by default. When parallel agent work is requested, use Shepherd Swarm if its tools are available. Keep changes in the workspace unless the user asks you to stage, commit, push, or open a pull request. Keep agent attribution out of commits and pull requests.
 `;
 
-export interface AntigravityConfig { executable: string; home: string; env: NodeJS.ProcessEnv }
+export const defaultModel = "gemini-4-neon";
+export const defaultEffort = "medium";
+
+export interface AntigravityConfig {
+  executable: string;
+  home: string;
+  env: NodeJS.ProcessEnv;
+  defaultModel: string;
+  defaultEffort: string;
+  explicitModel?: boolean;
+  explicitEffort?: boolean;
+}
 
 export function antigravityConfig(environment: NodeJS.ProcessEnv = process.env): AntigravityConfig {
   const home = homedir();
   const executable = environment.AGY_EXECUTABLE?.trim() || join(home, ".local", "bin", "agy");
   if (!isAbsolute(executable)) throw new Error("AGY_EXECUTABLE must be an absolute path.");
+  const configuredModel = environment.AGY_MODEL?.trim();
+  const configuredEffort = environment.AGY_EFFORT?.trim();
   const env = Object.fromEntries(Object.entries(environment).filter(([key]) =>
     ["HOME", "USER", "LOGNAME", "PATH", "SHELL", "TERM", "LANG", "TZ", "TMPDIR", "DBUS_SESSION_BUS_ADDRESS",
       "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "SSH_CONNECTION",
       "SSL_CERT_FILE", "SSL_CERT_DIR"].includes(key) || key.startsWith("LC_")));
-  return { executable, home, env: { ...env, HOME: home } };
+  return {
+    executable, home, env: { ...env, HOME: home },
+    defaultModel: configuredModel || defaultModel,
+    defaultEffort: configuredEffort || defaultEffort,
+    explicitModel: Boolean(configuredModel),
+    explicitEffort: Boolean(configuredEffort),
+  };
 }
 
 /** A missing or shadowed profile could change the native tool set. */

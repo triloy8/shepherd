@@ -95,19 +95,28 @@ export class AntigravitySession implements ThreadSession {
   async startThread(request: ProviderThreadRequest): Promise<ThreadBootstrapInfo> {
     this.applyProfile(request);
     await this.connect();
-    const cwd = this.workspace(request.cwd);
-    await this.initializeMcp();
-    const rpc = this.connection();
-    const result = await rpc.request("session/new", this.setup(cwd, request.instructions ?? ""));
-    const id = string(result.sessionId);
-    if (!id) throw new Error("Antigravity did not return a session identity.");
-    const now = Date.now() / 1000;
-    const thread: StoredThread = { id, cwd, model: null, effort: null, instructions: request.instructions ?? "", createdAt: now, updatedAt: now };
-    this.acceptOptions(result);
-    await this.select(rpc, id, request.model, request.effort);
-    this.bind(thread);
-    this.publish("thread.started", {});
-    return this.bootstrapInfo();
+    try {
+      const cwd = this.workspace(request.cwd);
+      await this.initializeMcp();
+      const rpc = this.connection();
+      const result = await rpc.request("session/new", this.setup(cwd, request.instructions ?? ""));
+      const id = string(result.sessionId);
+      if (!id) throw new Error("Antigravity did not return a session identity.");
+      const now = Date.now() / 1000;
+      const thread: StoredThread = { id, cwd, model: null, effort: null, instructions: request.instructions ?? "", createdAt: now, updatedAt: now };
+      this.acceptOptions(result);
+      await this.select(rpc, id, request.model, request.effort, true);
+      this.bind(thread);
+      this.publish("thread.started", {});
+      return this.bootstrapInfo();
+    } catch (error) {
+      if (!this.thread) {
+        this.mcp?.close();
+        this.mcp = undefined;
+        this.rpc?.close();
+      }
+      throw error;
+    }
   }
 
   async resumeThread(id: string, request: ProviderThreadRequest): Promise<ThreadBootstrapInfo> {
@@ -209,7 +218,9 @@ export class AntigravitySession implements ThreadSession {
     return { approvalId: id };
   }
 
-  async listModels(request: ListModelsRequest) { return modelPage(this.options, this.imageInput, request); }
+  async listModels(request: ListModelsRequest) {
+    return modelPage(this.options, this.imageInput, request, { model: this.config.defaultModel, effort: this.config.defaultEffort });
+  }
 
   stop(): void {
     if (this.closed) return;
@@ -302,6 +313,7 @@ export class AntigravitySession implements ThreadSession {
   }
 
   private option(category: string): Option | undefined { return this.options.find(option => option.category === category); }
+  private hasOption(category: string, value: string): boolean { return this.option(category)?.values.some(row => row.value === value) ?? false; }
 
   private acceptOptions(data: Fields): void {
     if (!Array.isArray(data.configOptions)) return;
@@ -310,17 +322,20 @@ export class AntigravitySession implements ThreadSession {
     if (model && effort && !this.baselineEffort.has(model)) this.baselineEffort.set(model, effort);
   }
 
-  private async select(rpc: AcpProcess, id: string, model?: string, effort?: string | null): Promise<void> {
+  private async select(rpc: AcpProcess, id: string, model?: string, effort?: string | null, applyDefaults = false): Promise<void> {
     const set = async (option: Option | undefined, value: string) => {
       if (!option?.values.some(row => row.value === value)) throw new Error(`Antigravity does not offer "${value}" for this session.`);
       if (option.current === value) return;
       this.acceptOptions(await rpc.request("session/set_config_option", { sessionId: id, configId: option.id, value }));
       if (this.option(option.category)?.current !== value) throw new Error(`Antigravity did not apply "${value}".`);
     };
-    if (model) await set(this.option("model"), model);
+    const selectedModel = model ?? (applyDefaults && (this.config.explicitModel || this.hasOption("model", this.config.defaultModel)) ? this.config.defaultModel : undefined);
+    if (selectedModel) await set(this.option("model"), selectedModel);
     const option = this.option("thought_level");
     const fallback = this.option("model")?.current;
-    const value = effort === null ? option?.defaultValue ?? (fallback ? this.baselineEffort.get(fallback) : undefined) : effort;
+    const value = effort === null
+      ? option?.defaultValue ?? (fallback ? this.baselineEffort.get(fallback) : undefined)
+      : effort ?? (applyDefaults && (this.config.explicitEffort || this.hasOption("thought_level", this.config.defaultEffort)) ? this.config.defaultEffort : undefined);
     if (value) await set(option, value);
   }
 
@@ -396,7 +411,7 @@ export class AntigravitySession implements ThreadSession {
   }
 
   private publish<K extends BridgeEventType>(type: K, payload: BridgeEventPayloads[K]): void {
-    if (this.thread) this.eventBus.publish(bridgeEvent({
+    if (this.thread && !this.closed) this.eventBus.publish(bridgeEvent({
       id: randomUUID(), sessionId: this.sessionId, threadId: this.thread.id, ts: new Date().toISOString(), type, payload,
     }));
   }

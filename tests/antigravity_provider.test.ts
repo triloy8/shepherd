@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ConversationService } from "../server/core/conversation/conversation_service.js";
 import { AntigravityProvider } from "../server/providers/antigravity/provider.js";
 import { antigravityConfig, profileContents, profileFile } from "../server/providers/antigravity/config.js";
+import { ProviderUnavailableError } from "../server/ports/provider_session.js";
 import { assembleProviderServices } from "../server/runtime/provider_registration.js";
 import { POLICY_PRESETS } from "../shared/protocol/execution_policy.js";
 import type { BridgeEvent, BridgeEventType } from "../shared/protocol/events.js";
@@ -29,7 +30,11 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     await expect(app.createThread({ cwd: workspace, policy: POLICY_PRESETS.read_only })).rejects.toThrow();
     const { threadId } = await app.createThread({ cwd: workspace, instructions: "manager guidance" });
     expect(threadId).toStartWith("shepherd-thread:");
-    expect((await app.listModels({ threadId })).data[0]?.id).toBe("example-model");
+    const catalog = await app.listModels({ threadId });
+    expect(catalog.data.map(model => model.id)).toEqual(["example-model", "gemini-4-neon"]);
+    expect(catalog.data.find(model => model.isDefault)?.id).toBe("gemini-4-neon");
+    expect(app.getThreadModel(threadId).currentModel).toBe("gemini-4-neon");
+    expect((await app.getThreadEffort(threadId)).currentEffort).toBe("medium");
     expect(await Bun.file(join(home, profileFile)).text()).toBe(profileContents);
     const events: BridgeEvent[] = [];
     let listener: (() => void) | undefined;
@@ -59,7 +64,7 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     expect(allow.value).not.toBe("yes");
     await app.applyApprovalDecision(threadId, first.payload.approvalId, { decision: allow.value });
     expect((await until("turn.completed")).payload.turnId).toBe(turnId);
-    expect(app.getThreadModel(threadId).currentModel).toBe("example-model");
+    expect(app.getThreadModel(threadId).currentModel).toBe("gemini-4-neon");
     expect((await app.getThreadEffort(threadId)).currentEffort).toBe("high");
     const completed = (await app.listThreadTurns(threadId, {})).data[0]!;
     expect(completed.items.map(item => item.type)).toEqual(["user_message", "assistant_message", "activity", "assistant_message"]);
@@ -110,5 +115,59 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     await app.submitTurn(bypass.threadId, { input: [{ type: "text", text: "run a probe" }] });
     await bypassDone;
     expect((await app.listThreadTurns(bypass.threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "done", phase: "final" });
+  } finally { app.stopAll(); rmSync(root, { force: true, recursive: true }); }
+}, 18_000);
+
+test("Antigravity supports AGY_MODEL/AGY_EFFORT overrides, MCP tools, inline images, profile conflict and auth errors", async () => {
+  const root = mkdtempSync(join(tmpdir(), "shepherd-antigravity-extra-"));
+  const home = join(root, "home"), workspace = join(root, "workspace"), executable = join(root, "agy");
+  mkdirSync(workspace);
+  const fixture = join(import.meta.dir, "fixtures", "antigravity_acp.ts");
+  writeFileSync(executable, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o700 });
+  const config = { ...antigravityConfig({ AGY_EXECUTABLE: executable, AGY_MODEL: "example-model", AGY_EFFORT: "high" }), home };
+  const provider = new AntigravityProvider(join(root, "history"), config);
+  const app = new ConversationService({
+    providers: assembleProviderServices([{ id: "antigravity", displayName: "Antigravity", provider, capabilities: provider.capabilities,
+      hasStoredThreads: () => true, ownsStoredThread: id => provider.ownsStoredThread(id) }], join(root, "bindings"), "antigravity"),
+    threadDefaults: { policy: POLICY_PRESETS.bypass },
+  });
+  app.registerDynamicTool({
+    namespace: "shepherd", namespaceDescription: "test", name: "ping", description: "ping",
+    inputSchema: { type: "object", properties: { value: { type: "string" } } },
+    execute: async ({ arguments: args }) => ({ success: true, contentItems: [{ type: "text", text: `pong:${(args as { value: string }).value}` }] }),
+  });
+  try {
+    // Auth failure maps to ProviderUnavailableError.
+    await expect(app.createThread({ cwd: workspace, instructions: "require auth" })).rejects.toBeInstanceOf(ProviderUnavailableError);
+
+    // Env overrides select example-model + high effort and expose MCP tools over loopback.
+    const { threadId } = await app.createThread({ cwd: workspace, instructions: "manager guidance" });
+    expect(app.getThreadModel(threadId).currentModel).toBe("example-model");
+    expect((await app.getThreadEffort(threadId)).currentEffort).toBe("high");
+
+    const waitDone = () => new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Missing turn.completed")), 4000);
+      const stop = app.subscribeToThreadEvents(threadId, event => {
+        if (event.type === "turn.completed") { clearTimeout(timer); stop(); resolve(); }
+      }, { replay: false });
+    });
+
+    const mcpDone = waitDone();
+    await app.submitTurn(threadId, { input: [{ type: "text", text: "call shepherd tool" }] });
+    await mcpDone;
+    expect((await app.listThreadTurns(threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "pong:ok", phase: "final" });
+
+    // Inline data URL image is accepted; non-data URL is rejected.
+    await expect(app.submitTurn(threadId, { input: [{ type: "image", url: "https://example.com/a.png" }] })).rejects.toThrow("inline image");
+    const imgDone = waitDone();
+    await app.submitTurn(threadId, { input: [{ type: "image", url: "data:image/png;base64,iVBORw0KGgo=" }] });
+    await imgDone;
+    expect((await app.listThreadTurns(threadId, {})).data[0]?.items.at(-1)).toMatchObject({ text: "image:image/png", phase: "final" });
+
+    // Workspace shadowing the Shepherd profile is refused.
+    const shadowed = join(root, "shadowed");
+    mkdirSync(join(shadowed, ".agents", "agents"), { recursive: true });
+    writeFileSync(join(shadowed, ".agents", "agents", "shepherd.md"), "shadow");
+    await expect(app.createThread({ cwd: shadowed, instructions: "manager guidance" })).rejects.toThrow("conflicting Shepherd Antigravity agent");
   } finally { app.stopAll(); rmSync(root, { force: true, recursive: true }); }
 }, 18_000);

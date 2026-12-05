@@ -213,16 +213,26 @@ directory; see [Claude Code discovery](.docs/shared-skills-location.md#claude-co
 
 Install the official Antigravity 1.x CLI (1.5.25 or later) and run `agy acp --login` as the OS user
 running Shepherd. The adapter uses `~/.local/bin/agy` unless
-`AGY_EXECUTABLE` names an absolute path. Choose **Antigravity** in Web or
-`!newthread antigravity` in Discord. Only the account holder should have
-access to a Shepherd instance using their personal login.
+`AGY_EXECUTABLE` names an absolute path. New conversations default to
+`gemini-4-neon` with `medium` thinking effort (`AGY_MODEL` and `AGY_EFFORT`
+override them). Choose **Antigravity** in Web or `!newthread antigravity` in
+Discord. Only the account holder should have access to a Shepherd instance
+using their personal login.
 
-Shepherd uses a restricted agent profile for native tools and its own Swarm
+Shepherd uses a restricted agent profile at `~/.gemini/config/agents/shepherd.md`
+(installed automatically on first use) for native tools and its own Swarm
 implementation for delegation. `SHEPHERD_POLICY=bypass` launches `agy acp`
 with `--dangerously-skip-permissions`; `SHEPHERD_POLICY=provider_default`
 uses Antigravity's native permissions. Shepherd rejects stricter policies
-for this provider. Preserve Shepherd's provider state along with Antigravity's
-native session state to resume on another host.
+for this provider.
+
+Host-local provider files outside the repository checkout (preserve or re-create
+when migrating a host):
+
+- `~/.shepherd/providers/` (or `SHEPHERD_PROVIDER_STATE_DIR`): Shepherd thread bindings and Antigravity conversation history.
+- `~/.gemini/config/agents/shepherd.md`: Shepherd-managed Antigravity agent profile (auto-created on first run; must match Shepherd's expected contents).
+- `~/.gemini/` (`agy` login/settings), `~/.claude/` (or `CLAUDE_CONFIG_DIR`), and `~/.codex/`: native CLI credentials, sessions, and provider configuration.
+
 [Antigravity parity matrix](.docs/antigravity-parity-matrix.md)
 
 ### Discord

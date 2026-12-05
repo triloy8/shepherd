@@ -1,6 +1,18 @@
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 
+if (process.argv[2] === "models") {
+  assert.equal(process.env.DISCORD_BOT_TOKEN, undefined);
+  process.stdout.write([
+    "example-model-medium  Example (Medium)",
+    "example-model-high    Example (High)",
+    "gemini-4-neon-high    Gemini 4 Neon (High)",
+    "gemini-4-neon-medium  Gemini 4 Neon (Medium)",
+    "",
+  ].join("\n"));
+  process.exit(0);
+}
+
 const sessionId = "fixture-native-thread";
 const options = [
   { id: "model", category: "model", type: "select", currentValue: "example-model", defaultValue: "example-model",

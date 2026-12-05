@@ -77,7 +77,8 @@ provider contract. **Deferred** means the control is unavailable in this release
   Preserve both stores to move a conversation between hosts.
   [Provider registration and identity](../server/runtime/provider_registration.ts) ·
   [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup)
-- **Capabilities.** Model discovery starts after conversation creation.
+- **Capabilities.** Model discovery runs at the provider level through cached
+  `agy models` output (authoritative catalog with per-model effort levels).
   The adapter validates image input and choices against the current ACP
   session. Context usage comes from ACP `usage_update` and `session/prompt`
   results, and account quota windows come from `agy usage --json`.

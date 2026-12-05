@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import type { ApprovalDecisionRequest } from "../../../shared/protocol/approvals.js";
 import { bridgeEvent, type BridgeEventPayloads, type BridgeEventType } from "../../../shared/protocol/events.js";
-import type { ListModelsRequest } from "../../../shared/protocol/requests.js";
 import type { UserInput } from "../../../shared/protocol/user_input.js";
 import { EventBus } from "../../ports/event_bus.js";
 import { ProviderApprovalPendingError, ProviderUnavailableError, type ProviderThreadRequest, type ThreadBootstrapInfo, type ThreadSession, type TurnSettings } from "../../ports/provider_session.js";
@@ -13,7 +12,7 @@ import { antigravityCapabilities, bypassProfile } from "./capabilities.js";
 import { assertProfile, prepareProfile, profileName, type AntigravityConfig } from "./config.js";
 import { AntigravityHistory, type StoredThread } from "./history.js";
 import { openMcpBridge, type AcpMcpBridge } from "./mcp_bridge.js";
-import { activity, addUsage, configOptions, modelPage, promptContent, usageBreakdown, type Option } from "./presentation.js";
+import { activity, addUsage, configOptions, promptContent, usageBreakdown, type Option } from "./presentation.js";
 import { AcpTurn } from "./turn.js";
 
 type Approval = { id: RpcId; replies: Map<string, unknown>; turnId: string };
@@ -220,10 +219,6 @@ export class AntigravitySession implements ThreadSession {
     this.connection().respond(request.id, { outcome: { outcome: "selected", optionId } });
     this.approvals.delete(id);
     return { approvalId: id };
-  }
-
-  async listModels(request: ListModelsRequest) {
-    return modelPage(this.options, this.imageInput, request, { model: this.config.defaultModel, effort: this.config.defaultEffort });
   }
 
   stop(): void {

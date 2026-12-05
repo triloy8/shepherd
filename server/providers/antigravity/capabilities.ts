@@ -6,7 +6,7 @@ export const bypassProfile = Object.freeze({ id: "bypass", label: "Bypass permis
 
 export const antigravityCapabilities: ProviderCapabilities = Object.freeze({
   steer: true, interrupt: true, rename: false, archive: false, unarchive: false,
-  workspaceChange: false, modelCatalog: true, modelCatalogScope: "conversation", modelSelection: true, effortSelection: true,
+  workspaceChange: false, modelCatalog: true, modelCatalogScope: "provider", modelCatalogAuthoritative: true, modelSelection: true, effortSelection: true,
   skillConfig: false, questions: false, skills: false, compact: false, revert: false, fork: false, accountReset: false,
   policyProfiles: Object.freeze([bypassProfile]), inputKinds: Object.freeze(["text", "image"] as const), imageDetail: false,
 });

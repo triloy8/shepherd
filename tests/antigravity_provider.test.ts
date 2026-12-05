@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationService } from "../server/core/conversation/conversation_service.js";
 import { AntigravityAccount, mapAntigravityUsage } from "../server/providers/antigravity/account.js";
+import { parseAntigravityModels } from "../server/providers/antigravity/models.js";
 import { AntigravityProvider } from "../server/providers/antigravity/provider.js";
 import { antigravityConfig, profileContents, profileFile } from "../server/providers/antigravity/config.js";
 import { ProviderUnavailableError } from "../server/ports/provider_session.js";
@@ -28,6 +29,12 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
   }
   let app = service();
   try {
+    // Provider-scoped model discovery works before any conversation exists.
+    const preCatalog = await app.listModels({ provider: "antigravity" });
+    expect(preCatalog.data.map(model => model.id)).toEqual(["example-model", "gemini-4-neon"]);
+    expect(preCatalog.data.find(model => model.isDefault)?.id).toBe("gemini-4-neon");
+    expect(preCatalog.data.find(model => model.id === "gemini-4-neon")?.supportedEfforts?.map(e => e.value)).toEqual(["medium", "high"]);
+
     await expect(app.createThread({ cwd: workspace, policy: POLICY_PRESETS.read_only })).rejects.toThrow();
     const { threadId } = await app.createThread({ cwd: workspace, instructions: "manager guidance" });
     expect(threadId).toStartWith("shepherd-thread:");
@@ -245,4 +252,24 @@ test("Antigravity account usage maps quota windows, filters epoch resets, caches
   expect(stale.stale).toBe(true);
   expect(stale.windows.every(w => w.stale)).toBe(true);
   account.stop();
+});
+
+test("parseAntigravityModels groups effort variants, sorts levels, and preserves effort-less models", () => {
+  const models = parseAntigravityModels([
+    "gemini-4-neon-high             Gemini 4 Neon (High)",
+    "gemini-4-neon-xhigh            Gemini 4 Neon (XHigh)",
+    "gemini-4-neon-medium           Gemini 4 Neon (Medium)",
+    "gemini-4-neon-low              Gemini 4 Neon (Low)",
+    "gemini-pro-orchestrator-neon   Orchestrator (Neon)",
+    "claude-opus-5-5-high           Claude Opus 5.5 (High)",
+    "claude-opus-5-5-low            Claude Opus 5.5 (Low)",
+  ].join("\n"), { model: "gemini-4-neon", effort: "medium" });
+  expect(models.map(m => ({
+    id: m.id, displayName: m.displayName, isDefault: m.isDefault,
+    efforts: m.supportedEfforts?.map(e => e.value) ?? null, defaultEffort: m.defaultEffort,
+  }))).toEqual([
+    { id: "gemini-4-neon", displayName: "Gemini 4 Neon", isDefault: true, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+    { id: "gemini-pro-orchestrator-neon", displayName: "Orchestrator (Neon)", isDefault: false, efforts: null, defaultEffort: null },
+    { id: "claude-opus-5-5", displayName: "Claude Opus 5.5", isDefault: false, efforts: ["low", "high"], defaultEffort: "low" },
+  ]);
 });

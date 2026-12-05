@@ -58,7 +58,7 @@ export interface ProviderExecution {
   applyApprovalDecision(id: string, decision: ApprovalDecisionRequest): Promise<{ approvalId: string }>;
   /** Publishes `thread.settings.changed`; later turns run in the new workspace. */
   setCwd?(cwd: string): void;
-  stop(): void;
+  stop(): void | Promise<void>;
 }
 
 export interface StoredThreadPage { data: Protocol.ThreadRecord[]; nextCursor: string | null; backwardsCursor?: string | null; }
@@ -89,7 +89,7 @@ export interface Provider extends ProviderHistory {
   openSession(tools: import("./provider_tools.js").ProviderTools): ThreadSession;
   /** Provider-wide model discovery (`modelCatalogScope: "provider"`). */
   listModels?(request: Protocol.ListModelsRequest): Promise<Protocol.ListModelsResponse>;
-  stop?(): void;
+  stop?(): void | Promise<void>;
 }
 
 /** One running thread: execution, events, approvals, and operations on that conversation. */

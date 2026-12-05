@@ -39,6 +39,7 @@ export class AntigravitySession implements ThreadSession {
   private mcp?: AcpMcpBridge;
   private contextUsed: number | null = null;
   private availableSkills: SkillMetadata[] = [];
+  private stopPromise?: Promise<void>;
 
   constructor(
     private readonly history: AntigravityHistory,
@@ -297,20 +298,22 @@ export class AntigravitySession implements ThreadSession {
     return { skills: structuredClone(this.availableSkills), errors: [] };
   }
 
-  stop(): void {
-    if (this.closed) return;
+  stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise;
     this.closed = true;
     this.onStop();
     this.mcp?.close();
     this.mcp = undefined;
-    if (this.thread && this.running.get(this.thread.id) === this) this.running.delete(this.thread.id);
+    const threadId = this.thread?.id;
+    if (threadId && this.running.get(threadId) === this) this.running.delete(threadId);
     const rpc = this.rpc;
-    if (!rpc) return;
+    if (!rpc) { this.stopPromise = Promise.resolve(); return this.stopPromise; }
     if (this.active) this.active.cancelRequested = true;
     this.expireApprovals(rpc);
-    if (!this.thread) { rpc.close(); return; }
-    void rpc.request("session/close", { sessionId: this.thread.id }, 3000)
-      .catch(() => undefined).finally(() => rpc.close());
+    if (!threadId) { rpc.close(); this.stopPromise = Promise.resolve(); return this.stopPromise; }
+    this.stopPromise = rpc.request("session/close", { sessionId: threadId }, 3000)
+      .catch(() => undefined).finally(() => rpc.close()).then(() => undefined);
+    return this.stopPromise;
   }
 
   private connection(): AcpProcess {

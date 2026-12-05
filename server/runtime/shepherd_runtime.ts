@@ -15,6 +15,7 @@ export type ShepherdRuntimeOptions = {
   deployment: RuntimeDeploymentPort;
   runningCommit?: Promise<string | null>;
   restartDelayMs?: number;
+  shutdownTimeoutMs?: number;
   exitProcess?: (code: number) => void;
 };
 
@@ -24,6 +25,7 @@ export class ShepherdRuntime {
 
   private readonly shutdownHooks = new Set<ShutdownHook>();
   private readonly restartDelayMs: number;
+  private readonly shutdownTimeoutMs: number;
   private readonly exitProcess: (code: number) => void;
   private shutdownPromise: Promise<void> | null = null;
   private restartPrepared = false;
@@ -31,6 +33,7 @@ export class ShepherdRuntime {
 
   constructor(options: ShepherdRuntimeOptions) {
     this.restartDelayMs = options.restartDelayMs ?? 250;
+    this.shutdownTimeoutMs = options.shutdownTimeoutMs ?? 4_000;
     this.exitProcess = options.exitProcess ?? ((code) => process.exit(code));
     this.conversation = new ConversationService({
       providers: createProviderServices(options.defaultProvider),
@@ -101,10 +104,16 @@ export class ShepherdRuntime {
     }
     this.shutdownHooks.clear();
 
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      this.conversation.stopAll();
+      await Promise.race([
+        this.conversation.stopAll(),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, this.shutdownTimeoutMs); timer.unref?.(); }),
+      ]);
     } catch (error) {
       firstError ??= error;
+    } finally {
+      clearTimeout(timer);
     }
 
     if (firstError) throw firstError;

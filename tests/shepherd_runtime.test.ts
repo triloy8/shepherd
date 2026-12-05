@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { ShepherdRuntime } from "../server/runtime/shepherd_runtime.js";
 
-function makeRuntime(options: { restartDelayMs?: number; exitProcess?: (code: number) => void } = {}) {
+function makeRuntime(options: { restartDelayMs?: number; shutdownTimeoutMs?: number; exitProcess?: (code: number) => void } = {}) {
   return new ShepherdRuntime({
     approvalPolicy: "review_sensitive",
     restartDelayMs: options.restartDelayMs,
+    shutdownTimeoutMs: options.shutdownTimeoutMs,
     exitProcess: options.exitProcess,
     deployment: {
       isDeploymentInProgress: () => false,
@@ -90,5 +91,22 @@ describe("ShepherdRuntime", () => {
     })).rejects.toThrow("announcement failed");
     expect(runtime.isQuiescing()).toBe(false);
     await runtime.shutdown();
+  });
+
+  test("awaits async provider teardown and bounds hung shutdowns", async () => {
+    const events: string[] = [];
+    const runtime = makeRuntime({ shutdownTimeoutMs: 80 });
+    runtime.conversation.stopAll = async () => {
+      await new Promise<void>(resolve => setTimeout(resolve, 25));
+      events.push("providers-stopped");
+    };
+    await runtime.shutdown();
+    expect(events).toEqual(["providers-stopped"]);
+
+    const hung = makeRuntime({ shutdownTimeoutMs: 40 });
+    hung.conversation.stopAll = () => new Promise<void>(() => {});
+    const started = Date.now();
+    await hung.shutdown();
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });

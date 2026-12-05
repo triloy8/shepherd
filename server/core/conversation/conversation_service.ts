@@ -367,15 +367,24 @@ export class ConversationService {
     return this.manager.applyApprovalDecision(threadId, approvalId, decision);
   }
 
-  stopAll(): void {
+  stopAll(): Promise<void> {
     for (const subscription of this.subscriptionsBySurface.values()) {
       if (subscription.unsubscribe) {
         subscription.unsubscribe();
       }
     }
     this.subscriptionsBySurface.clear();
-    try { this.manager.stopAll(); }
-    finally { this.providerServices?.shutdown?.(); }
+    const pending: Promise<unknown>[] = [];
+    try { pending.push(this.manager.stopAll()); }
+    catch (error) { pending.push(Promise.reject(error)); }
+    try {
+      const shutdown = this.providerServices?.shutdown?.();
+      if (shutdown) pending.push(shutdown);
+    } catch (error) { pending.push(Promise.reject(error)); }
+    return Promise.allSettled(pending).then(results => {
+      const failed = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failed) throw failed.reason;
+    });
   }
 
   private rebindSurfaceSubscription(adapter: string, surfaceId: string, threadId: string): void {

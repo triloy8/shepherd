@@ -278,8 +278,8 @@ The generated baseline contains 1,150 files in both default formats combined
 and 1,493 in both experimental formats combined.
 
 The signed-in CLI's `model/list` advertised `gpt-6.3-astra` as its default
-on 2026-12-11. Model availability comes from the live catalog. Shepherd's
-configured default model is a separate setting.
+on 2026-12-11. New Shepherd Codex conversations default to `gpt-6.3-astra`
+with `medium` reasoning. `CODEX_MODEL` can override the Shepherd model.
 
 ## Previous refresh to 0.170.0
 
@@ -344,7 +344,7 @@ methods are `account/bedrock/checkGovCloudRequirements`, `account/gcp/setup`,
 `currentTime/read`. Unknown server requests receive an explicit JSON-RPC
 unsupported response. Experimental counts are separate from default counts.
 
-New Codex conversations default to `gpt-6.2-sol` with `medium` effort. The
+At that refresh, new Codex conversations defaulted to `gpt-6.2-sol` with `medium` effort. The
 0.170.0 account catalog was queried through Shepherd's provider and lists that
 model with medium supported; explicit model/effort overrides remain supported.
 Existing conversations retain their saved settings.

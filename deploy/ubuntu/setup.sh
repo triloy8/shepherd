@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="${SHEPHERD_PROJECT_DIR:-$(cd -- "${SCRIPT_DIR}/../.." && pwd)}"
-CODEX_VERSION="${CODEX_VERSION:-0.170.0}"
+CODEX_VERSION="${CODEX_VERSION:-0.177.1}"
 
 WITH_TAILSCALE=false
 case "${1:-}" in
@@ -38,6 +38,11 @@ if ! command -v bun >/dev/null 2>&1; then
 fi
 
 bun add --global "@openai/codex@${CODEX_VERSION}"
+CODEX_GLOBAL_BIN="$(bun pm bin --global)/codex"
+if [[ "$("${CODEX_GLOBAL_BIN}" --version)" != "codex-cli ${CODEX_VERSION}" ]]; then
+  echo "Codex installation did not provide the requested version ${CODEX_VERSION}" >&2
+  exit 1
+fi
 
 cd "${PROJECT_DIR}"
 bun install --frozen-lockfile

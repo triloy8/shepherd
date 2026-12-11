@@ -55,6 +55,7 @@ export class AntigravitySession implements ThreadSession {
   applyName(name: string): void {
     if (!this.thread) return;
     this.thread.name = name;
+    this.thread.nameSource = "shepherd";
     this.publish("thread.name.updated", { threadName: name });
   }
 
@@ -183,6 +184,7 @@ export class AntigravitySession implements ThreadSession {
         id: forkedId,
         cwd: source.cwd,
         name: source.name,
+        nameSource: source.nameSource,
         preview: source.preview,
         model: null,
         effort: null,
@@ -458,7 +460,11 @@ export class AntigravitySession implements ThreadSession {
     } else if (update.sessionUpdate === "usage_update") {
       this.recordContextUsage(update);
     } else if (update.sessionUpdate === "session_info_update") {
-      if (typeof update.title === "string" || update.title === null) this.thread.name = update.title;
+      // Older records lack provenance, so preserve existing names that may be manual.
+      if (this.thread.name != null && this.thread.nameSource !== "antigravity") return;
+      if (typeof update.title !== "string" && update.title !== null) return;
+      this.thread.name = update.title;
+      this.thread.nameSource = "antigravity";
       this.history.write(this.thread);
       this.publish("thread.name.updated", { threadName: this.thread.name ?? null });
     } else if (update.sessionUpdate !== "user_message_chunk") {

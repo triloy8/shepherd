@@ -14,6 +14,7 @@ export type StoredThread = ThreadRecord & {
   baselineEfforts?: Array<[string, string]>;
   tokenUsage?: ThreadTokenUsage | null;
   archived?: boolean;
+  nameSource?: "shepherd" | "antigravity";
 };
 
 function atomicWrite(path: string, data: unknown): void {
@@ -23,7 +24,7 @@ function atomicWrite(path: string, data: unknown): void {
   catch (error) { unlinkSync(temp); throw error; }
 }
 
-export function visibleThread({ instructions: _instructions, effort: _effort, baselineEfforts: _baselineEfforts, tokenUsage: _tokenUsage, archived: _archived, ...thread }: StoredThread): ThreadRecord {
+export function visibleThread({ instructions: _instructions, effort: _effort, baselineEfforts: _baselineEfforts, tokenUsage: _tokenUsage, archived: _archived, nameSource: _nameSource, ...thread }: StoredThread): ThreadRecord {
   return thread;
 }
 
@@ -58,6 +59,7 @@ export class AntigravityHistory {
   rename(id: string, name: string): StoredThread {
     const thread = this.read(id);
     thread.name = name;
+    thread.nameSource = "shepherd";
     this.write(thread);
     return thread;
   }

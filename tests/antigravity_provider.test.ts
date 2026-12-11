@@ -68,6 +68,8 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     await expect(app.submitTurn(threadId, { input: [{ type: "text", text: "/swarm" }] })).rejects.toThrow("slash commands");
     const { turnId } = await app.submitTurn(threadId, { effort: "high", input: [{ type: "text", text: "run a probe" }] });
     const first = await until("approval.requested");
+    expect((await app.readThread(threadId, false)).thread.name).toBe("Original ACP title");
+    await app.setThreadName(threadId, { name: "Saved probe" });
     const allow = first.payload.choices.find(choice => choice.intent === "allow")!;
     expect(allow.value).not.toBe("yes");
     await app.applyApprovalDecision(threadId, first.payload.approvalId, { decision: allow.value });
@@ -95,6 +97,7 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     app = service();
     const page = await app.listStoredThreads({ cwd: workspace, searchTerm: "run a probe" });
     expect(page.threads.map(thread => thread.threadId)).toEqual([threadId]);
+    expect(page.threads[0]?.name).toBe("Saved probe");
     await app.resumeThread(threadId, { cwd: workspace, instructions: "resumed guidance" });
     // Resuming restores saved model and effort even when ACP resets to its native defaults on reconnect.
     expect(app.getThreadModel(threadId).currentModel).toBe("gemini-4-neon");
@@ -111,6 +114,7 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     expect((await until("turn.failed")).payload.message).toMatch(/ACP (process exited|input closed)/);
     await app.submitTurn(threadId, { input: [{ type: "text", text: "run a probe again" }] });
     const last = await until("approval.requested");
+    expect((await app.readThread(threadId, false)).thread.name).toBe("Saved probe");
     await app.applyApprovalDecision(threadId, last.payload.approvalId, { decision: last.payload.choices.find(choice => choice.intent === "deny")!.value });
     expect((await until("turn.completed")).payload.interrupted).toBeUndefined();
     const steered = await app.submitTurn(threadId, { input: [{ type: "text", text: "initial stream" }] });

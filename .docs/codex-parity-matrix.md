@@ -3,12 +3,9 @@
 This document inventories the Codex app-server protocol only. For Claude Agent
 SDK and subscription coverage, see the [Claude parity matrix](claude-parity-matrix.md).
 For Discord and web controls, see the [surface parity matrix](surface-parity-matrix.md).
-Implementation notes reviewed: 2026-11-18 against `cf67628` on the
-[PR #137](https://github.com/triloy8/shepherd/pull/137) branch. Both schema formats
-were freshly generated with `codex-cli 0.170.0` and compared with fresh `0.160.1`
-output; every method, server request and notification name was checked against
-the tables below. Generated schemas are not committed (`schemas/` is ignored);
-regenerate them to repeat the check.
+The current protocol baseline is **Codex CLI 0.177.1**. The method and
+notification names below were checked against generated TypeScript and JSON
+schemas. Generated schemas are ignored by Git.
 
 Unmapped notifications marked `Private` stay inside the adapter and are not
 published as generic application events.
@@ -23,8 +20,8 @@ Status legend:
 
 Generated baseline:
 
-- Codex version: `codex-cli 0.170.0`
-- Last refreshed and inventory reverified: `2026-11-18`
+- Codex version: `codex-cli 0.177.1`
+- Last refreshed and inventory reverified: `2026-12-11`
 - Implementation notes reviewed: `2026-11-18` against `cf67628`; user-input handling reviewed
   `2026-10-09` against `7e30d66` ([PR #88](https://github.com/triloy8/shepherd/pull/88))
 - Refresh commands:
@@ -37,7 +34,7 @@ Generated baseline:
 Legacy note:
 
 - The legacy-named `execCommandApproval` and `applyPatchApproval` server requests
-  remain in the 0.170.0 generated schema and are supported directly. They are
+  remain in the 0.177.1 generated schema and are supported directly. They are
   not Shepherd compatibility shims. The three legacy client methods and two
   legacy notification names listed below are inventory entries, not dedicated
   wrappers or translations.
@@ -90,6 +87,7 @@ Legacy note:
 | `model/list` | Partial | Core | Wrapped in core and exposed via Discord `!models`/`!model`; provider-specific `modelProvider` selection is not exposed |
 | `modelProvider/list` | Missing | Maybe Later | Configured provider inventory for diagnostics and model selection |
 | `modelProvider/config/write` | Missing | Out of Scope (for now) | Writes provider settings |
+| `modelProvider/default/set` | Missing | Out of Scope (for now) | Sets the configured default provider for new threads and unscoped model lists |
 | `modelProvider/capabilities/read` | Missing | Maybe Later | Useful for model diagnostics and richer model selection UX |
 | `skills/list` | Implemented | Core | Wrapped in core and exposed via Discord `!skills` with local five-entry pages; the API returns the full inventory without cursors |
 | `skills/extraRoots/set` | Missing | Maybe Later | Required for extra skill roots; the removed `skills/list.perCwdExtraUserRoots` compatibility field is no longer exposed |
@@ -204,6 +202,8 @@ Legacy note:
 | `thread/section/changed` | Private | Maybe Later |
 | `thread/readState/changed` | Private | Maybe Later |
 | `thread/prediction/updated` | Private | Maybe Later |
+| `thread/sample/textDelta` | Private | Maybe Later |
+| `thread/search/partial` | Private | Maybe Later |
 | `project/changed` / `thread/project/updated` | Private | Maybe Later |
 | `skills/changed` | Private | Maybe Later |
 | `turn/started` | Private | Maybe Later |
@@ -265,10 +265,23 @@ Legacy note:
 | Account usage/reset DTOs | Partial | Typed reset summary/details, consume params, and validated outcomes are exposed through shared controls and web. Native buckets are decoded into typed allowance windows; raw bucket payloads and broader native account metadata stay private |
 | User-input request/response DTOs | Partial | `UserQuestionRequest` preserves identity, questions, `isBlocking`, `isOther`, `isSecret`, `multiSelect`, and options; answers use question-ID maps of string arrays. One nonempty answer per single-answer question; distinct arrays for multiselect; deprecated `autoResolutionMs` is not used for a client timer |
 | Context telemetry DTOs | Partial | Added `ThreadTokenUsage`/`ReadThreadTokenUsageResponse`; `thread/tokenUsage/updated` is typed and cached, while broader telemetry notifications remain reduced |
-| Generated schema baseline coverage | Partial | The inventory baseline is `codex-cli 0.170.0`: 112 TypeScript request methods (109 in the JSON-schema union plus 3 legacy compatibility methods), 10 server requests, and 88 TypeScript notifications (86 in the JSON-schema union plus 2 legacy compatibility notifications); Shepherd intentionally leaves most platform-admin surfaces unwrapped. Attachment-owner, provider management, security setup, and feedback-save methods remain unwrapped; removed rollback is retired in favor of implemented revert |
+| Generated schema baseline coverage | Partial | The inventory baseline is `codex-cli 0.177.1`: 113 TypeScript client request methods (110 in the JSON-schema union plus 3 legacy compatibility methods), 10 server requests, and 90 TypeScript server notifications (88 in the JSON-schema union plus 2 legacy compatibility notifications); Shepherd intentionally leaves most platform-admin surfaces unwrapped. Attachment-owner, provider management, security setup, and feedback-save methods remain unwrapped; removed rollback is retired in favor of implemented revert |
 
 
-## Refresh to 0.170.0
+## Refresh to 0.177.1
+
+The default schemas add `modelProvider/default/set` and the server notifications
+`thread/sample/textDelta` and `thread/search/partial`. No default method or
+notification names were removed since 0.170.0. The sample and streaming search
+requests appear in the experimental inventory and have no Shepherd wrapper.
+The generated baseline contains 1,150 files in both default formats combined
+and 1,493 in both experimental formats combined.
+
+The signed-in CLI's `model/list` advertised `gpt-6.3-astra` as its default
+on 2026-12-11. New Shepherd Codex conversations default to `gpt-6.3-astra`
+with `medium` reasoning. `CODEX_MODEL` can override the Shepherd model.
+
+## Previous refresh to 0.170.0
 
 Both default schema formats were regenerated with an isolated, pinned
 `@openai/codex@0.170.0` installation. Fresh output contains 1,118 files, compared
@@ -331,7 +344,7 @@ methods are `account/bedrock/checkGovCloudRequirements`, `account/gcp/setup`,
 `currentTime/read`. Unknown server requests receive an explicit JSON-RPC
 unsupported response. Experimental counts are separate from default counts.
 
-New Codex conversations default to `gpt-6.2-sol` with `medium` effort. The
+At that refresh, new Codex conversations defaulted to `gpt-6.2-sol` with `medium` effort. The
 0.170.0 account catalog was queried through Shepherd's provider and lists that
 model with medium supported; explicit model/effort overrides remain supported.
 Existing conversations retain their saved settings.
@@ -463,12 +476,12 @@ additions alone do not create new Discord or web controls.
 
 ## Deployment version
 
-Ubuntu setup, Docker, and Compose default to `codex-cli 0.170.0`, matching this
-inventory. Both schema generation commands were rerun with that exact CLI.
-Operators can override `CODEX_VERSION` during installation, but that selects a
-different protocol baseline. Updating the checkout alone does not upgrade an
-already-installed host CLI; rerun `deploy/ubuntu/setup.sh` as the deployment
-user. Schema generation itself does not update the host CLI; this refresh used
-an isolated `0.170.0` installation and left the host's `0.160.1` binary intact.
-Already-running processes retain their old binary until restarted. Generated
-files under `schemas/` remain intentionally ignored by Git.
+Ubuntu setup, Docker, and Compose default to **Codex CLI 0.177.1**, matching
+the generated schema baseline. Ubuntu setup and the Docker build verify the
+installed executable reports the requested version. An explicit `CODEX_VERSION`
+override selects a different protocol baseline.
+
+A Shepherd source deploy updates the checkout and its project dependencies.
+On Ubuntu, update the host Codex CLI separately and restart Shepherd so it
+starts a fresh app server with the updated executable. Rebuild and recreate
+container deployments to pick up the new package. See the [deployment guide](../deploy/README.md#updating).

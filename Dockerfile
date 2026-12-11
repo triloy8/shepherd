@@ -16,7 +16,7 @@ RUN bun run check
 
 FROM oven/bun:${BUN_VERSION}-slim AS runtime
 
-ARG CODEX_VERSION=0.170.0
+ARG CODEX_VERSION=0.177.1
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -38,7 +38,8 @@ ENV BUN_INSTALL_GLOBAL_DIR=/home/bun/.bun/install/global
 USER bun
 WORKDIR /app
 
-RUN bun add --global @openai/codex@${CODEX_VERSION}
+RUN bun add --global "@openai/codex@${CODEX_VERSION}" \
+    && test "$(codex --version)" = "codex-cli ${CODEX_VERSION}"
 
 COPY --chown=bun:bun package.json bun.lock ./
 RUN bun install --frozen-lockfile --production

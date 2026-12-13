@@ -492,4 +492,4 @@ route lifetime, and delivery behavior.
 
 ## Fleet
 
-See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale tags and device selection.
+See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale user authentication and device selection.

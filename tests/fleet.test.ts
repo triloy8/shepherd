@@ -6,16 +6,16 @@ import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
 import { discovery, fleetEnvironment, networkView, statusCommand } from "../server/runtime/tailscale";
 import { webHarness } from "./helpers/web_harness";
 
-const machine = (id: string, ip: string, ...Tags: string[]) => ({
+const machine = (id: string, ip: string, name: string) => ({
   ID: id,
-  DNSName: id + ".example.ts.net.",
+  DNSName: name + ".example.ts.net.",
   Online: true,
-  Tags,
+  UserID: 123,
   TailscaleIPs: [ip],
 });
-const phone = machine("phone", "100.65.0.1", "tag:shepherd-hub");
-const laptop = machine("laptop", "100.65.0.2", "tag:shepherd-node");
-const operator = machine("control", "100.65.0.3", "tag:shepherd-operator");
+const phone = machine("phone", "100.65.0.1", "shepherd-host");
+const laptop = machine("laptop", "100.65.0.2", "shepherd-laptop");
+const operator = machine("control", "100.65.0.3", "control");
 const status = { BackendState: "Running", MagicDNSSuffix: "example.ts.net", Self: phone, Peer: { laptop, operator } };
 const seenByHub = networkView(status);
 const seenByNode = networkView({ ...status, Self: laptop, Peer: { phone } });
@@ -38,15 +38,25 @@ function watch(initial: FleetView) {
 test("Tailscale derives one role, discovers a unique live hub and ignores foreign or expired peers", () => {
   expect(seenByHub.self.role).toBe("hub");
   expect(seenByNode.self.role).toBe("node");
-  expect(discoverHub(seenByNode)?.origin).toBe("https://phone.example.ts.net");
-  for (const Tags of [[], ["tag:shepherd-operator"], ["tag:shepherd-node", "tag:shepherd-hub"]])
-    expect(() => networkView({ ...status, Self: { ...phone, Tags } })).toThrow("exactly one");
+  expect(discoverHub(seenByNode)?.origin).toBe("https://shepherd-host.example.ts.net");
+  for (const UserID of [0, -1, undefined, 1.5, Number.MAX_SAFE_INTEGER + 1])
+    expect(() => networkView({ ...status, Self: { ...phone, UserID } })).toThrow("user identity");
+  for (const change of [
+    { Tags: ["tag:server"] },
+    { DNSName: "control.example.ts.net." },
+    { DNSName: "shepherd-.example.ts.net." },
+  ])
+    expect(() => networkView({ ...status, Self: { ...phone, ...change } })).toThrow("user-owned");
   for (const change of [
     { Online: false },
     { Expired: true },
     { InNetworkMap: false },
     { DNSName: "other.foreign.ts.net." },
-    { Tags: [] },
+    { UserID: 999 },
+    { UserID: undefined },
+    { ShareeNode: true },
+    { Tags: ["tag:server"] },
+    { DNSName: "shepherd-host-1.example.ts.net." },
   ]) {
     expect(discoverHub(networkView({ ...status, Self: laptop, Peer: { phone: { ...phone, ...change } } }))).toBeUndefined();
   }
@@ -63,6 +73,7 @@ test("Tailscale derives one role, discovers a unique live hub and ignores foreig
 test("discovery fails closed on identity and role changes or command failure", async () => {
   for (const read of [
     async () => seenByNode,
+    async () => ({ ...seenByHub, owner: 456 }),
     async () => {
       throw Error("offline");
     },
@@ -94,7 +105,8 @@ test("Serve peer identity, not a claimed node ID, controls WebSocket and operato
   }
   expect(hub.connect(request("100.65.0.2", { origin: seenByHub.self.origin }), denied)?.status).toBe(403);
   expect(hub.connect(request("100.65.0.2", { "x-forwarded-proto": "http" }), denied)?.status).toBe(403);
-  expect(hub.authorize(request("100.65.0.2"))).toBeNull();
+  expect(hub.authorize(request("100.65.0.2"))).toBeInstanceOf(Request);
+  expect(hub.authorize(request("100.65.0.4"))).toBeNull();
   expect(hub.authorize(request("100.65.0.3"))).toBeInstanceOf(Request);
   expect(hub.authorize(new Request("http://127.0.0.1/"))).toBeInstanceOf(Request);
   const stream = hub.authorize(
@@ -103,7 +115,11 @@ test("Serve peer identity, not a claimed node ID, controls WebSocket and operato
     }),
   );
   expect(stream?.signal.aborted).toBe(false);
-  membership.set({ ...seenByHub, peers: seenByHub.peers.filter((p) => !p.operator) });
+  membership.set(
+    networkView({ ...status, Peer: { laptop: { ...laptop, UserID: 456 }, operator: { ...operator, UserID: 456 } } }),
+  );
+  expect(hub.connect(request("100.65.0.2"), denied)?.status).toBe(403);
+  expect(hub.authorize(request("100.65.0.2"))).toBeNull();
   expect(stream?.signal.aborted).toBe(true);
   membership.set(null);
   expect(hub.authorize(request("100.65.0.3"))).toBeNull();
@@ -116,9 +132,15 @@ test("headless node routes conversation, streams, steering, disappears and redis
   const membership = watch(seenByHub),
     network = watch(seenByNode);
   const hub = new FleetHub(membership.source);
-  const adapter = createWebAdapter(local.context, { ...local.config, origins: [seenByHub.self.origin], port: 0 }, undefined, assets, {
-    extension: hub,
-  });
+  const adapter = createWebAdapter(
+    local.context,
+    { ...local.config, origins: [seenByHub.self.origin], port: 0 },
+    undefined,
+    assets,
+    {
+      extension: hub,
+    },
+  );
   let node;
   try {
     await adapter.start();
@@ -133,14 +155,14 @@ test("headless node routes conversation, streams, steering, disappears and redis
     const roster = async () => (await (await call("")).json()).devices;
     async function waitForNode() {
       for (let i = 0; i < 60 && !(await roster()).length; i++) await Bun.sleep(25);
-      expect(await roster()).toEqual([{ name: "laptop", id: "laptop" }]);
+      expect(await roster()).toEqual([{ name: "shepherd-laptop", id: "laptop" }]);
     }
     const prefix = "/laptop";
     expect((await call(prefix + "/conversations", { project: "~" })).status).toBe(503);
     expect(
       (
         await fetch(origin + "/api/threads", {
-          headers: { host: "phone.example.ts.net", "x-forwarded-for": "100.65.0.2", "x-forwarded-proto": "https" },
+          headers: { host: "shepherd-host.example.ts.net", "x-forwarded-for": "100.65.0.4", "x-forwarded-proto": "https" },
         })
       ).status,
     ).toBe(403);
@@ -148,12 +170,12 @@ test("headless node routes conversation, streams, steering, disappears and redis
     node = fleetNode(remote.context, remote.api, network.source, (url) => {
       urls.push(url);
       return new WebSocket(origin.replace("http:", "ws:") + "/api/fleet/connect", {
-        headers: { Host: "phone.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "100.65.0.2" },
+        headers: { Host: "shepherd-host.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "100.65.0.2" },
       });
     });
     await node.start();
     await waitForNode();
-    expect(urls).toEqual(["wss://phone.example.ts.net/api/fleet/connect"]);
+    expect(urls).toEqual(["wss://shepherd-host.example.ts.net/api/fleet/connect"]);
     expect((await call(prefix + "/host/actions", {})).status).toBe(403);
     expect((await call(prefix + "/limits/reset", {})).status).toBe(403);
     const created = await call(prefix + "/conversations", { project: "~" });
@@ -171,7 +193,7 @@ test("headless node routes conversation, streams, steering, disappears and redis
     expect(local.calls).not.toContain("create");
     abort.abort();
     await reader.cancel().catch(() => {});
-    membership.set({ ...seenByHub, peers: [] });
+    membership.set(networkView({ ...status, Peer: { laptop: { ...laptop, UserID: 456 } } }));
     expect(await roster()).toEqual([]);
     expect((await call(path + "/messages", { text: "never" })).status).toBe(503);
     network.set(null);

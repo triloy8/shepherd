@@ -40,7 +40,7 @@ export function fleetNode(
 
   function connect() {
     if (!target) {
-      context.reportHealth({ state: "degraded", detail: "Waiting for exactly one online tag:shepherd-hub" });
+      context.reportHealth({ state: "degraded", detail: "Waiting for one online shepherd-host owned by this Tailscale user" });
       return;
     }
     const { origin } = target;

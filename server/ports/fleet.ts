@@ -4,10 +4,11 @@ export type FleetPeer = {
   origin: string;
   addresses: string[];
   role: "hub" | "node" | null;
-  operator: boolean;
 };
 
 export type FleetView = {
+  /** Only devices owned by this Tailscale user may appear in this view. */
+  owner: number;
   self: FleetPeer;
   peers: FleetPeer[];
 };

@@ -16,7 +16,7 @@ export class FleetHub {
     this.unwatch = discovery.watch((view) => {
       this.view = view;
       for (const [id, controller] of this.streams) {
-        if (view?.self.id === id || view?.peers.some((p) => p.id === id && p.operator)) continue;
+        if (view?.self.id === id || view?.peers.some((p) => p.id === id)) continue;
         controller.abort();
         this.streams.delete(id);
       }
@@ -50,7 +50,7 @@ export class FleetHub {
     if (hostname === "127.0.0.1" || hostname === "localhost")
       return !req.headers.has("x-forwarded-for") && !req.headers.has("x-forwarded-proto") ? req : null;
     const peer = this.source(req);
-    if (!peer || (peer.id !== this.view?.self.id && !peer.operator)) return null;
+    if (!peer) return null;
     // Event streams outlive the access check on the initial HTTP request.
     if (req.method !== "GET" || !new URL(req.url).pathname.endsWith("/events")) return req;
     const controller = this.streams.get(peer.id) ?? new AbortController();
@@ -105,7 +105,7 @@ export class FleetHub {
   connect(req: Request, upgrade: (id: string) => boolean) {
     const peer = this.source(req);
     if (!peer || peer.role !== "node" || req.headers.has("origin") || req.method !== "GET")
-      return failure(403, "Tagged node required.");
+      return failure(403, "A same-owner Shepherd node is required.");
     if (this.connected.has(peer.id)) return failure(409, "Device already connected.");
     if (!upgrade(peer.id)) return failure(400, "WebSocket required.");
   }

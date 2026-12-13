@@ -4,34 +4,23 @@ Use the same checkout and command on the hub and on each worker. Tailscale suppl
 
 ## Set up the tailnet once
 
-Review your existing grants and make sure you have another way to administer the machines before tagging them. A [tagged device](https://tailscale.com/docs/features/tags) loses its user-based identity. This can change access to other services. Treat permission to assign the hub and operator tags as administrative access to every worker.
+Sign in to Tailscale on each machine with the same personal account. Shepherd checks the numeric Tailscale user ID on both ends against the local network map. It ignores devices with a different owner, missing identity, shared access or a service identity. The first label of each machine’s MagicDNS name determines its role.
 
-| Tailscale tag | Access |
+| MagicDNS name | Running `bun run fleet` |
 | --- | --- |
-| `tag:shepherd-hub` | Runs the UI and local conversations, coordinates workers. Assign to one machine. |
-| `tag:shepherd-node` | Starts a headless runtime and connects out to the hub. |
-| `tag:shepherd-operator` | Allows a device to use the remote UI, including host controls and all connected workers. Independent of execution role. |
+| `shepherd-host` | Serves the dashboard, runs local conversations and coordinates workers. |
+| `shepherd-laptop`, `shepherd-desktop` or another `shepherd-<name>` | Starts a headless worker that connects to the hub. |
+| Any other name | Fleet startup stops with a naming hint. Browser access still works. |
 
-For a phone hub and a WSL laptop, tag the phone as hub and the Windows machine as node. Add the operator tag to the Windows machine **only if** you want every local user and process there to have operator access. The hub itself can use the UI over loopback or its private Serve URL. A browser-only machine only needs the operator tag.
+**Every online device owned by the same Tailscale user that can reach the hub can operate the dashboard**, including host controls and work on connected nodes. This includes processes and other local users on those devices. Only use this setup with trusted machines. Review the tailnet access policy and restrict TCP 443 to the hub as needed. A matching hostname alone never grants access.
 
-Merge these entries into the existing tailnet policy. Preserve other required rules and review broad grants, which are additive. Restrict tag assignment to trusted administrators.
+Use the [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) to set the machine name if needed. Changing it updates the MagicDNS address, which can affect existing links. Keep the hub named exactly `shepherd-host` and give each worker a unique name. For a WSL laptop run this in Windows PowerShell.
 
-```json
-{
-  "tagOwners": {
-    "tag:shepherd-hub": ["autogroup:admin"],
-    "tag:shepherd-node": ["autogroup:admin"],
-    "tag:shepherd-operator": ["autogroup:admin"]
-  },
-  "grants": [
-    {
-      "src": ["tag:shepherd-node", "tag:shepherd-operator"],
-      "dst": ["tag:shepherd-hub"],
-      "ip": ["tcp:443"]
-    }
-  ]
-}
+```powershell
+tailscale set --hostname=shepherd-laptop
 ```
+
+Check the actual MagicDNS names in the Tailscale console. A duplicate name may receive a numeric suffix. On the hub, use `tailscale set --hostname=shepherd-host` only if its existing name needs to change.
 
 Enable MagicDNS and HTTPS on the tailnet. Use [private Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) on the hub's standard HTTPS port directly to the loopback web listener. Do not use Funnel, an untrusted proxy or port forwarding. Shepherd trusts local processes on the hub. It expects Serve to overwrite the forwarded client address and uses that address to look up the peer in the local network map. Keep the listener private and use current Tailscale versions.
 
@@ -69,6 +58,6 @@ A node uses the normal local provider sessions with the read-only policy by defa
 
 Choose an execution device in the sidebar. Switching devices reloads the UI, so save unsent drafts first. Conversation listings, approvals, steering, event streams and teams are scoped to that device. Host operations and account resets are local only. There is no cross-device team scheduling or merged conversation list yet.
 
-The node waits when there is no unique visible online hub. Check the tags, DNS, access rules and private Serve if it does not connect. A disconnected node disappears from the roster. A selected offline device never falls back to local execution. Work already accepted may continue, so check history before resending.
+The node waits when there is no unique visible online hub. Check the machine names, ownership, DNS, access rules and private Serve if it does not connect. A disconnected node disappears from the roster. A selected offline device never falls back to local execution. Work already accepted may continue, so check history before resending.
 
-The network map refreshes every ten seconds. Lost access or a failed refresh drops worker links. Restart after changing the local role or renaming the local device. Both role tags on one device are invalid. A worker changing hubs must see exactly one eligible hub. Restrict which coordinators each node can reach through the tailnet policy.
+The network map refreshes every ten seconds. Lost access or a failed refresh drops worker links. Restart after changing the local Tailscale account, device identity or MagicDNS name. A worker must see exactly one eligible hub.

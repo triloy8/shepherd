@@ -12,40 +12,40 @@ type StatusPeer = {
   ID?: string;
   DNSName?: string;
   TailscaleIPs?: string[];
+  UserID?: number;
   Tags?: string[];
+  ShareeNode?: boolean;
   Online?: boolean;
   Expired?: boolean;
   InNetworkMap?: boolean;
 };
 type Status = { BackendState?: string; MagicDNSSuffix?: string; Self?: StatusPeer; Peer?: Record<string, StatusPeer> };
 
-function peer(p: StatusPeer, suffix: string): FleetPeer | null {
+function peer(p: StatusPeer, suffix: string, owner: number): FleetPeer | null {
   const name = p.DNSName?.replace(/\.$/, "").toLowerCase();
   if (
+    p.UserID !== owner ||
+    p.ShareeNode ||
+    (p.Tags != null && (!Array.isArray(p.Tags) || p.Tags.length !== 0)) ||
     !p.ID ||
     !/^[a-zA-Z0-9_-]{1,128}$/.test(p.ID) ||
     !name ||
     !name.endsWith("." + suffix) ||
-    !/^[a-z0-9-]+$/.test(name.slice(0, -suffix.length - 1)) ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name.slice(0, -suffix.length - 1)) ||
     !p.Online ||
     p.Expired ||
     p.InNetworkMap === false ||
     !p.TailscaleIPs?.length ||
-    !p.TailscaleIPs.every((ip) => isIP(ip)) ||
-    (p.Tags != null && !Array.isArray(p.Tags))
+    !p.TailscaleIPs.every((ip) => isIP(ip))
   )
     return null;
-  const tags = new Set(p.Tags);
-  const hub = tags.has("tag:shepherd-hub");
-  const node = tags.has("tag:shepherd-node");
-  if (hub && node) return null;
+  const host = name.split(".")[0];
   return {
     id: p.ID,
-    name: name.split(".")[0],
+    name: host,
     origin: "https://" + name,
     addresses: p.TailscaleIPs,
-    role: hub ? "hub" : node ? "node" : null,
-    operator: tags.has("tag:shepherd-operator"),
+    role: host === "shepherd-host" ? "hub" : /^shepherd-[a-z0-9]/.test(host) ? "node" : null,
   };
 }
 
@@ -53,13 +53,16 @@ export function networkView(status: Status): FleetView {
   const suffix = status.MagicDNSSuffix?.toLowerCase();
   if (status.BackendState !== "Running" || !status.Self || !suffix || !/^[a-z0-9-]+\.ts\.net$/.test(suffix))
     throw Error("Fleet requires connected Tailscale with MagicDNS and a ts.net name.");
-  const self = peer(status.Self, suffix);
-  if (!self?.role) throw Error("Fleet requires exactly one local role tag (tag:shepherd-hub or tag:shepherd-node).");
+  const owner = status.Self.UserID;
+  if (typeof owner !== "number" || !Number.isSafeInteger(owner) || owner <= 0)
+    throw Error("Fleet requires a Tailscale user identity.");
+  const self = peer(status.Self, suffix, owner);
+  if (!self?.role) throw Error("Fleet requires a user-owned online machine named shepherd-host or shepherd-<name> in MagicDNS.");
   const peers = Object.values(status.Peer ?? {}).flatMap((p) => {
-    const member = peer(p, suffix);
+    const member = peer(p, suffix, owner);
     return member && member.id !== self.id ? [member] : [];
   });
-  return { self, peers };
+  return { owner, self, peers };
 }
 
 export function statusCommand(env: Environment, kernel = release()): string[] {
@@ -96,7 +99,11 @@ export function discovery(initial: FleetView, read: () => Promise<FleetView>, in
         if (stopped) return;
         const self = current?.self;
         update(
-          self && self.id === initial.self.id && self.role === initial.self.role && self.origin === initial.self.origin
+          current?.owner === initial.owner &&
+            self &&
+            self.id === initial.self.id &&
+            self.role === initial.self.role &&
+            self.origin === initial.self.origin
             ? current
             : null,
         );

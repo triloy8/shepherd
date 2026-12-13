@@ -1,6 +1,7 @@
-import { loadCommonEnvironment } from "./config/environment.js";
+import { discovery, fleetEnvironment, readNetwork } from "./runtime/tailscale.js";
+import { loadCommonEnvironment, readBoolean } from "./config/environment.js";
 import { readRuntimeConfig } from "./config/runtime_environment.js";
-import { surfaceRegistry } from "./surface_definitions.js";
+import { createSurfaceRegistry } from "./surface_definitions.js";
 import { prepareSurfaces } from "./runtime/surface_registry.js";
 import { createSurfaceHost } from "./runtime/surface_host.js";
 import { installShutdownHandlers } from "./runtime/process_lifecycle.js";
@@ -8,9 +9,14 @@ import { assertDefaultProviderAcceptsThreadDefaults, assertInstalledProvider, th
 
 async function main(): Promise<void> {
   const childEnvironment = loadCommonEnvironment();
-  const config = readRuntimeConfig();
+  const enabled = process.argv.includes("--fleet") || readBoolean(process.env.SHEPHERD_FLEET_ENABLED, "SHEPHERD_FLEET_ENABLED", false);
+  const read = () => readNetwork(process.env);
+  const fleet = enabled ? discovery(await read(), read) : undefined;
+  const env = fleet ? fleetEnvironment(process.env, fleet.initial) : process.env;
+  if (fleet) console.info("Fleet", fleet.initial.self.role, fleet.initial.self.name);
+  const config = readRuntimeConfig(env);
   if (config.defaultProvider) assertInstalledProvider(config.defaultProvider);
-  const surfaces = await prepareSurfaces(process.env, surfaceRegistry);
+  const surfaces = await prepareSurfaces(env, createSurfaceRegistry(fleet));
   const threadDefaults = { policy: config.policy };
   assertDefaultProviderAcceptsThreadDefaults(threadDefaults, config.defaultProvider);
   for (const notice of threadDefaultNotices(threadDefaults)) console.warn(notice);

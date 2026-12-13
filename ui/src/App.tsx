@@ -1,3 +1,5 @@
+import { DevicePicker } from "./components/DevicePicker";
+import { deviceId, selectionKey } from "./device";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
 import { useImageDrafts } from "./use-image-drafts";
 import { HostControls } from "./components/HostControls";
@@ -18,7 +20,7 @@ import { Approvals } from "./components/Approvals";
 const label = (thread: StoredThreadSummary) => thread.name || thread.preview?.trim().slice(0, 70) || "Untitled conversation";
 const savedSelection = (): SurfaceConversation | null => {
   try {
-    const value = JSON.parse(localStorage.getItem("shepherd.selection") ?? "null");
+    const value = JSON.parse(localStorage.getItem(selectionKey) ?? "null");
     return value && [value.id, value.threadId, value.project].every((item) => typeof item === "string" && item.length > 0) ? value : null;
   } catch { return null; }
 };
@@ -150,7 +152,7 @@ export default function App() {
     else if (!dialog && dialogRef.current?.open) dialogRef.current.close();
   }, [dialog]);
   useEffect(() => {
-    if (selected) { try { localStorage.setItem("shepherd.selection", JSON.stringify(selected)); } catch { /* Browser storage may be disabled. */ } }
+    if (selected) { try { localStorage.setItem(selectionKey, JSON.stringify(selected)); } catch { /* Browser storage may be disabled. */ } }
     follow.current = true;
     setShowLatest(false);
   }, [selected]);
@@ -296,7 +298,7 @@ export default function App() {
       setSelected((current) => current?.id === id ? null : current);
       setSaved((current) => current?.id === id ? null : current);
       setConversations((items) => items.filter((item) => item.id !== id));
-      try { if (savedSelection()?.id === id) localStorage.removeItem("shepherd.selection"); } catch { /* Storage is optional. */ }
+      try { if (savedSelection()?.id === id) localStorage.removeItem(selectionKey); } catch { /* Storage is optional. */ }
       await refreshList();
     }
     catch (error) { setError(explainError(error)); }
@@ -314,6 +316,7 @@ export default function App() {
         <a href="/" className="flex items-center gap-2.5 font-semibold tracking-tight"><span className="text-lg">shepherd</span></a>
         <button className="icon-button lg:hidden" aria-label="Close conversations" onClick={() => setDrawer(false)}><Icon name="close" /></button>
       </div>
+      <DevicePicker />
       <div className="px-4"><button className="new-conversation" disabled={creating} onClick={() => { setDialog({ title: "New conversation" }); setProject("~"); setDrawer(false); }}><Icon name="plus" /><span>New conversation</span></button></div>
       <div className="mb-2 mt-7 flex items-center justify-between px-5 text-[10px] font-semibold uppercase tracking-[.16em] text-dim"><span>Conversations</span><button className="icon-button border border-line bg-raised/50" title="Refresh conversations" aria-label="Refresh conversations" disabled={refreshingThreads} aria-busy={refreshingThreads} onClick={() => void refreshList()}><Icon name="refresh" className={`size-5! ${refreshingThreads ? "motion-safe:animate-spin" : ""}`} /></button></div>
       <div className="mb-3 flex gap-2 px-4" aria-label="Conversation filter"><button className="button-secondary flex-1 justify-center" aria-pressed={!archived} onClick={() => changeView(false)}>Active</button><button className="button-secondary flex-1 justify-center" aria-pressed={archived} onClick={() => changeView(true)}>Archived</button></div>
@@ -327,7 +330,7 @@ export default function App() {
       </nav>
       <div className="sidebar-footer">
         <UsageLimits defaultProvider={selected?.provider} onOpen={() => setDrawer(false)} onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} />
-        <HostControls onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} onOpen={() => setDrawer(false)} onRecovered={async () => {
+        {!deviceId && <HostControls onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} onOpen={() => setDrawer(false)} onRecovered={async () => {
           const previous = selected ?? savedSelection();
           setSelected(null); setSaved(previous);
           const handles = await api.conversations();
@@ -337,7 +340,7 @@ export default function App() {
             select(next); setSaved(null);
           }
           await refreshList();
-        }} />
+        }} />}
       </div>
     </aside>
     {/* The open drawer is a modal dialog: it takes focus, traps Tab, closes on Escape, and its
@@ -345,12 +348,13 @@ export default function App() {
         whole transcript on every open and close, which stutters on phones. */}
     <main className="main-pane" onTouchStart={startDrawerSwipe} onTouchMove={moveDrawerSwipe} onTouchEnd={finishDrawerSwipe} onTouchCancel={() => { drawerSwipe.current = null; }}>
       <header className="main-header">
+        {deviceId && <span className="text-xs text-accent" title={deviceId}>Remote · {deviceId.slice(0,6)}</span>}
         <button ref={sidebarTrigger} className="icon-button max-sm:w-5" aria-label="Open conversations" aria-expanded={desktop ? !sidebarCollapsed : drawer} onClick={() => { if (desktop) setSidebarCollapsed(!sidebarCollapsed); else setDrawer(true); }}><Icon name="menu" /></button>
-        {!selected && <><div className="min-w-0 flex-1"><h1 className="truncate text-sm font-medium">Workspace</h1></div><HostBattery /></>}
+        {!selected && <><div className="min-w-0 flex-1"><h1 className="truncate text-sm font-medium">Workspace</h1></div>{!deviceId && <HostBattery />}</>}
         {selected && <ConversationMenu capabilities={controller.capabilities} key={selected.id} conversation={selected} title={title} status={status} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} detaching={detaching || controller.busy} onDetach={() => void detach()}
           onHistoryChange={controller.refresh}
           onRename={(name) => { setNames((current) => ({ ...current, [selected.threadId]: name })); setThreads((items) => items.map((item) => item.threadId === selected.threadId ? { ...item, name } : item)); void refreshList(); }}
-          onArchive={() => { setSelected(null); setSaved(null); setConversations((items) => items.filter((item) => item.id !== selected.id)); try { localStorage.removeItem("shepherd.selection"); } catch {} void refreshList(); }}
+          onArchive={() => { setSelected(null); setSaved(null); setConversations((items) => items.filter((item) => item.id !== selected.id)); try { localStorage.removeItem(selectionKey); } catch {} void refreshList(); }}
           onFork={(conversation) => { setConversations((items) => [...items, conversation]); select(conversation); changeView(false); }}
         />}
       </header>

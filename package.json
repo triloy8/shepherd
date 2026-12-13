@@ -7,6 +7,7 @@
     "check:server": "bun run build:server && tsc -p tests/tsconfig.contracts.json",
     "test": "bun test --timeout 30000",
     "start": "bun run server/main.ts",
+    "fleet": "bun run server/main.ts --fleet",
     "dev": "bun run build && bun run start",
     "build:bin": "bun run build:ui && bun run scripts/build-binary.ts",
     "check:config": "bun run server/main.ts --check-config",

@@ -1,0 +1,188 @@
+import { expect, test } from "bun:test";
+import { createWebAdapter } from "../server/adapters/shared/browser_server";
+import { FleetHub } from "../server/adapters/web/fleet_hub";
+import { discoverHub, fleetNode } from "../server/adapters/web/fleet_node";
+import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
+import { discovery, fleetEnvironment, networkView, statusCommand } from "../server/runtime/tailscale";
+import { webHarness } from "./helpers/web_harness";
+
+const machine = (id: string, ip: string, ...Tags: string[]) => ({
+  ID: id,
+  DNSName: id + ".example.ts.net.",
+  Online: true,
+  Tags,
+  TailscaleIPs: [ip],
+});
+const phone = machine("phone", "100.65.0.1", "tag:shepherd-hub");
+const laptop = machine("laptop", "100.65.0.2", "tag:shepherd-node");
+const operator = machine("control", "100.65.0.3", "tag:shepherd-operator");
+const status = { BackendState: "Running", MagicDNSSuffix: "example.ts.net", Self: phone, Peer: { laptop, operator } };
+const seenByHub = networkView(status);
+const seenByNode = networkView({ ...status, Self: laptop, Peer: { phone } });
+const assets = async () => new Map([["/index.html", { body: new Uint8Array(), contentType: "text/html" }]]);
+
+function watch(initial: FleetView) {
+  let listener: (view: FleetView | null) => void = () => {};
+  const source: FleetDiscovery = {
+    initial,
+    watch(update) {
+      listener = update;
+      return () => {
+        listener = () => {};
+      };
+    },
+  };
+  return { source, set: (view: FleetView | null) => listener(view) };
+}
+
+test("Tailscale derives one role, discovers a unique live hub and ignores foreign or expired peers", () => {
+  expect(seenByHub.self.role).toBe("hub");
+  expect(seenByNode.self.role).toBe("node");
+  expect(discoverHub(seenByNode)?.origin).toBe("https://phone.example.ts.net");
+  for (const Tags of [[], ["tag:shepherd-operator"], ["tag:shepherd-node", "tag:shepherd-hub"]])
+    expect(() => networkView({ ...status, Self: { ...phone, Tags } })).toThrow("exactly one");
+  for (const change of [
+    { Online: false },
+    { Expired: true },
+    { InNetworkMap: false },
+    { DNSName: "other.foreign.ts.net." },
+    { Tags: [] },
+  ]) {
+    expect(discoverHub(networkView({ ...status, Self: laptop, Peer: { phone: { ...phone, ...change } } }))).toBeUndefined();
+  }
+  expect(discoverHub({ ...seenByNode, peers: [...seenByNode.peers, { ...seenByHub.self, id: "other" }] })).toBeUndefined();
+  expect(statusCommand({}, "6.18-microsoft-standard-WSL2")[0]).toEndWith("tailscale.exe");
+  expect(fleetEnvironment({ SHEPHERD_POLICY: "bypass", SHEPHERD_SURFACES: "discord" }, seenByNode)).toMatchObject({
+    SHEPHERD_POLICY: "read_only",
+    SHEPHERD_SURFACES: "web",
+    SHEPHERD_SIGNAL_WEBHOOK_ENABLED: "false",
+  });
+  expect(fleetEnvironment({}, seenByHub).SHEPHERD_SURFACES).toBe("web");
+});
+
+test("discovery fails closed on identity and role changes or command failure", async () => {
+  for (const read of [
+    async () => seenByNode,
+    async () => {
+      throw Error("offline");
+    },
+    async () => ({ ...seenByHub, self: { ...seenByHub.self, id: "other" } }),
+  ]) {
+    const source = discovery(seenByHub, read, 1);
+    const value = await new Promise((resolve) => {
+      const stop = source.watch((view) => {
+        stop();
+        resolve(view);
+      });
+    });
+    expect(value).toBeNull();
+  }
+});
+
+test("Serve peer identity, not a claimed node ID, controls WebSocket and operator admission", () => {
+  const membership = watch(seenByHub);
+  const hub = new FleetHub(membership.source);
+  const request = (ip: string, extra = {}) =>
+    new Request(seenByHub.self.origin + "/api/fleet/connect", {
+      headers: { "x-forwarded-for": ip, "x-forwarded-proto": "https", "x-node-id": "laptop", ...extra },
+    });
+  const denied = () => {
+    throw Error("unexpected upgrade");
+  };
+  for (const ip of ["100.65.0.3", "100.65.0.4", "100.65.0.2, 100.65.0.3", ""]) {
+    expect(hub.connect(request(ip), denied)?.status).toBe(403);
+  }
+  expect(hub.connect(request("100.65.0.2", { origin: seenByHub.self.origin }), denied)?.status).toBe(403);
+  expect(hub.connect(request("100.65.0.2", { "x-forwarded-proto": "http" }), denied)?.status).toBe(403);
+  expect(hub.authorize(request("100.65.0.2"))).toBeNull();
+  expect(hub.authorize(request("100.65.0.3"))).toBeInstanceOf(Request);
+  expect(hub.authorize(new Request("http://127.0.0.1/"))).toBeInstanceOf(Request);
+  const stream = hub.authorize(
+    new Request(seenByHub.self.origin + "/api/swarms/events", {
+      headers: request("100.65.0.3").headers,
+    }),
+  );
+  expect(stream?.signal.aborted).toBe(false);
+  membership.set({ ...seenByHub, peers: seenByHub.peers.filter((p) => !p.operator) });
+  expect(stream?.signal.aborted).toBe(true);
+  membership.set(null);
+  expect(hub.authorize(request("100.65.0.3"))).toBeNull();
+  hub.dispose();
+});
+
+test("headless node routes conversation, streams, steering, disappears and rediscovers", async () => {
+  const local = webHarness(),
+    remote = webHarness();
+  const membership = watch(seenByHub),
+    network = watch(seenByNode);
+  const hub = new FleetHub(membership.source);
+  const adapter = createWebAdapter(local.context, { ...local.config, origins: [seenByHub.self.origin], port: 0 }, undefined, assets, {
+    extension: hub,
+  });
+  let node;
+  try {
+    await adapter.start();
+    const origin = adapter.url()!;
+    const call = (path: string, data?: unknown, signal?: AbortSignal) =>
+      fetch(origin + "/api/fleet" + path, {
+        method: data ? "POST" : "GET",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify(data),
+        signal,
+      });
+    const roster = async () => (await (await call("")).json()).devices;
+    async function waitForNode() {
+      for (let i = 0; i < 60 && !(await roster()).length; i++) await Bun.sleep(25);
+      expect(await roster()).toEqual([{ name: "laptop", id: "laptop" }]);
+    }
+    const prefix = "/laptop";
+    expect((await call(prefix + "/conversations", { project: "~" })).status).toBe(503);
+    expect(
+      (
+        await fetch(origin + "/api/threads", {
+          headers: { host: "phone.example.ts.net", "x-forwarded-for": "100.65.0.2", "x-forwarded-proto": "https" },
+        })
+      ).status,
+    ).toBe(403);
+    const urls: string[] = [];
+    node = fleetNode(remote.context, remote.api, network.source, (url) => {
+      urls.push(url);
+      return new WebSocket(origin.replace("http:", "ws:") + "/api/fleet/connect", {
+        headers: { Host: "phone.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "100.65.0.2" },
+      });
+    });
+    await node.start();
+    await waitForNode();
+    expect(urls).toEqual(["wss://phone.example.ts.net/api/fleet/connect"]);
+    expect((await call(prefix + "/host/actions", {})).status).toBe(403);
+    expect((await call(prefix + "/limits/reset", {})).status).toBe(403);
+    const created = await call(prefix + "/conversations", { project: "~" });
+    expect(created.status).toBe(201);
+    const conversation = await created.json();
+    const path = prefix + "/conversations/" + conversation.id;
+    const abort = new AbortController();
+    const stream = await call(path + "/events", undefined, abort.signal);
+    const reader = stream.body!.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain(": connected");
+    expect((await call(path + "/messages", { text: "hello" })).status).toBe(200);
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("turn.started");
+    expect((await call(path + "/messages", { text: "steer" })).status).toBe(200);
+    expect(remote.calls).toContain("steer:" + conversation.threadId);
+    expect(local.calls).not.toContain("create");
+    abort.abort();
+    await reader.cancel().catch(() => {});
+    membership.set({ ...seenByHub, peers: [] });
+    expect(await roster()).toEqual([]);
+    expect((await call(path + "/messages", { text: "never" })).status).toBe(503);
+    network.set(null);
+    membership.set(seenByHub);
+    network.set(seenByNode);
+    await waitForNode();
+    await adapter.stop();
+  } finally {
+    await node?.stop();
+    await adapter.stop();
+    local.api.dispose();
+    remote.api.dispose();
+  }
+}, 15000);

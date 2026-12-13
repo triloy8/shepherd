@@ -1,3 +1,4 @@
+import { deviceId } from "../device";
 import { createPortal } from "react-dom";
 import { readAccountReset, writeAccountReset, type PendingAccountReset } from "../account-reset-state";
 import { useEffect, useRef, useState } from "react";
@@ -13,7 +14,7 @@ export function UsageLimits({ defaultProvider, onOpen, onClosed }: { defaultProv
   const limits = storedLimits?.provider === provider ? storedLimits : null;
   const selectedProvider = providers.find(entry => entry.id === provider);
   const reportsUsage = selectedProvider?.accountReporting !== false;
-  const supportsReset = providers.some(entry => entry.id === provider && entry.capabilities.accountReset);
+  const supportsReset = !deviceId && providers.some(entry => entry.id === provider && entry.capabilities.accountReset);
   useEffect(() => { setLimits(null); }, [provider]);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAccountReset | null>(() => readAccountReset(defaultProvider ?? ""));

@@ -489,3 +489,7 @@ route lifetime, and delivery behavior.
 - [Shared skills installation](.docs/shared-skills-location.md)
 - [Architecture](.docs/architecture.md)
 - [Documentation index](.docs/README.md)
+
+## Fleet
+
+See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale tags and device selection.

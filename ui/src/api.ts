@@ -1,10 +1,11 @@
+import { devicePrefix } from "./device";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
 import type { ProviderAccountLimits } from "../../shared/protocol/account_limits";
 import type { UserQuestionAnswers } from "../../shared/protocol/user_questions";
 import type { WebHostAction, WebHostOperation, WebHostStatus, WebHostBatteryResponse } from "../../shared/protocol/host";
 import type { WebSkillsResponse, WebSkillResponse, WebSettingsResponse, WebModelsResponse, WebContextResponse, WebResetRequest } from "../../shared/protocol/web";
-import { WEB_API_PREFIX, type WebApprovalsResponse, type WebConversationsResponse, type WebConversationState, type WebCreateConversation, type WebEventData, type WebHistoryResponse, type WebMessageResponse, type WebThreadsResponse } from "../../shared/protocol/web";
+import { type WebApprovalsResponse, type WebConversationsResponse, type WebConversationState, type WebCreateConversation, type WebEventData, type WebHistoryResponse, type WebMessageResponse, type WebThreadsResponse } from "../../shared/protocol/web";
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -16,7 +17,7 @@ export async function checked(response: Response): Promise<Response> {
 }
 export async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   const timeout = AbortSignal.timeout(60_000);
-  const response = await fetch(`${WEB_API_PREFIX}${path}`, {
+  const response = await fetch(`${devicePrefix}${path}`, {
     method, credentials: "omit", cache: "no-store",
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -111,7 +112,7 @@ export async function streamConversation(id: string, cursor: string | null, sign
   heartbeat();
   const streamSignal = AbortSignal.any([signal, idle.signal]);
   try {
-    const response = await checked(await fetch(`${WEB_API_PREFIX}${conversationPath(id)}/events`, {
+    const response = await checked(await fetch(`${devicePrefix}${conversationPath(id)}/events`, {
       signal: streamSignal, credentials: "omit", cache: "no-store", headers: cursor ? { "Last-Event-ID": cursor } : {},
     }));
     if (!response.body) throw new Error("Event stream is unavailable.");

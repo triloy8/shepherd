@@ -4,7 +4,15 @@ import type { WebConfig } from "./browser_config.js";
 import { WebSurfaceApi } from "./browser_api.js";
 import { loadUiAssets, serveUiAsset, type UiAssets } from "./browser_ui_assets.js";
 
+export type BrowserExtension = {
+  websocket: object;
+  authorize(request: Request): Request | null;
+  connect(request: Request, upgrade: (id: string) => boolean): Response | undefined;
+  fetch(request: Request): Promise<Response>;
+  dispose(): void;
+};
 type HttpServer = {
+  upgrade?(request: Request, options: { data: { id: string } }): boolean;
   hostname: string;
   port: number;
   timeout: (request: Request, seconds: number) => void;
@@ -15,11 +23,12 @@ export type WebServe = (options: {
   port: number;
   maxRequestBodySize: number;
   idleTimeout: number;
-  fetch: (request: Request, server: HttpServer) => Promise<Response>;
+  websocket?: object;
+  fetch: (request: Request, server: HttpServer) => Response | Promise<Response> | undefined;
 }) => HttpServer;
 
 export function createWebAdapter(context: SurfaceAdapterContext, config: WebConfig, serve?: WebServe, assetsLoader: () => Promise<UiAssets> = loadUiAssets,
-  options: { index?: string; createApi?: (config: WebConfig) => Pick<WebSurfaceApi, "fetch" | "dispose" | "presentSignal"> } = {},
+  options: { extension?: BrowserExtension; index?: string; createApi?: (config: WebConfig) => Pick<WebSurfaceApi, "fetch" | "dispose" | "presentSignal"> } = {},
 ): SurfaceAdapter & { url: () => string | null } {
   const activeConfig = { ...config, origins: [...config.origins] };
   const api = options.createApi?.(activeConfig) ?? new WebSurfaceApi(context, activeConfig);
@@ -43,7 +52,8 @@ export function createWebAdapter(context: SurfaceAdapterContext, config: WebConf
         if (stopped || context.signal.aborted) throw new Error("Web adapter is stopping.");
         server = listen({
           hostname: config.hostname, port: config.port, maxRequestBodySize: WEB_MESSAGE_MAX_BODY_BYTES, idleTimeout: 30,
-          async fetch(request, listener) {
+          ...(options.extension && { websocket: options.extension.websocket }),
+          fetch(request, listener) {
             const url = new URL(request.url);
             const origin = request.headers.get("origin");
             // Never derive trusted origins from Host or forwarded headers (DNS rebinding).
@@ -51,12 +61,19 @@ export function createWebAdapter(context: SurfaceAdapterContext, config: WebConf
               return Response.json({ error: { code: "origin_denied", message: "Host or origin is not allowed." } }, { status: 403, headers: { "cache-control": "no-store" } });
             }
             if (context.isQuiescing() || stopped) return new Response(null, { status: 503 });
-            const response = url.pathname.startsWith("/api/")
-              ? await api.fetch(request)
-              : serveUiAsset(request, assets, options.index);
-            // Disable the idle timer only for accepted SSE streams.
-            if (response.headers.get("content-type") === "text/event-stream") listener.timeout(request, 0);
-            return response;
+            const remote = url.pathname.startsWith("/api/fleet");
+            if (remote && !options.extension) return Response.json({ error: { message: "Fleet disabled." } }, { status: 404 });
+            if (url.pathname === "/api/fleet/connect")
+              return options.extension!.connect(request, id => listener.upgrade?.(request, { data: { id } }) ?? false);
+            const authorized = options.extension ? options.extension.authorize(request) : request;
+            if (!authorized)
+              return Response.json({ error: { message: "Fleet operator access required." } }, { status: 403 });
+            if (!url.pathname.startsWith("/api/")) return serveUiAsset(request, assets, options.index);
+            const response = remote ? options.extension!.fetch(authorized) : api.fetch(authorized);
+            return response.then(result => {
+              if (result.headers.get("content-type") === "text/event-stream") listener.timeout(request, 0);
+              return result;
+            });
           },
         });
         activeConfig.origins = [...new Set([...config.origins, `http://127.0.0.1:${server.port}`, `http://localhost:${server.port}`])];
@@ -70,6 +87,7 @@ export function createWebAdapter(context: SurfaceAdapterContext, config: WebConf
         const current = server; server = undefined;
         // Cancel HTTP streams before disposing their controllers. Bun can leave
         // stop(true) pending when completed SSE responses still have queued data.
+        options.extension?.dispose();
         const closing = (async () => { await current?.stop(true); })();
         const results = await Promise.allSettled([closing, Promise.resolve().then(() => api.dispose())]);
         const failures = results.flatMap(result => result.status === "rejected" ? [result.reason] : []);

@@ -64,28 +64,37 @@ The node waits when there is no unique visible online hub. Check the machine nam
 
 The network map refreshes every ten seconds. Lost access or a failed refresh drops worker links. Restart after changing the local Tailscale account, device identity or MagicDNS name. A worker must see exactly one eligible hub.
 
-## Automatic worker startup and recovery
+## Service installation and recovery
 
-Use a dedicated checkout on each worker. Stop its manually launched `bun run fleet` first. Once the checkout includes the worker installer, run these commands from its root as the same user who runs the providers.
+Use a dedicated checkout on each device. Stop any foreground `bun run fleet` process before installing. Run the same commands in the Termux Ubuntu chroot, WSL2 or Linux as the user who runs the providers.
 
 ```bash
 bun install --frozen-lockfile
-bun run worker:install
+bun run service:install
+bun run service:status
+bun run service:logs
 ```
 
-Installation validates the worker role against Tailscale and refuses to start a hub. It records the current executable search path so the background worker can find Bun, Git and provider CLIs. Reinstall if those tools move. Use one managed worker per Linux user. A manual launch remains independent, so leave it stopped.
+Installation validates Fleet configuration with Tailscale running. The OS selects the startup mechanism. MagicDNS independently selects the role on each launch. A `shepherd-host` machine runs the dashboard and local conversations. Other eligible `shepherd-*` machines run headless. A new hub builds the dashboard if its entry file is missing. To publish an updated dashboard use the normal deployment workflow.
 
-- **WSL2** runs a Windows Scheduled Task as the signed-in user. It starts immediately and at Windows sign-in, even on battery. Windows PowerShell, Task Scheduler and WSL interop must be available. The task keeps WSL running with a foreground command. Windows does not need an open terminal.
-- **Linux** uses the user systemd service `shepherd-worker.service`. It starts immediately and at login. To start at boot before login, enable lingering for that account if appropriate. Check status with `systemctl --user status shepherd-worker`.
+| Environment | What starts Shepherd |
+| --- | --- |
+| Android with Termux and Ubuntu chroot | The installer reuses the `shepherd` tmux session or creates it if absent. For Android reboot, configure the [native launcher and Termux:Boot hook](../deploy/README.md#4-add-shepherd-mode-to-the-existing-chroot-launcher) once. The service uses the separate Tailscale session when enabled. |
+| WSL2 | Windows Task Scheduler launches WSL immediately and at Windows sign-in, even on battery. Windows PowerShell, Task Scheduler and WSL interop must be available. The foreground supervisor keeps WSL alive without an open terminal. |
+| Linux with systemd | A user unit starts immediately and at login. To start before login, configure lingering for that account if appropriate. |
 
-The supervisor restarts Shepherd after a dashboard restart, a successful deployment or an unexpected exit. Repeated failures back off from two seconds to one minute. Network loss alone leaves the process running and the existing discovery loop reconnects it. A powered-off computer cannot receive commands. Disconnected workers disappear from the roster and no actions are queued for later.
+**Existing installations.** The installer leaves a running Termux session in place. The new supervisor takes effect at the next full launcher start, including a reboot with Termux:Boot configured. An in-app restart only replaces the Shepherd process. Existing Windows tasks and Linux units from the worker installer keep their names on upgrade. Their old launcher path remains available until you run `bun run service:install` from the updated checkout. Previously installed worker launchers retain their worker-only guard until replaced.
 
-Check `~/.local/state/shepherd-worker/worker.log` (under `XDG_STATE_HOME` if configured). Remove automatic startup with `bun run worker:uninstall` from the worker checkout. This leaves logs and conversation history in place.
+Use one supervised checkout per Linux user. Installation records the executable search path so non-interactive logins can find Bun, Git and provider CLIs. Reinstall after moving tools. The shared supervisor holds a process lock, restarts after clean exits and backs off from two seconds to one minute after repeated crashes. At startup it rotates `logs/shepherd.log` above 5 MiB, keeping one previous file. A manual launch is independent of this lock.
+
+`bun run service:status` checks the OS launcher. Check the service log for Fleet connectivity. A disconnected worker drops out of the roster and retries discovery. No commands are queued while offline. A machine that is powered off cannot receive a restart. An interrupted agent turn may need to be resumed manually.
+
+`bun run service:uninstall` stops the service and disables startup. On Termux it disables the Ubuntu launch step without deleting the native boot hook or stopping Tailscale. Logs and conversation history remain in place.
 
 ## Host controls across devices
 
 Open **Host controls** and choose the device, independently of the open conversation. Verify its running commit and checkout, then choose **Restart host** or **Deploy host** and confirm the named target. A managed worker runs the action locally, waits for active work and pending approvals, and reconnects. Only the selected process restarts. The dashboard checks the new process identity without resending the operation. Review the running commit after reconnection.
 
-Manual workers expose status only. Older versions require a one-time update on the worker. Deploying a branch requires a clean checkout, working Git credentials and a target with managed worker support. Use `feature/fleet` until the feature reaches `main`. Workers validate their headless configuration, server build and tests locally.
+Manual workers expose status only. Older versions require a one-time update on the worker. Deploying a branch requires a clean checkout, working Git credentials and a target that includes the shared service launcher. Use `feature/fleet` until the feature reaches `main`. Workers validate their headless configuration, server build and tests locally.
 
 **Installing the supervisor gives authorized dashboard operators permission to restart the worker and deploy code from its Git origin.** Build scripts and tests run as the worker account, independently of the conversation execution policy. Only install it for a trusted hub, operators and repository.

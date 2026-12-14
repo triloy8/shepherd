@@ -293,13 +293,17 @@ test("skips UI rebuild during deploy when ui/dist exists and UI inputs did not c
   }
 });
 
-test("managed workers validate the worker role and refuse unsupported targets before checkout", async () => {
+test("service deployments build UI only on the hub and reject unsupported targets before checkout", async () => {
   const valid = makeRunner();
-  await new DeploymentService({ managedWorker: true, runCommand: valid.runCommand }).deploy();
+  await new DeploymentService({ serviceRole: "node", runCommand: valid.runCommand }).deploy();
   expect(valid.calls).toContain("bun run check:server");
-  expect(valid.calls).toContain("bun run check:config --managed-worker");
-  const unsupported = makeRunner({ failCommand: "git cat-file -e " + "2".repeat(40) + ":deploy/worker/run.sh" });
-  await expect(new DeploymentService({ managedWorker: true, runCommand: unsupported.runCommand }).deploy())
-    .rejects.toThrow("does not support managed Fleet workers");
+  expect(valid.calls).toContain("bun run check:config --fleet --supervised");
+  const hub = makeRunner({ uiDiff: "ui/src/App.tsx" });
+  await new DeploymentService({ serviceRole: "hub", runCommand: hub.runCommand }).deploy();
+  expect(hub.calls).toContain("bun run check");
+  expect(hub.calls).toContain("bun run check:config --fleet --supervised");
+  const unsupported = makeRunner({ failCommand: "git cat-file -e " + "2".repeat(40) + ":deploy/service/run.sh" });
+  await expect(new DeploymentService({ serviceRole: "node", runCommand: unsupported.runCommand }).deploy())
+    .rejects.toThrow("does not support the Shepherd service");
   expect(unsupported.calls.some(command => command.startsWith("git checkout"))).toBe(false);
 });

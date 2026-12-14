@@ -385,7 +385,7 @@ Use `!help` for the command list:
 ## Restart and deployment
 
 Use Discord commands or **Host controls** in the web sidebar. In Fleet, the web
-controls target the selected hub or [managed worker](.docs/fleet.md#automatic-worker-startup-and-recovery).
+controls target the selected hub or [managed worker](.docs/fleet.md#service-installation-and-recovery).
 Discord manages the local host. Operations affect all surfaces on the targeted device. Either may be started while agents work: a restart, and a deploy once it
 validates, waits for active turns, background tasks, pending approvals and pending user
 questions to finish. New turns are refused meanwhile, while interrupts and approvals keep
@@ -493,4 +493,4 @@ route lifetime, and delivery behavior.
 
 ## Fleet
 
-See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale user authentication and device selection.
+Run `bun run service:install` on a configured hub or worker to enable automatic startup and recovery. Use `service:status`, `service:logs` and `service:uninstall` through `bun run` to manage it. See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale user authentication and device selection.

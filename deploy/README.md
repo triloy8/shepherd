@@ -244,6 +244,14 @@ relying on unattended startup.
 
 ## 3. Start Shepherd inside Ubuntu
 
+For Fleet, use `bun run service:install` inside the Ubuntu checkout. Both roles use
+the same [service commands](../.docs/fleet.md#service-installation-and-recovery).
+The Android-side hooks in sections 4 and 5 still handle boot. An existing hook
+that calls `deploy/ubuntu/start-shepherd.sh start` needs no changes. Uninstalling
+the service disables that launch step until you install it again.
+
+For a standalone installation, use the existing launcher.
+
 ```bash
 cd /home/nio/shepherd
 ./deploy/ubuntu/start-shepherd.sh start
@@ -254,8 +262,9 @@ It no longer requires a Discord env file when credentials come from the process
 environment. Shared runtime values belong in common.env, and each adapter reads
 only its own configuration.
 
-The script creates a detached tmux session named `shepherd`, restarts the bot
-five seconds after an unexpected exit, and logs to `logs/shepherd.log`.
+The script creates a detached tmux session named `shepherd` and starts the shared
+supervisor. It logs to `logs/shepherd.log` and retries after two seconds, increasing
+the delay to one minute for repeated failures.
 
 ```bash
 ./deploy/ubuntu/start-shepherd.sh status

@@ -16,6 +16,6 @@ export type FleetView = {
 /** A null update means trust could not be refreshed. Drop remote access. */
 export type FleetDiscovery = {
   initial: FleetView;
-  managedWorker?: boolean;
+  supervised?: boolean;
   watch(update: (view: FleetView | null) => void): () => void;
 };

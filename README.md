@@ -384,8 +384,9 @@ Use `!help` for the command list:
 
 ## Restart and deployment
 
-Use Discord commands or **Host controls** in the web sidebar. These operations affect
-all surfaces. Either may be started while agents work: a restart, and a deploy once it
+Use Discord commands or **Host controls** in the web sidebar. In Fleet, the web
+controls target the selected hub or [managed worker](.docs/fleet.md#automatic-worker-startup-and-recovery).
+Discord manages the local host. Operations affect all surfaces on the targeted device. Either may be started while agents work: a restart, and a deploy once it
 validates, waits for active turns, background tasks, pending approvals and pending user
 questions to finish. New turns are refused meanwhile, while interrupts and approvals keep
 working. If the work has not finished after 30 minutes, Shepherd keeps running and accepts

@@ -46,6 +46,7 @@ export type DeploymentStatus = {
 
 export type DeploymentServiceOptions = {
   projectDir?: string;
+  managedWorker?: boolean;
   runCommand?: DeploymentCommandRunner;
   commandTimeoutMs?: number;
   environment?: Record<string, string | undefined>;
@@ -98,12 +99,14 @@ async function defaultCommandRunner(
 
 export class DeploymentService {
   private readonly projectDir: string;
+  private readonly managedWorker: boolean;
   private readonly runCommand: DeploymentCommandRunner;
   private readonly commandTimeoutMs: number;
   private readonly environment?: Record<string, string | undefined>;
   private deploymentInProgress = false;
 
   constructor(options: DeploymentServiceOptions = {}) {
+    this.managedWorker = options.managedWorker === true;
     this.projectDir = options.projectDir ?? process.cwd();
     this.runCommand = options.runCommand ?? defaultCommandRunner;
     this.commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_DEPLOYMENT_COMMAND_TIMEOUT_MS;
@@ -176,7 +179,12 @@ export class DeploymentService {
     const deployedCommit = await this.readCommit("FETCH_HEAD");
     const changed = previousCommit !== deployedCommit;
 
-    const uiBuildRequired = await this.requiresUiBuild(previousCommit, deployedCommit, changed);
+    // A worker must never check out a pre-Fleet branch that would boot as a standalone host.
+    if (this.managedWorker) {
+      try { await this.git(["cat-file", "-e", deployedCommit + ":deploy/worker/run.sh"]); }
+      catch { throw new Error("Target branch does not support managed Fleet workers. Checkout unchanged."); }
+    }
+    const uiBuildRequired = !this.managedWorker && await this.requiresUiBuild(previousCommit, deployedCommit, changed);
     if (changed) {
       await this.git(["checkout", "--quiet", "--detach", deployedCommit]);
     }
@@ -184,7 +192,7 @@ export class DeploymentService {
     try {
       await this.run("bun", ["install", "--frozen-lockfile"]);
       await this.run("bun", ["run", uiBuildRequired ? "check" : "check:server"]);
-      await this.run("bun", ["run", "check:config"]);
+      await this.run("bun", ["run", "check:config", ...(this.managedWorker ? ["--managed-worker"] : [])]);
       await this.run("bun", ["test", "--timeout", "30000"]);
     } catch (error) {
       if (!changed) {

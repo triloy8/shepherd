@@ -9,6 +9,8 @@ export const failure = (status: number, message: string) =>
   Response.json({ error: { code: "fleet_error", message } }, { status, headers: { "cache-control": "no-store" } });
 
 function allowed(method: string, url: URL) {
+  if (url.pathname === "/api/host") return method === "GET";
+  if (url.pathname === "/api/host/actions") return method === "POST";
   return (
     ["GET", "POST", "DELETE"].includes(method) &&
     /^\/api\/(conversations|threads|providers|models|limits|swarms)(\/|$)/.test(url.pathname) &&
@@ -137,6 +139,7 @@ export class NodeRequests {
   constructor(
     private link: Link,
     private api: { fetch(req: Request): Promise<Response> },
+    private managedWorker = false,
   ) {}
   close() {
     for (const abort of this.active.values()) abort.abort();
@@ -167,9 +170,15 @@ export class NodeRequests {
     try {
       const url = new URL(call.path, "http://localhost");
       if (!allowed(call.method, url)) return reply({ status: 403 });
+      if (url.pathname === "/api/host/actions" && !this.managedWorker) return reply({ status: 403,
+        text: JSON.stringify({ error: { message: "Install the worker supervisor to enable remote actions." } }) });
       const headers = new Headers({ "content-type": "application/json" });
       if (call.cursor) headers.set("last-event-id", call.cursor);
       const response = await this.api.fetch(new Request(url, { method: call.method, headers, body: call.body, signal: abort.signal }));
+      if (url.pathname === "/api/host" && response.ok) {
+        const status = await response.json() as import("../../../shared/protocol/host.js").WebHostStatus;
+        return reply({ status: 200, text: JSON.stringify({ ...status, available: this.managedWorker && status.available }) });
+      }
       if (response.headers.get("content-type") !== "text/event-stream" || !response.body)
         return reply({ status: response.status, text: await response.text() });
       reply({ status: response.status, stream: true });

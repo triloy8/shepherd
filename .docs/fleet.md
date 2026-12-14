@@ -58,8 +58,34 @@ A node uses the normal local provider sessions with the read-only policy by defa
 
 The sidebar lists active or archived conversations from the host and all connected workers together. Each device supplies its own history and pagination cursor. The browser sorts the loaded conversations by recency and labels each with its device and provider. Use **Load more conversations** to fetch older pages.
 
-Choose the execution device in **New conversation**. Its available agents and project paths apply. Opening an existing conversation automatically routes messages, approvals, steering, images and teams to its owner. Switching conversations keeps unsent drafts in memory, separate for each device and thread. Reloading the page clears drafts. Host operations and account resets are local only. Discord remains local and teams run on a single device.
+Choose the execution device in **New conversation**. Its available agents and project paths apply. Opening an existing conversation automatically routes messages, approvals, steering, images and teams to its owner. Switching conversations keeps unsent drafts in memory, separate for each device and thread. Reloading the page clears drafts. Host controls target one selected device. Account resets remain local to the hub. Discord remains local and teams run on a single device.
 
 The node waits when there is no unique visible online hub. Check the machine names, ownership, DNS, access rules and private Serve if it does not connect. A disconnected node disappears from the roster. A selected offline device never falls back to local execution. Work already accepted may continue, so check history before resending.
 
 The network map refreshes every ten seconds. Lost access or a failed refresh drops worker links. Restart after changing the local Tailscale account, device identity or MagicDNS name. A worker must see exactly one eligible hub.
+
+## Automatic worker startup and recovery
+
+Use a dedicated checkout on each worker. Stop its manually launched `bun run fleet` first. Once the checkout includes the worker installer, run these commands from its root as the same user who runs the providers.
+
+```bash
+bun install --frozen-lockfile
+bun run worker:install
+```
+
+Installation validates the worker role against Tailscale and refuses to start a hub. It records the current executable search path so the background worker can find Bun, Git and provider CLIs. Reinstall if those tools move. Use one managed worker per Linux user. A manual launch remains independent, so leave it stopped.
+
+- **WSL2** runs a Windows Scheduled Task as the signed-in user. It starts immediately and at Windows sign-in, even on battery. Windows PowerShell, Task Scheduler and WSL interop must be available. The task keeps WSL running with a foreground command. Windows does not need an open terminal.
+- **Linux** uses the user systemd service `shepherd-worker.service`. It starts immediately and at login. To start at boot before login, enable lingering for that account if appropriate. Check status with `systemctl --user status shepherd-worker`.
+
+The supervisor restarts Shepherd after a dashboard restart, a successful deployment or an unexpected exit. Repeated failures back off from two seconds to one minute. Network loss alone leaves the process running and the existing discovery loop reconnects it. A powered-off computer cannot receive commands. Disconnected workers disappear from the roster and no actions are queued for later.
+
+Check `~/.local/state/shepherd-worker/worker.log` (under `XDG_STATE_HOME` if configured). Remove automatic startup with `bun run worker:uninstall` from the worker checkout. This leaves logs and conversation history in place.
+
+## Host controls across devices
+
+Open **Host controls** and choose the device, independently of the open conversation. Verify its running commit and checkout, then choose **Restart host** or **Deploy host** and confirm the named target. A managed worker runs the action locally, waits for active work and pending approvals, and reconnects. Only the selected process restarts. The dashboard checks the new process identity without resending the operation. Review the running commit after reconnection.
+
+Manual workers expose status only. Older versions require a one-time update on the worker. Deploying a branch requires a clean checkout, working Git credentials and a target with managed worker support. Use `feature/fleet` until the feature reaches `main`. Workers validate their headless configuration, server build and tests locally.
+
+**Installing the supervisor gives authorized dashboard operators permission to restart the worker and deploy code from its Git origin.** Build scripts and tests run as the worker account, independently of the conversation execution policy. Only install it for a trusted hub, operators and repository.

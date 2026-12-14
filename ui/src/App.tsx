@@ -349,7 +349,8 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
       </nav>
       <div className="sidebar-footer">
         <UsageLimits defaultProvider={selected?.provider} onOpen={() => setDrawer(false)} onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} />
-        {!deviceId && <HostControls onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} onOpen={() => setDrawer(false)} onRecovered={async () => {
+        <HostControls devices={devices} current={deviceId} onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} onOpen={() => setDrawer(false)} onRecovered={async (target) => {
+          if (target !== deviceId) { await refreshList(); return; }
           const previous = selected ?? savedSelection();
           setSelected(null); setSaved(previous);
           const handles = await api.conversations();
@@ -359,7 +360,7 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
             select(next); setSaved(null);
           }
           await refreshList();
-        }} />}
+        }} />
       </div>
     </aside>
     {/* The open drawer is a modal dialog: it takes focus, traps Tab, closes on Escape, and its

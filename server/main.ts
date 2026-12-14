@@ -9,14 +9,17 @@ import { assertDefaultProviderAcceptsThreadDefaults, assertInstalledProvider, th
 
 async function main(): Promise<void> {
   const childEnvironment = loadCommonEnvironment();
-  const enabled = process.argv.includes("--fleet") || readBoolean(process.env.SHEPHERD_FLEET_ENABLED, "SHEPHERD_FLEET_ENABLED", false);
+  const managedWorker = process.argv.includes("--managed-worker");
+  const enabled = managedWorker || process.argv.includes("--fleet") || readBoolean(process.env.SHEPHERD_FLEET_ENABLED, "SHEPHERD_FLEET_ENABLED", false);
   const read = () => readNetwork(process.env);
   const fleet = enabled ? discovery(await read(), read) : undefined;
+  if (managedWorker && fleet?.initial.self.role !== "node")
+    throw Error("Managed workers require a shepherd-<name> node. Refusing to start a hub.");
   const env = fleet ? fleetEnvironment(process.env, fleet.initial) : process.env;
   if (fleet) console.info("Fleet", fleet.initial.self.role, fleet.initial.self.name);
   const config = readRuntimeConfig(env);
   if (config.defaultProvider) assertInstalledProvider(config.defaultProvider);
-  const surfaces = await prepareSurfaces(env, createSurfaceRegistry(fleet));
+  const surfaces = await prepareSurfaces(env, createSurfaceRegistry(fleet && { ...fleet, managedWorker }));
   const threadDefaults = { policy: config.policy };
   assertDefaultProviderAcceptsThreadDefaults(threadDefaults, config.defaultProvider);
   for (const notice of threadDefaultNotices(threadDefaults)) console.warn(notice);
@@ -25,7 +28,7 @@ async function main(): Promise<void> {
     console.info(`Shepherd configuration valid. Selected surfaces: ${surfaces.map(({ id }) => id).join(", ")}`);
     return;
   }
-  const host = createSurfaceHost({ config, surfaces, environment: childEnvironment });
+  const host = createSurfaceHost({ config, surfaces, managedWorker, environment: childEnvironment });
   const removeHandlers = installShutdownHandlers(host.stop);
   try { await host.start(); }
   catch (error) { removeHandlers(); throw error; }

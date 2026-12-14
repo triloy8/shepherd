@@ -46,6 +46,7 @@ export function createGithubWorkspacePorts(cwd: string, run: GithubCommandRunner
 export function createHostRuntime(options: {
   config?: RuntimeConfig;
   projectDir?: string;
+  managedWorker?: boolean;
   runGithub?: GithubCommandRunner;
   environment?: Record<string, string | undefined>;
 } = {}) {
@@ -54,6 +55,7 @@ export function createHostRuntime(options: {
   const deployment = new DeploymentService({
     projectDir,
     commandTimeoutMs: config.deploymentCommandTimeoutMs,
+    managedWorker: options.managedWorker,
     environment: options.environment,
   });
   const runningCommit = execFileAsync("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout: 5000 }).then(({ stdout }) => stdout.trim(), () => null);

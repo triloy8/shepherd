@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createWebAdapter } from "../server/adapters/shared/browser_server";
+import { NodeRequests, RemoteDevice } from "../server/adapters/web/fleet_transport";
 import { FleetHub } from "../server/adapters/web/fleet_hub";
 import { discoverHub, fleetNode } from "../server/adapters/web/fleet_node";
 import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
@@ -188,7 +189,9 @@ test("headless node routes conversation, streams, steering, disappears and redis
     await node.start();
     await waitForNode();
     expect(urls).toEqual(["wss://shepherd-host.example.ts.net/api/fleet/connect"]);
-    expect((await call(prefix + "/host/actions", {})).status).toBe(403);
+    expect((await (await call(prefix + "/host")).json()).available).toBe(false);
+    expect((await call(prefix + "/host/actions", { requestId: "test", action: "restart" })).status).toBe(403);
+    expect((await call(prefix + "/host/battery")).status).toBe(403);
     expect((await call(prefix + "/limits/reset", {})).status).toBe(403);
     const created = await call(prefix + "/conversations", { project: "~" });
     expect(created.status).toBe(201);
@@ -220,3 +223,39 @@ test("headless node routes conversation, streams, steering, disappears and redis
     remote.api.dispose();
   }
 }, 15000);
+
+test("remote lifecycle requires local supervision, targets only the worker and never replays requests", async () => {
+  const operations: string[] = [];
+  const worker = webHarness({
+    runningCommit: async () => "worker-commit",
+    deploymentStatus: async () => ({ deployedCommit: "worker-commit", matchingRemoteRefs: [], deploymentInProgress: false }),
+    restart: async () => { operations.push("restart"); return { type: "restart-requested", action: "restart" }; },
+    deploy: async ({ target }) => {
+      operations.push(target?.kind === "branch" ? target.branch : "main");
+      return { type: "deployment-failed", action: "deploy", message: "test validation" };
+    },
+  });
+  const remote = new RemoteDevice({ send: frame => { void requests.message(frame); }, close() {} });
+  const link = { send: (frame: string) => remote.message(frame), close() {} };
+  let requests = new NodeRequests(link, worker.api);
+  const call = (path: string, data?: unknown) => remote.fetch(new Request("http://localhost" + path, data ? {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
+  } : {}), path);
+  const deploy = { requestId: "one", action: "deploy", branch: "feature/fleet" };
+  try {
+    expect((await (await call("/api/host")).json()).available).toBe(false);
+    expect((await call("/api/host/actions", deploy)).status).toBe(403);
+    requests.close();
+    requests = new NodeRequests(link, worker.api, true);
+    expect(await (await call("/api/host")).json()).toMatchObject({ runningCommit: "worker-commit", available: true });
+    expect((await call("/api/host/actions", { ...deploy, branch: "--bad" })).status).toBe(400);
+    expect((await call("/api/host/actions", deploy)).status).toBe(202);
+    expect((await call("/api/host/actions", deploy)).status).toBe(202);
+    for (let i = 0; i < 50 && !operations.length; i++) await Bun.sleep(5);
+    expect(operations).toEqual(["feature/fleet"]);
+    expect((await call("/api/host/actions", { requestId: "two", action: "restart" })).status).toBe(202);
+    for (let i = 0; i < 50 && operations.length < 2; i++) await Bun.sleep(5);
+    expect(operations).toEqual(["feature/fleet", "restart"]);
+    expect((await call("/api/limits/reset", {})).status).toBe(403);
+  } finally { requests.close(); remote.close(); worker.api.dispose(); }
+});

@@ -52,7 +52,7 @@ export function fleetNode(
       return;
     }
     socket = ws;
-    const calls = new NodeRequests(ws, api);
+    const calls = new NodeRequests(ws, api, discovery.managedWorker);
     requests = calls;
     let last = Date.now();
     let ready = false;

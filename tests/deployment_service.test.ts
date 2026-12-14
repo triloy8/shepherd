@@ -292,3 +292,14 @@ test("skips UI rebuild during deploy when ui/dist exists and UI inputs did not c
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("managed workers validate the worker role and refuse unsupported targets before checkout", async () => {
+  const valid = makeRunner();
+  await new DeploymentService({ managedWorker: true, runCommand: valid.runCommand }).deploy();
+  expect(valid.calls).toContain("bun run check:server");
+  expect(valid.calls).toContain("bun run check:config --managed-worker");
+  const unsupported = makeRunner({ failCommand: "git cat-file -e " + "2".repeat(40) + ":deploy/worker/run.sh" });
+  await expect(new DeploymentService({ managedWorker: true, runCommand: unsupported.runCommand }).deploy())
+    .rejects.toThrow("does not support managed Fleet workers");
+  expect(unsupported.calls.some(command => command.startsWith("git checkout"))).toBe(false);
+});

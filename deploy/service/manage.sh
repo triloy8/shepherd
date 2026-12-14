@@ -6,36 +6,32 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 cd "$project"
 action="${1:-}"
 platform=$(service_platform)
-ubuntu="$project/deploy/ubuntu"
 launcher="$project/deploy/service/run.sh"
 case "$action" in
   logs) exec tail -n "${SHEPHERD_LOG_LINES:-100}" "$log" ;;
+  boot)
+    [[ "$platform" == termux ]] || { echo "Boot hook requires the Termux Ubuntu chroot." >&2; exit 2; }
+    [[ -L "$state/checkout" ]] || { echo "Shepherd service is not installed."; exit 0; }
+    ;;
   install|uninstall|status) ;;
   *) echo "Usage: manage.sh {install|uninstall|status|logs}" >&2; exit 2 ;;
 esac
+if [[ -L "$state/checkout" && ! "$state/checkout" -ef "$project" ]]; then
+  echo "Run service commands from the registered checkout: $(readlink "$state/checkout")" >&2
+  exit 1
+fi
 
-existing_session=false
-if [[ "$action" != status ]]; then
-  if [[ -L "$state/checkout" && ! "$state/checkout" -ef "$project" ]]; then
-    echo "Another checkout is registered. Uninstall there before switching checkouts." >&2
-    exit 1
-  fi
-  if [[ "$platform" == termux ]] && tmux has-session -t "=$session" 2>/dev/null; then
-    existing_session=true
-    pane=$(tmux display-message -p -t "=$session:" '#{pane_current_path}')
-    if [[ ! "$pane" -ef "$project" ]]; then
-      echo "The existing tmux session belongs to another checkout. Leaving it running." >&2
-      exit 1
-    fi
+if [[ "$platform" == termux ]]; then
+  source "$project/deploy/service/termux.sh"
+  if [[ "$action" == install || "$action" == boot ]]; then
+    check_session
+    # Tailscale is independent. A delayed connection is retried by the supervisor at boot.
+    "$project/deploy/ubuntu/tailscale.sh" start || echo "Tailscale startup failed. Check its logs." >&2
   fi
 fi
 
 if [[ "$action" == install ]]; then
   command -v flock >/dev/null
-  if [[ "$platform" == termux ]]; then
-    command -v tmux >/dev/null
-    "$ubuntu/tailscale.sh" start
-  fi
   # The boot path can see a delayed network. Only interactive installation preflights it.
   result=$(bun run server/main.ts --fleet --supervised --check-config)
   echo "$result"
@@ -50,29 +46,7 @@ if [[ "$action" == install ]]; then
 fi
 
 case "$platform" in
-  termux)
-    case "$action" in
-      install)
-        if [[ -f "$state/termux-disabled" ]]; then unlink "$state/termux-disabled"; fi
-        touch "$state/termux-enabled"
-        "$ubuntu/start-shepherd.sh" start
-        if [[ "$existing_session" == true ]] && ! supervisor_pid >/dev/null; then
-          echo "A running launcher is left in place. The shared supervisor takes effect on the next full service start."
-        fi
-        echo "Automatic boot uses the existing native Termux:Boot and nio_starter.sh hooks."
-        ;;
-      uninstall)
-        mkdir -p "$state"
-        touch "$state/termux-disabled"
-        if [[ -f "$state/termux-enabled" ]]; then unlink "$state/termux-enabled"; fi
-        "$ubuntu/start-shepherd.sh" stop
-        ;;
-      status)
-        if [[ -f "$state/termux-disabled" ]]; then echo "Termux startup disabled."; fi
-        "$ubuntu/start-shepherd.sh" status
-        ;;
-    esac
-    ;;
+  termux) termux_service "$action" ;;
   wsl)
     powershell.exe -NoProfile -NonInteractive -File "$(wslpath -w "$project/deploy/service/task.ps1")" \
       -Action "$action" -Distro "$WSL_DISTRO_NAME" -LinuxUser "$(id -un)" -Launcher "$launcher"
@@ -82,9 +56,7 @@ case "$platform" in
   systemd)
     unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     unit=shepherd.service
-    # Keep one unit when upgrading an existing worker installation.
-    if [[ -f "$unit_dir/shepherd-worker.service" ]]; then unit=shepherd-worker.service; fi
-    if [[ "$action" != status && -f "$unit_dir/$unit" ]] && ! grep -Eq '^ExecStart=/bin/bash %S/shepherd-(worker|service)/checkout/deploy/(worker|service)/run[.]sh$' "$unit_dir/$unit"; then
+    if [[ "$action" != status && -f "$unit_dir/$unit" ]] && ! grep -Fxq 'ExecStart=/bin/bash %S/shepherd-service/checkout/deploy/service/run.sh' "$unit_dir/$unit"; then
       echo "Refusing to modify an unrelated unit: $unit" >&2
       exit 1
     fi

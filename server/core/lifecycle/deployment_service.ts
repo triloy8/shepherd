@@ -179,10 +179,13 @@ export class DeploymentService {
     const deployedCommit = await this.readCommit("FETCH_HEAD");
     const changed = previousCommit !== deployedCommit;
 
-    // The OS launcher needs this entry point on the next boot.
+    // The running supervisor can survive an update that breaks the next login or boot.
     if (this.serviceRole) {
-      try { await this.git(["cat-file", "-e", deployedCommit + ":deploy/service/run.sh"]); }
-      catch { throw new Error("Target branch does not support the Shepherd service. Checkout unchanged."); }
+      try {
+        for (const file of ["run.sh", "common.sh", "manage.sh", "termux.sh", "task.ps1"]) {
+          await this.git(["cat-file", "-e", deployedCommit + ":deploy/service/" + file]);
+        }
+      } catch { throw new Error("Target branch does not support the Shepherd service. Checkout unchanged."); }
     }
     const uiBuildRequired = this.serviceRole !== "node" && await this.requiresUiBuild(previousCommit, deployedCommit, changed);
     if (changed) {

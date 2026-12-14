@@ -10,15 +10,11 @@ foreach ($value in @($Distro, $LinuxUser, $Launcher)) {
   if ($value -match '["\r\n\\]') { throw 'Unsupported character in service task argument.' }
 }
 $name = "Shepherd - $Distro - $LinuxUser"
-$oldName = "Shepherd worker - $Distro - $LinuxUser"
-if (Get-ScheduledTask -TaskName $oldName -ErrorAction SilentlyContinue) { $name = $oldName }
 $arguments = '--distribution "{0}" --user "{1}" --exec /bin/bash "{2}"' -f $Distro, $LinuxUser, $Launcher
 $existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 if ($existing) {
-  $oldLauncher = $Launcher -replace '/service/run.sh$', '/worker/run.sh'
-  $expected = '--distribution "{0}" --user "{1}" --exec /bin/bash "{2}"' -f $Distro, $LinuxUser, $oldLauncher
   if ($existing.Actions.Count -ne 1 -or $existing.Actions[0].Execute -ne "$env:SystemRoot\System32\wsl.exe" -or
-      $existing.Actions[0].Arguments -notin @($arguments, $expected)) {
+      $existing.Actions[0].Arguments -cne $arguments) {
     throw 'The existing scheduled task belongs to another launcher. No changes made.'
   }
 }

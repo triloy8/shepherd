@@ -1,7 +1,6 @@
 # Shared by the OS launchers, supervisor and service commands.
 project="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/shepherd-service"
-legacy="${XDG_STATE_HOME:-$HOME/.local/state}/shepherd-worker"
 log="${SHEPHERD_LOG_DIR:-$project/logs}/shepherd.log"
 session="${SHEPHERD_TMUX_SESSION:-shepherd}"
 

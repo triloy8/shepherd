@@ -302,8 +302,10 @@ test("service deployments build UI only on the hub and reject unsupported target
   await new DeploymentService({ serviceRole: "hub", runCommand: hub.runCommand }).deploy();
   expect(hub.calls).toContain("bun run check");
   expect(hub.calls).toContain("bun run check:config --fleet --supervised");
-  const unsupported = makeRunner({ failCommand: "git cat-file -e " + "2".repeat(40) + ":deploy/service/run.sh" });
-  await expect(new DeploymentService({ serviceRole: "node", runCommand: unsupported.runCommand }).deploy())
-    .rejects.toThrow("does not support the Shepherd service");
-  expect(unsupported.calls.some(command => command.startsWith("git checkout"))).toBe(false);
+  for (const file of ["run.sh", "termux.sh"]) {
+    const unsupported = makeRunner({ failCommand: "git cat-file -e " + "2".repeat(40) + ":deploy/service/" + file });
+    await expect(new DeploymentService({ serviceRole: "node", runCommand: unsupported.runCommand }).deploy())
+      .rejects.toThrow("does not support the Shepherd service");
+    expect(unsupported.calls.some(command => command.startsWith("git checkout"))).toBe(false);
+  }
 });

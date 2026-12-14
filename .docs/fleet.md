@@ -79,17 +79,45 @@ Installation validates Fleet configuration with Tailscale running. The OS select
 
 | Environment | What starts Shepherd |
 | --- | --- |
-| Android with Termux and Ubuntu chroot | The installer reuses the `shepherd` tmux session or creates it if absent. For Android reboot, configure the [native launcher and Termux:Boot hook](../deploy/README.md#4-add-shepherd-mode-to-the-existing-chroot-launcher) once. The service uses the separate Tailscale session when enabled. |
+| Android with Termux and Ubuntu chroot | The installer creates the `shepherd` tmux session and refuses to take over an unmanaged one. For Android reboot, configure the [native launcher and Termux:Boot hook](../deploy/README.md#4-add-shepherd-mode-to-the-existing-chroot-launcher) once. The service uses the separate Tailscale session when enabled. |
 | WSL2 | Windows Task Scheduler launches WSL immediately and at Windows sign-in, even on battery. Windows PowerShell, Task Scheduler and WSL interop must be available. The foreground supervisor keeps WSL alive without an open terminal. |
 | Linux with systemd | A user unit starts immediately and at login. To start before login, configure lingering for that account if appropriate. |
 
-**Existing installations.** The installer leaves a running Termux session in place. The new supervisor takes effect at the next full launcher start, including a reboot with Termux:Boot configured. An in-app restart only replaces the Shepherd process. Existing Windows tasks and Linux units from the worker installer keep their names on upgrade. Their old launcher path remains available until you run `bun run service:install` from the updated checkout. Previously installed worker launchers retain their worker-only guard until replaced.
+**One-time migration.** Stop a manual worker with Ctrl+C in its own pane. If you installed a worker-only service, uninstall it from its original checkout before updating. For a phone already running a tmux restart loop, follow the [phone cutover](../deploy/README.md#3-start-shepherd-inside-ubuntu) and update the native chroot command to `/home/nio/shepherd/deploy/service/manage.sh boot`. The boot command starts only a registered service. Install once inside Ubuntu before rebooting.
 
 Use one supervised checkout per Linux user. Installation records the executable search path so non-interactive logins can find Bun, Git and provider CLIs. Reinstall after moving tools. The shared supervisor holds a process lock, restarts after clean exits and backs off from two seconds to one minute after repeated crashes. At startup it rotates `logs/shepherd.log` above 5 MiB, keeping one previous file. A manual launch is independent of this lock.
 
 `bun run service:status` checks the OS launcher. Check the service log for Fleet connectivity. A disconnected worker drops out of the roster and retries discovery. No commands are queued while offline. A machine that is powered off cannot receive a restart. An interrupted agent turn may need to be resumed manually.
 
 `bun run service:uninstall` stops the service and disables startup. On Termux it disables the Ubuntu launch step without deleting the native boot hook or stopping Tailscale. Logs and conversation history remain in place.
+
+### Moving from manual tmux to the service
+
+Save these instructions outside Shepherd before stopping the hub. Finish any active work first. These steps assume dedicated, clean checkouts at `~/shepherd`. Run the following on each machine before stopping anything. If the status shows local changes, save them before continuing.
+
+```bash
+cd ~/shepherd && git status --short && git fetch origin feature/fleet
+```
+
+1. On WSL, press Ctrl+C in the pane running `bun run fleet`. In the same checkout run
+
+   ```bash
+   cd ~/shepherd && git switch --detach FETCH_HEAD &&
+   bun install --frozen-lockfile &&
+   bun run service:install && bun run service:status
+   ```
+
+2. On the phone, use native Termux to back up `~/nio_starter.sh`. Update the [chroot launcher](../deploy/README.md#4-add-shepherd-mode-to-the-existing-chroot-launcher) so the `shepherd)` case runs `/home/nio/shepherd/deploy/service/manage.sh boot` inside Ubuntu. Keep the existing Termux:Boot hook. Wait to reboot until installation succeeds.
+
+3. In Ubuntu as `nio`, outside the old `shepherd` session, run
+
+   ```bash
+   cd ~/shepherd && tmux kill-session -t '=shepherd' &&
+   git switch --detach FETCH_HEAD && bun install --frozen-lockfile &&
+   bun run build:ui && bun run service:install && bun run service:status
+   ```
+
+   Leave `shepherd-tailscale` running. Check `bun run service:logs` and confirm the worker reconnects in Fleet. After Android reboots and after the next Windows sign-in, verify both services again. If a service fails, check logs before starting another instance.
 
 ## Host controls across devices
 

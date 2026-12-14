@@ -64,60 +64,48 @@ The node waits when there is no unique visible online hub. Check the machine nam
 
 The network map refreshes every ten seconds. Lost access or a failed refresh drops worker links. Restart after changing the local Tailscale account, device identity or MagicDNS name. A worker must see exactly one eligible hub.
 
-## Service installation and recovery
+## Service startup and recovery
 
-Use a dedicated checkout on each device. Stop any foreground `bun run fleet` process before installing. Run the same commands in the Termux Ubuntu chroot, WSL2 or Linux as the user who runs the providers.
+Use a dedicated checkout with Bun, Bash, tmux and flock. Run as the provider user in Linux, WSL2 or the phone’s Ubuntu chroot. Connect Tailscale first. If you enabled the optional userspace Tailscale daemon, Shepherd starts it in its own session.
 
 ```bash
 bun install --frozen-lockfile
-bun run service:install
+bun run service:run
 bun run service:status
 bun run service:logs
 ```
 
-Installation validates Fleet configuration with Tailscale running. The OS selects the startup mechanism. MagicDNS independently selects the role on each launch. A `shepherd-host` machine runs the dashboard and local conversations. Other eligible `shepherd-*` machines run headless. A new hub builds the dashboard if its entry file is missing. To publish an updated dashboard use the normal deployment workflow.
+`service:run` checks Fleet configuration, builds a missing hub dashboard and starts a detached `shepherd` tmux session. Each launch selects the role from MagicDNS. Repeating the command reports the existing supervisor. It refuses to take over an unrelated session or a service in another checkout. Run `bun run service:stop` to stop the supervisor and its child. Tailscale, other sessions, conversation history and logs stay in place.
 
-| Environment | What starts Shepherd |
-| --- | --- |
-| Android with Termux and Ubuntu chroot | The installer creates the `shepherd` tmux session and refuses to take over an unmanaged one. For Android reboot, configure the [native launcher and Termux:Boot hook](../deploy/README.md#4-add-shepherd-mode-to-the-existing-chroot-launcher) once. The service uses the separate Tailscale session when enabled. |
-| WSL2 | Windows Task Scheduler launches WSL immediately and at Windows sign-in, even on battery. Windows PowerShell, Task Scheduler and WSL interop must be available. The foreground supervisor keeps WSL alive without an open terminal. |
-| Linux with systemd | A user unit starts immediately and at login. To start before login, configure lingering for that account if appropriate. |
+After reboot, WSL shutdown or Android terminating the chroot, reopen your Linux shell and repeat `bun run service:run`. No login scripts or scheduled tasks are needed. While tmux runs, the supervisor restarts Shepherd after a deploy or crash. Repeated failures back off from two seconds to one minute. The log rotates at startup above 5 MiB and retains one previous file.
 
-**One-time migration.** Stop a manual worker with Ctrl+C in its own pane. If you installed a worker-only service, uninstall it from its original checkout before updating. For a phone already running a tmux restart loop, follow the [phone cutover](../deploy/README.md#3-start-shepherd-inside-ubuntu) and update the native chroot command to `/home/nio/shepherd/deploy/service/manage.sh boot`. The boot command starts only a registered service. Install once inside Ubuntu before rebooting.
-
-Use one supervised checkout per Linux user. Installation records the executable search path so non-interactive logins can find Bun, Git and provider CLIs. Reinstall after moving tools. The shared supervisor holds a process lock, restarts after clean exits and backs off from two seconds to one minute after repeated crashes. At startup it rotates `logs/shepherd.log` above 5 MiB, keeping one previous file. A manual launch is independent of this lock.
-
-`bun run service:status` checks the OS launcher. Check the service log for Fleet connectivity. A disconnected worker drops out of the roster and retries discovery. No commands are queued while offline. A machine that is powered off cannot receive a restart. An interrupted agent turn may need to be resumed manually.
-
-`bun run service:uninstall` stops the service and disables startup. On Termux it disables the Ubuntu launch step without deleting the native boot hook or stopping Tailscale. Logs and conversation history remain in place.
+Status reports the supervisor. Use logs and the Fleet roster to verify connectivity. Disconnected workers retry discovery. No commands are queued while offline. An interrupted agent turn may need to be resumed manually.
 
 ### Moving from manual tmux to the service
 
-Save these instructions outside Shepherd before stopping the hub. Finish any active work first. These steps assume dedicated, clean checkouts at `~/shepherd`. Run the following on each machine before stopping anything. If the status shows local changes, save them before continuing.
+Save these instructions outside Shepherd and finish active turns before stopping the hub. If you previously registered an automatic launcher, disable it using the original version before switching. For manual launches, verify a clean checkout and fetch the branch on each device first.
 
 ```bash
 cd ~/shepherd && git status --short && git fetch origin feature/fleet
 ```
 
-1. On WSL, press Ctrl+C in the pane running `bun run fleet`. In the same checkout run
+1. On WSL, press Ctrl+C in the pane running `bun run fleet`. Use a separate WSL shell if the old pane belongs to a session named `shepherd`. Close that session once its work is finished so the name is free.
 
    ```bash
    cd ~/shepherd && git switch --detach FETCH_HEAD &&
    bun install --frozen-lockfile &&
-   bun run service:install && bun run service:status
+   bun run service:run && bun run service:status
    ```
 
-2. On the phone, use native Termux to back up `~/nio_starter.sh`. Update the [chroot launcher](../deploy/README.md#4-add-shepherd-mode-to-the-existing-chroot-launcher) so the `shepherd)` case runs `/home/nio/shepherd/deploy/service/manage.sh boot` inside Ubuntu. Keep the existing Termux:Boot hook. Wait to reboot until installation succeeds.
-
-3. In Ubuntu as `nio`, outside the old `shepherd` session, run
+2. On the phone, enter Ubuntu normally as `nio`. Keep your Android launcher and mounts unchanged. From outside the old `shepherd` session, stop only the old restart loop and refresh the dashboard.
 
    ```bash
    cd ~/shepherd && tmux kill-session -t '=shepherd' &&
    git switch --detach FETCH_HEAD && bun install --frozen-lockfile &&
-   bun run build:ui && bun run service:install && bun run service:status
+   bun run build:ui && bun run service:run && bun run service:status
    ```
 
-   Leave `shepherd-tailscale` running. Check `bun run service:logs` and confirm the worker reconnects in Fleet. After Android reboots and after the next Windows sign-in, verify both services again. If a service fails, check logs before starting another instance.
+   Leave `shepherd-tailscale` running. Check `bun run service:logs` and confirm the worker reconnects in Fleet.
 
 ## Host controls across devices
 
@@ -125,4 +113,4 @@ Open **Host controls** and choose the device, independently of the open conversa
 
 Manual workers expose status only. Older versions require a one-time update on the worker. Deploying a branch requires a clean checkout, working Git credentials and a target that includes the shared service launcher. Use `feature/fleet` until the feature reaches `main`. Workers validate their headless configuration, server build and tests locally.
 
-**Installing the supervisor gives authorized dashboard operators permission to restart the worker and deploy code from its Git origin.** Build scripts and tests run as the worker account, independently of the conversation execution policy. Only install it for a trusted hub, operators and repository.
+**Running the supervisor gives authorized dashboard operators permission to restart the worker and deploy code from its Git origin.** Build scripts and tests run as the worker account, independently of the conversation execution policy. Only run it for a trusted hub, operators and repository.

@@ -179,10 +179,10 @@ export class DeploymentService {
     const deployedCommit = await this.readCommit("FETCH_HEAD");
     const changed = previousCommit !== deployedCommit;
 
-    // The running supervisor can survive an update that breaks the next login or boot.
+    // Keep the service manageable after switching checkouts.
     if (this.serviceRole) {
       try {
-        for (const file of ["run.sh", "common.sh", "manage.sh", "termux.sh", "task.ps1"]) {
+        for (const file of ["supervisor.sh", "common.sh", "manage.sh"]) {
           await this.git(["cat-file", "-e", deployedCommit + ":deploy/service/" + file]);
         }
       } catch { throw new Error("Target branch does not support the Shepherd service. Checkout unchanged."); }

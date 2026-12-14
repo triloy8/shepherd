@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One foreground supervisor for tmux, Windows Task Scheduler and systemd.
+# Foreground supervisor for the detached Shepherd pane.
 set -euo pipefail
 umask 077
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -9,10 +9,6 @@ exec 9>"$state/service.lock"
 flock -n 9 || { echo "A Shepherd service supervisor is already running." >&2; exit 1; }
 printf '%s\n' "$$" > "$state/supervisor.pid"
 trap 'unlink "$state/supervisor.pid" || true' EXIT
-if [[ -f "$state/path" ]]; then
-  IFS= read -r saved_path < "$state/path"
-  export PATH="$saved_path:$PATH"
-fi
 child=
 stop() {
   trap - TERM INT HUP

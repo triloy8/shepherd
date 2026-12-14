@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -8,7 +8,7 @@ const root = resolve(import.meta.dir, "..");
 test.skipIf(process.platform !== "linux")("shared supervisor recovers after a crash and a requested restart and excludes duplicates", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shepherd-worker-"));
   const env = { ...process.env, PATH: dir + ":" + process.env.PATH, XDG_STATE_HOME: dir, SHEPHERD_LOG_DIR: dir };
-  const args = ["bash", join(root, "deploy/service/run.sh")];
+  const args = ["bash", join(root, "deploy/service/supervisor.sh")];
   const starts = join(dir, "starts");
   await writeFile(join(dir, "bun"), `#!/bin/bash
 echo "$*" >> "$XDG_STATE_HOME/starts"
@@ -56,66 +56,61 @@ echo '{"BackendState":"Running","MagicDNSSuffix":"example.ts.net","Self":{"ID":"
   } finally { await rm(dir, { recursive: true, force: true }); }
 }, 15000);
 
-// Keep all process managers and Tailscale isolated from the machine running the suite.
-test.skipIf(process.platform !== "linux")("service commands select the OS launcher, keep Termux boot idempotent and preserve logs", async () => {
+const tmux = Bun.which("tmux");
+test.skipIf(process.platform !== "linux" || !tmux)("tmux service starts once, stops only its own pane and preserves logs", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shepherd-service-"));
-  const calls = join(dir, "calls");
+  const socket = join(dir, "test.sock");
   const env = {
-    HOME: dir, PATH: dir + ":" + process.env.PATH, XDG_STATE_HOME: dir, XDG_CONFIG_HOME: dir,
-    SHEPHERD_LOG_DIR: dir, TERMUX_VERSION: "test", SHEPHERD_TMUX_SESSION: "isolated",
+    HOME: dir, PATH: dir + ":" + process.env.PATH, XDG_STATE_HOME: dir,
+    SHEPHERD_LOG_DIR: dir, SHEPHERD_TMUX_SESSION: "isolated",
   };
-  async function mock(name: string, body: string) {
-    await writeFile(join(dir, name), '#!/bin/bash\necho "' + name + ' $*" >> "$HOME/calls"\n' + body + '\n', { mode: 0o700 });
+  function session(...args: string[]) {
+    return Bun.spawnSync([tmux!, "-f", "/dev/null", "-S", socket, ...args], { env });
   }
-  async function run(action: string, extra = {}) {
-    const proc = Bun.spawn(["bash", join(root, "deploy/service/manage.sh"), action], {
+  async function run(action: string, extra = {}, checkout = root) {
+    const proc = Bun.spawn(["bash", join(checkout, "deploy/service/manage.sh"), action], {
       env: { ...env, ...extra }, stdout: "pipe", stderr: "pipe",
     });
     const output = await new Response(proc.stdout).text();
     const errors = await new Response(proc.stderr).text();
-    expect(await proc.exited, errors).toBe(0);
+    if (await proc.exited) throw new Error(errors);
     return output;
   }
   try {
-    await mock("bun", `if [[ "$*" == *--check-config* ]]; then echo 'Fleet node shepherd-laptop'; exit; fi
+    await writeFile(join(dir, "tmux"), `#!/bin/bash
+exec "${tmux}" -f /dev/null -S "$HOME/test.sock" "$@"
+`, { mode: 0o700 });
+    await writeFile(join(dir, "bun"), `#!/bin/bash
+if [[ "$*" == *--check-config* ]]; then echo 'Fleet node shepherd-laptop'; exit; fi
 echo 'starting worker'
-exec /bin/sleep 30`);
-    await mock("tmux", '[[ "$1" == has-session ]]');
-    await mock("systemctl", "exit 1");
-    await mock("powershell.exe", "exit 0");
-    await mock("wslpath", 'echo "$2"');
-    await expect(run("install")).rejects.toThrow("Stop the old launcher");
-    expect(await run("boot")).toContain("not installed");
-    const tmux = Bun.which("tmux");
-    if (tmux) {
-      await mock("tmux", `exec "${tmux}" -f /dev/null -S "$HOME/test.sock" "$@"`);
-      try {
-        await run("install");
-        await run("install");
-        await run("boot");
-        expect(await run("status")).toContain("running in tmux");
-        for (let i = 0; i < 100; i++) {
-          if ((await readFile(join(dir, "shepherd.log"), "utf8").catch(() => "")).includes("starting worker")) break;
-          await Bun.sleep(25);
-        }
-        expect(await run("logs")).toContain("starting worker");
-        const actions = await readFile(calls, "utf8");
-        expect(actions.match(/tmux new-session/g)).toHaveLength(1);
-        expect(actions).not.toContain("systemctl");
-        Bun.spawnSync([tmux, "-S", join(dir, "test.sock"), "kill-server"]);
-        const pid = join(dir, "shepherd-service/supervisor.pid");
-        for (let i = 0; i < 100 && await Bun.file(pid).exists(); i++) await Bun.sleep(25);
-        expect(await run("boot")).toContain("running in tmux");
-        await run("uninstall");
-        expect(await run("boot")).toContain("not installed");
-        expect(await readFile(join(dir, "shepherd.log"), "utf8")).toContain("starting worker");
-      } finally {
-        Bun.spawnSync([tmux, "-S", join(dir, "test.sock"), "kill-server"]);
-      }
+exec /bin/sleep 30
+`, { mode: 0o700 });
+    expect(session("new-session", "-d", "-s", "isolated", "sleep 30").exitCode).toBe(0);
+    for (const action of ["run", "stop"]) await expect(run(action)).rejects.toThrow("unmanaged");
+    expect(session("rename-session", "-t", "isolated", "other").exitCode).toBe(0);
+    await expect(run("status")).rejects.toThrow("stopped");
+    const start = await run("run", { WSL_DISTRO_NAME: "Ubuntu" });
+    expect(start).toContain("Fleet node shepherd-laptop");
+    const status = await run("status");
+    expect(status).toContain("running in tmux");
+    expect(start).toContain(status);
+    const other = join(dir, "other checkout");
+    await cp(join(root, "deploy/service"), join(other, "deploy/service"), { recursive: true });
+    await expect(run("stop", {}, other)).rejects.toThrow("Another checkout");
+    await expect(run("stop", { SHEPHERD_TMUX_SESSION: "missing" })).rejects.toThrow("outside tmux");
+    expect(await run("run", { TERMUX_VERSION: "test" })).toBe(status);
+    for (let i = 0; i < 100; i++) {
+      if ((await readFile(join(dir, "shepherd.log"), "utf8").catch(() => "")).includes("starting worker")) break;
+      await Bun.sleep(25);
     }
-    for (const action of ["install", "status", "uninstall"]) await run(action, { WSL_DISTRO_NAME: "Ubuntu" });
-    const wsl = await readFile(calls, "utf8");
-    for (const action of ["install", "status", "uninstall"]) expect(wsl).toContain("task.ps1 -Action " + action);
-    expect(wsl).toContain("deploy/service/run.sh");
-  } finally { await rm(dir, { recursive: true, force: true }); }
+    expect(await run("stop")).toContain("stopped");
+    expect(await run("stop")).toContain("stopped");
+    expect((await run("logs")).match(/starting worker/g)).toHaveLength(1);
+    expect(session("has-session", "-t", "=other").exitCode).toBe(0);
+    expect(await run("run")).toContain("running in tmux");
+    await run("stop");
+  } finally {
+    session("kill-server");
+    await rm(dir, { recursive: true, force: true });
+  }
 }, 15000);

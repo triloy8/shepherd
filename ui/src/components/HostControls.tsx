@@ -87,7 +87,7 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
         if (abort.signal.aborted) return;
         setOnline(false);
         if (id && error instanceof ApiError && error.status === 403) {
-          setError("Worker controls unavailable. Update this worker, then use “bun run service:install”.");
+          setError("Worker controls unavailable. Update this worker, then use “bun run service:run”.");
           return;
         }
         setError(pending ? "Waiting for Shepherd to reconnect. The operation may still be running. It will not be sent again automatically." : explainError(error));
@@ -114,7 +114,7 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
   return <>
       <p className="mb-4 text-xs text-muted">{id ? `Actions affect only ${name}. The hub stays online.` : "These actions affect the hub and all its surfaces."} Active turns and pending approvals must finish first.</p>
       {status ? <dl className="settings-facts"><dt>Connection</dt><dd>{online && connected ? "Connected" : "Reconnecting"}</dd><dt>Started</dt><dd>{status.startedAt}</dd><dt>Running commit</dt><dd className="break-all">{status.runningCommit ?? "Unavailable"}</dd><dt>Checkout commit</dt><dd className="break-all">{status.checkout?.deployedCommit ?? "Unavailable"}</dd><dt>Remote refs</dt><dd className="break-all">{status.checkout?.matchingRemoteRefs.join(", ") || "None"}</dd></dl> : !error && <p role="status">Loading host status…</p>}
-      {status && !status.available && <p className="notice mt-4">{id ? "Status only. Use “bun run service:install” on this device to enable restart and deploy." : "Lifecycle controls are unavailable on this host."}</p>}
+      {status && !status.available && <p className="notice mt-4">{id ? "Status only. Use “bun run service:run” on this device to enable restart and deploy." : "Lifecycle controls are unavailable on this host."}</p>}
       {status?.operation && <section className="mt-5" aria-label="Host operation"><h3 className="text-sm">{status.operation.action} · {status.operation.phase}</h3><pre role="status" className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{status.operation.message}</pre></section>}
       {notice && <p role="status" className="mt-4 text-xs text-muted">{notice}</p>}
       {error && <p role="alert" className="notice mt-4">{error}</p>}

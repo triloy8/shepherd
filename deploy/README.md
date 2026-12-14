@@ -7,24 +7,20 @@ This setup follows LinuxDroidMaster's
 [Ubuntu chroot tutorial](https://github.com/LinuxDroidMaster/Termux-Desktops/blob/main/Documentation/chroot/ubuntu_chroot.md)
 and assumes:
 
-- Ubuntu rootfs: `/data/local/chroot/ubuntu`
+- Ubuntu rootfs: `/data/local/tmp/chrootubuntu`
 - Ubuntu user: `nio`
 - Shepherd checkout: `/home/nio/shepherd`
 - Termux home: `/data/data/com.termux/files/home`
 
-The repository owns the Ubuntu service launchers; the existing
-`~/nio_starter.sh` remains the device-specific chroot launcher. A separate
-setup script handles one-time provisioning:
+Enter Ubuntu with your existing chroot launcher. Shepherd runs entirely inside Ubuntu.
 
-- `deploy/service/termux-boot.sh` calls the existing chroot launcher at
-  `~/nio_starter.sh` during boot.
 - `deploy/service/manage.sh` manages the Fleet service in tmux as `nio`.
 - `deploy/ubuntu/setup.sh` installs and refreshes Ubuntu dependencies.
 - `deploy/ubuntu/tailscale.sh` optionally installs and supervises private host networking.
 
 > [!CAUTION]
 > Chroot mounts can remain active after leaving Ubuntu. Never delete or move
-> `/data/local/chroot/ubuntu` while it is mounted.
+> `/data/local/tmp/chrootubuntu` while it is mounted.
 
 ## 1. Prepare the checkout and install tools
 
@@ -201,17 +197,13 @@ no website and configures neither Serve nor Funnel.
 State and device identity live in `~/.local/state/tailscale` (mode 700), outside
 the checkout. Binaries live in `~/.local/lib/tailscale`. Preserve the state
 folder across updates and rollbacks; never commit it. Its `enabled` marker opts
-this host into automatic startup. Setup without `--with-tailscale` preserves
-that choice.
+this host into starting the daemon when you run `bun run service:run`. Setup
+without `--with-tailscale` preserves that choice.
 
-The existing Termux → chroot → Ubuntu startup chain starts an independent
-`shepherd-tailscale` tmux supervisor before starting Shepherd. It retries daemon
-exits every five seconds. An unauthenticated or disconnected daemon remains
-running for recovery. Missing Tailscale binaries produce a warning but do not
-prevent Shepherd startup. Repeated startup is safe; stopping or redeploying
-Shepherd leaves Tailscale running. A lock prevents duplicate supervisors.
-Android must still allow Termux:Boot and the chroot to run in the background;
-this cannot recover from Android killing the entire host environment.
+The independent `shepherd-tailscale` tmux supervisor retries daemon exits every
+five seconds. Stopping or redeploying Shepherd leaves Tailscale running.
+Allow Termux to run in the background. If Android terminates the environment,
+reopen Ubuntu and run the service again.
 
 ```bash
 ./deploy/ubuntu/tailscale.sh status
@@ -240,112 +232,18 @@ Shepherd updates leave this independent service running.
 
 ## 3. Start Shepherd inside Ubuntu
 
-With Tailscale connected, run the [shared Fleet commands](../.docs/fleet.md#service-installation-and-recovery) as `nio`.
+Run the [shared Fleet commands](../.docs/fleet.md#service-startup-and-recovery) as `nio`.
 
 ```bash
 cd /home/nio/shepherd
-bun run service:install
+bun run service:run
 bun run service:status
 bun run service:logs
 ```
 
-The installer creates a detached `shepherd` tmux session. It refuses to replace
-an unmanaged session. To migrate, finish any active work, open a separate Ubuntu
-shell and stop only the old launcher with `tmux kill-session -t '=shepherd'`
-before updating the checkout. Leave `shepherd-tailscale` running. On a hub,
-run `bun run build:ui` after updating dependencies to refresh the dashboard.
-
-If the phone already has Termux:Boot, update only the command in the
-`shepherd)` case shown below. The existing native boot hook can stay in place.
-Verify startup after reboot. To disable startup and stop Shepherd, run
-`bun run service:uninstall` in Ubuntu.
-
-## 4. Add Shepherd mode to the existing chroot launcher
-
-Perform this section in native Termux, outside Ubuntu. The existing
-`~/nio_starter.sh` already owns the Android mounts and chroot entry. Replace its
-first line:
-
-```sh
-#!/bin/sh
-```
-
-with the Android shell path:
-
-```sh
-#!/system/bin/sh
-```
-
-Then replace its existing interactive chroot command:
-
-```sh
-busybox chroot $UBUNTUPATH /bin/su - nio
-```
-
-with:
-
-```sh
-case "${1:-interactive}" in
-  shepherd)
-    exec busybox chroot "$UBUNTUPATH" /bin/su - nio -c \
-      '/home/nio/shepherd/deploy/service/manage.sh boot'
-    ;;
-  interactive)
-    exec busybox chroot "$UBUNTUPATH" /bin/su - nio
-    ;;
-  *)
-    echo "usage: $0 [interactive|shepherd]" >&2
-    exit 2
-    ;;
-esac
-```
-
-Make sure the launcher is executable:
-
-```bash
-chmod 700 ~/nio_starter.sh
-```
-
-Its behavior is now:
-
-```bash
-sudo ~/nio_starter.sh             # interactive Ubuntu shell as nio
-sudo ~/nio_starter.sh shepherd    # start Shepherd and return
-```
-
-## 5. Install the Termux:Boot script
-
-Still in native Termux, install Termux:Boot from the same source as Termux, open
-its launcher icon once, and exempt both apps from Android battery and
-background restrictions.
-
-Copy the boot script from the Android-side path of the Ubuntu rootfs:
-
-```bash
-mkdir -p ~/.termux/boot
-sudo cp \
-  /data/local/chroot/ubuntu/home/nio/shepherd/deploy/service/termux-boot.sh \
-  ~/.termux/boot/shepherd
-sudo chown "$(id -u):$(id -g)" ~/.termux/boot/shepherd
-chmod 700 ~/.termux/boot/shepherd
-```
-
-Fully exit the chroot first so its mounts are not duplicated, then test the
-complete boot path:
-
-```bash
-~/.termux/boot/shepherd
-sleep 5
-tail -n 100 ~/.cache/shepherd-boot.log
-```
-
-Enter Ubuntu normally and verify:
-
-```bash
-cd /home/nio/shepherd
-bun run service:status
-bun run service:logs
-```
+Repeat `bun run service:run` after rebooting and entering Ubuntu. Keep your
+interactive launcher unchanged. To stop the service, run `bun run service:stop`.
+For an existing restart loop, follow the [one-time migration](../.docs/fleet.md#moving-from-manual-tmux-to-the-service).
 
 ## Updating
 
@@ -408,17 +306,14 @@ For manual recovery when Discord is unavailable, enter Ubuntu as `nio` and run:
 ```bash
 cd /home/nio/shepherd
 git fetch origin feature/fleet
-bun run service:uninstall
+bun run service:stop
 git switch --detach FETCH_HEAD
 bun install --frozen-lockfile
 bun run check
 bun run test
-bun run service:install
+bun run service:run
 bun run service:status
 ```
-
-If `deploy/service/termux-boot.sh` changed, repeat the copy command from the
-Termux:Boot section.
 
 ## Optional Docker files
 

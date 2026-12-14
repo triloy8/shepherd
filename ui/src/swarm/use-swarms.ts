@@ -1,9 +1,12 @@
+import { useApi } from "../api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SwarmGroup, SwarmSnapshot, SwarmEventData } from "../../../shared/protocol/swarm";
 import { readEvents, explainError } from "../api";
-import { swarms } from "./api";
+import { useSwarmApi } from "./api";
 
 export function useSwarms(selected: string | null) {
+  const swarms = useSwarmApi();
+  const { devicePrefix } = useApi();
   const [listedFor, setListedFor] = useState<string | null | undefined>(undefined);
   const [groups, setGroups] = useState<SwarmGroup[]>([]);
   const [snapshot, setSnapshot] = useState<SwarmSnapshot | null>(null);
@@ -54,7 +57,7 @@ export function useSwarms(selected: string | null) {
       heartbeat();
       const signal = AbortSignal.any([abort.signal, idle.signal]);
       try {
-        const response = await fetch("/api/swarms/events", { signal, credentials: "omit", cache: "no-store" });
+        const response = await fetch(devicePrefix + "/swarms/events", { signal, credentials: "omit", cache: "no-store" });
         if (!response.ok || !response.body) throw new Error("Roster stream unavailable.");
         if (abort.signal.aborted) return;
         setOnline(true); soon();

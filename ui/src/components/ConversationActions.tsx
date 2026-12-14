@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
-import { api, explainError } from "../api";
+import { useApi, explainError } from "../api";
 import { Icon } from "./Icon";
 
 export function ConversationActions({ conversation, title, disabled, active, action, onHistoryChange, onRename, onArchive, onOpenChange }: {
@@ -9,6 +9,7 @@ export function ConversationActions({ conversation, title, disabled, active, act
   onHistoryChange: () => Promise<void>;
   onRename: (name: string) => void; onArchive: () => void;
 }) {
+  const api = useApi();
   const dialog = useRef<HTMLDialogElement>(null);
   const setOpen = onOpenChange;
   const heading = action === "rename" ? "Rename conversation" : action === "archive" ? "Archive conversation" : "Compact conversation";

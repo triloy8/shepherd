@@ -7,24 +7,20 @@ This setup follows LinuxDroidMaster's
 [Ubuntu chroot tutorial](https://github.com/LinuxDroidMaster/Termux-Desktops/blob/main/Documentation/chroot/ubuntu_chroot.md)
 and assumes:
 
-- Ubuntu rootfs: `/data/local/chroot/ubuntu`
+- Ubuntu rootfs: `/data/local/tmp/chrootubuntu`
 - Ubuntu user: `nio`
 - Shepherd checkout: `/home/nio/shepherd`
 - Termux home: `/data/data/com.termux/files/home`
 
-The repository owns the Ubuntu service launchers; the existing
-`~/nio_starter.sh` remains the device-specific chroot launcher. A separate
-setup script handles one-time provisioning:
+Enter Ubuntu with your existing chroot launcher. Shepherd runs entirely inside Ubuntu.
 
-- `deploy/termux/start-shepherd.sh` calls the existing chroot launcher at
-  `~/nio_starter.sh` during boot.
-- `deploy/ubuntu/start-shepherd.sh` manages Shepherd in tmux as `nio`.
+- `deploy/service/manage.sh` manages the Fleet service in tmux as `nio`.
 - `deploy/ubuntu/setup.sh` installs and refreshes Ubuntu dependencies.
 - `deploy/ubuntu/tailscale.sh` optionally installs and supervises private host networking.
 
 > [!CAUTION]
 > Chroot mounts can remain active after leaving Ubuntu. Never delete or move
-> `/data/local/chroot/ubuntu` while it is mounted.
+> `/data/local/tmp/chrootubuntu` while it is mounted.
 
 ## 1. Prepare the checkout and install tools
 
@@ -201,17 +197,13 @@ no website and configures neither Serve nor Funnel.
 State and device identity live in `~/.local/state/tailscale` (mode 700), outside
 the checkout. Binaries live in `~/.local/lib/tailscale`. Preserve the state
 folder across updates and rollbacks; never commit it. Its `enabled` marker opts
-this host into automatic startup. Setup without `--with-tailscale` preserves
-that choice.
+this host into starting the daemon when you run `bun run service:run`. Setup
+without `--with-tailscale` preserves that choice.
 
-The existing Termux → chroot → Ubuntu startup chain starts an independent
-`shepherd-tailscale` tmux supervisor before starting Shepherd. It retries daemon
-exits every five seconds. An unauthenticated or disconnected daemon remains
-running for recovery. Missing Tailscale binaries produce a warning but do not
-prevent Shepherd startup. Repeated startup is safe; stopping or redeploying
-Shepherd leaves Tailscale running. A lock prevents duplicate supervisors.
-Android must still allow Termux:Boot and the chroot to run in the background;
-this cannot recover from Android killing the entire host environment.
+The independent `shepherd-tailscale` tmux supervisor retries daemon exits every
+five seconds. Stopping or redeploying Shepherd leaves Tailscale running.
+Allow Termux to run in the background. If Android terminates the environment,
+reopen Ubuntu and run the service again.
 
 ```bash
 ./deploy/ubuntu/tailscale.sh status
@@ -236,121 +228,22 @@ does not log out or restart Shepherd. A daemon started outside this tmux session
 is left alone; stop it using its original launcher before handing supervision
 to this script. Do not run two daemons against the same state directory.
 
-After merging, run these commands from the updated host checkout. Normal
-`!deploy` does not install host binaries or restart this independent service.
-No change to the Android-side launcher is needed when it already invokes
-`deploy/ubuntu/start-shepherd.sh start`. Verify a real reboot from Termux before
-relying on unattended startup.
+Shepherd updates leave this independent service running.
 
 ## 3. Start Shepherd inside Ubuntu
 
+Run the [shared Fleet commands](../.docs/fleet.md#service-startup-and-recovery) as `nio`.
+
 ```bash
 cd /home/nio/shepherd
-./deploy/ubuntu/start-shepherd.sh start
+bun run service:run
+bun run service:status
+bun run service:logs
 ```
 
-The launcher validates selected adapter configuration before creating a session.
-It no longer requires a Discord env file when credentials come from the process
-environment. Shared runtime values belong in common.env, and each adapter reads
-only its own configuration.
-
-The script creates a detached tmux session named `shepherd`, restarts the bot
-five seconds after an unexpected exit, and logs to `logs/shepherd.log`.
-
-```bash
-./deploy/ubuntu/start-shepherd.sh status
-./deploy/ubuntu/start-shepherd.sh logs
-tmux attach -t shepherd
-./deploy/ubuntu/start-shepherd.sh stop
-```
-
-Detach from tmux without stopping Shepherd with `Ctrl-b`, then `d`.
-
-## 4. Add Shepherd mode to the existing chroot launcher
-
-Perform this section in native Termux, outside Ubuntu. The existing
-`~/nio_starter.sh` already owns the Android mounts and chroot entry. Replace its
-first line:
-
-```sh
-#!/bin/sh
-```
-
-with the Android shell path:
-
-```sh
-#!/system/bin/sh
-```
-
-Then replace its existing interactive chroot command:
-
-```sh
-busybox chroot $UBUNTUPATH /bin/su - nio
-```
-
-with:
-
-```sh
-case "${1:-interactive}" in
-  shepherd)
-    exec busybox chroot "$UBUNTUPATH" /bin/su - nio -c \
-      '/home/nio/shepherd/deploy/ubuntu/start-shepherd.sh start'
-    ;;
-  interactive)
-    exec busybox chroot "$UBUNTUPATH" /bin/su - nio
-    ;;
-  *)
-    echo "usage: $0 [interactive|shepherd]" >&2
-    exit 2
-    ;;
-esac
-```
-
-Make sure the launcher is executable:
-
-```bash
-chmod 700 ~/nio_starter.sh
-```
-
-Its behavior is now:
-
-```bash
-sudo ~/nio_starter.sh             # interactive Ubuntu shell as nio
-sudo ~/nio_starter.sh shepherd    # start Shepherd and return
-```
-
-## 5. Install the Termux:Boot script
-
-Still in native Termux, install Termux:Boot from the same source as Termux, open
-its launcher icon once, and exempt both apps from Android battery and
-background restrictions.
-
-Copy the boot script from the Android-side path of the Ubuntu rootfs:
-
-```bash
-mkdir -p ~/.termux/boot
-sudo cp \
-  /data/local/chroot/ubuntu/home/nio/shepherd/deploy/termux/start-shepherd.sh \
-  ~/.termux/boot/shepherd
-sudo chown "$(id -u):$(id -g)" ~/.termux/boot/shepherd
-chmod 700 ~/.termux/boot/shepherd
-```
-
-Fully exit the chroot first so its mounts are not duplicated, then test the
-complete boot path:
-
-```bash
-~/.termux/boot/shepherd
-sleep 5
-tail -n 100 ~/.cache/shepherd-boot.log
-```
-
-Enter Ubuntu normally and verify:
-
-```bash
-/home/nio/shepherd/deploy/ubuntu/start-shepherd.sh status
-/home/nio/shepherd/deploy/ubuntu/start-shepherd.sh logs
-```
+Repeat `bun run service:run` after rebooting and entering Ubuntu. Keep your
+interactive launcher unchanged. To stop the service, run `bun run service:stop`.
+For an existing restart loop, follow the [one-time migration](../.docs/fleet.md#moving-from-manual-tmux-to-the-service).
 
 ## Updating
 
@@ -412,17 +305,15 @@ For manual recovery when Discord is unavailable, enter Ubuntu as `nio` and run:
 
 ```bash
 cd /home/nio/shepherd
-./deploy/ubuntu/start-shepherd.sh stop
-git switch main
-git pull --ff-only
-./deploy/ubuntu/setup.sh
+git fetch origin feature/fleet
+bun run service:stop
+git switch --detach FETCH_HEAD
+bun install --frozen-lockfile
 bun run check
-bun test
-./deploy/ubuntu/start-shepherd.sh start
+bun run test
+bun run service:run
+bun run service:status
 ```
-
-If `deploy/termux/start-shepherd.sh` changed, repeat the copy command from the
-Termux:Boot section.
 
 ## Optional Docker files
 

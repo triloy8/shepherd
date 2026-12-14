@@ -384,8 +384,9 @@ Use `!help` for the command list:
 
 ## Restart and deployment
 
-Use Discord commands or **Host controls** in the web sidebar. These operations affect
-all surfaces. Either may be started while agents work: a restart, and a deploy once it
+Use Discord commands or **Host controls** in the web sidebar. In Fleet, the web
+controls target the selected hub or [managed worker](.docs/fleet.md#service-startup-and-recovery).
+Discord manages the local host. Operations affect all surfaces on the targeted device. Either may be started while agents work: a restart, and a deploy once it
 validates, waits for active turns, background tasks, pending approvals and pending user
 questions to finish. New turns are refused meanwhile, while interrupts and approvals keep
 working. If the work has not finished after 30 minutes, Shepherd keeps running and accepts
@@ -489,3 +490,7 @@ route lifetime, and delivery behavior.
 - [Shared skills installation](.docs/shared-skills-location.md)
 - [Architecture](.docs/architecture.md)
 - [Documentation index](.docs/README.md)
+
+## Fleet
+
+Run `bun run service:run` on a configured hub or worker to start a detached tmux supervisor. Repeat after each reboot. Use `service:status`, `service:logs` and `service:stop` through `bun run` to manage it. See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale user authentication and device selection.

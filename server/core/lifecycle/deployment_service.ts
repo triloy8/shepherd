@@ -46,6 +46,7 @@ export type DeploymentStatus = {
 
 export type DeploymentServiceOptions = {
   projectDir?: string;
+  serviceRole?: "hub" | "node";
   runCommand?: DeploymentCommandRunner;
   commandTimeoutMs?: number;
   environment?: Record<string, string | undefined>;
@@ -98,12 +99,14 @@ async function defaultCommandRunner(
 
 export class DeploymentService {
   private readonly projectDir: string;
+  private readonly serviceRole?: "hub" | "node";
   private readonly runCommand: DeploymentCommandRunner;
   private readonly commandTimeoutMs: number;
   private readonly environment?: Record<string, string | undefined>;
   private deploymentInProgress = false;
 
   constructor(options: DeploymentServiceOptions = {}) {
+    this.serviceRole = options.serviceRole;
     this.projectDir = options.projectDir ?? process.cwd();
     this.runCommand = options.runCommand ?? defaultCommandRunner;
     this.commandTimeoutMs = options.commandTimeoutMs ?? DEFAULT_DEPLOYMENT_COMMAND_TIMEOUT_MS;
@@ -176,7 +179,15 @@ export class DeploymentService {
     const deployedCommit = await this.readCommit("FETCH_HEAD");
     const changed = previousCommit !== deployedCommit;
 
-    const uiBuildRequired = await this.requiresUiBuild(previousCommit, deployedCommit, changed);
+    // Keep the service manageable after switching checkouts.
+    if (this.serviceRole) {
+      try {
+        for (const file of ["supervisor.sh", "common.sh", "manage.sh"]) {
+          await this.git(["cat-file", "-e", deployedCommit + ":deploy/service/" + file]);
+        }
+      } catch { throw new Error("Target branch does not support the Shepherd service. Checkout unchanged."); }
+    }
+    const uiBuildRequired = this.serviceRole !== "node" && await this.requiresUiBuild(previousCommit, deployedCommit, changed);
     if (changed) {
       await this.git(["checkout", "--quiet", "--detach", deployedCommit]);
     }
@@ -184,7 +195,7 @@ export class DeploymentService {
     try {
       await this.run("bun", ["install", "--frozen-lockfile"]);
       await this.run("bun", ["run", uiBuildRequired ? "check" : "check:server"]);
-      await this.run("bun", ["run", "check:config"]);
+      await this.run("bun", ["run", "check:config", ...(this.serviceRole ? ["--fleet", "--supervised"] : [])]);
       await this.run("bun", ["test", "--timeout", "30000"]);
     } catch (error) {
       if (!changed) {
@@ -221,7 +232,8 @@ export class DeploymentService {
 
   private async requiresUiBuild(previousCommit: string, deployedCommit: string, changed: boolean): Promise<boolean> {
     if (!existsSync(path.join(this.projectDir, "ui", "dist", "index.html"))) return true;
-    if (!changed) return false;
+    // An explicit redeploy of the current commit must repair stale or incomplete UI assets.
+    if (!changed) return true;
     try {
       const diff = await this.git(["diff", "--name-only", previousCommit, deployedCommit, "--", "ui", "shared", "package.json", "bun.lock"]);
       return diff.trim().length > 0;

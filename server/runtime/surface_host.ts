@@ -13,6 +13,7 @@ export type SurfaceHostOptions = {
   config: RuntimeConfig;
   surfaces: PreparedSurface[];
   projectDir?: string;
+  serviceRole?: "hub" | "node";
   environment?: Record<string, string | undefined>;
   createHost?: typeof createHostRuntime;
   createSignals?: (
@@ -30,6 +31,7 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
   const host = (options.createHost ?? createHostRuntime)({
     config: options.config,
     projectDir: options.projectDir,
+    serviceRole: options.serviceRole,
     environment: options.environment,
   });
   const { shepherd, config, workspace } = host;

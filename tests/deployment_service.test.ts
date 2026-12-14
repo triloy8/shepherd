@@ -274,6 +274,11 @@ test("skips UI rebuild during deploy when ui/dist exists and UI inputs did not c
     mkdirSync(path.join(dir, "ui", "dist"), { recursive: true });
     writeFileSync(path.join(dir, "ui", "dist", "index.html"), "<!doctype html>");
 
+    const redeploy = makeRunner({ previousCommit: "a".repeat(40), deployedCommit: "a".repeat(40) });
+    await new DeploymentService({ projectDir: dir, runCommand: redeploy.runCommand }).deploy();
+    expect(redeploy.calls).toContain("bun run check");
+    expect(redeploy.calls).not.toContain("bun run check:server");
+
     const unchanged = makeRunner({ uiDiff: "" });
     await new DeploymentService({ projectDir: dir, runCommand: unchanged.runCommand }).deploy();
     expect(unchanged.calls).toContain("bun run check:server");

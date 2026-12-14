@@ -12,7 +12,7 @@ Sign in to Tailscale on each machine with the same personal account. Shepherd ch
 | `shepherd-laptop`, `shepherd-desktop` or another `shepherd-<name>` | Starts a headless worker that connects to the hub. |
 | Any other name | Fleet startup stops with a naming hint. Browser access still works. |
 
-**Every online device owned by the same Tailscale user that can reach the hub can operate the dashboard**, including host controls and work on connected nodes. This includes processes and other local users on those devices. Only use this setup with trusted machines. Review the tailnet access policy and restrict TCP 443 to the hub as needed. A matching hostname alone never grants access.
+**Every online device owned by the same Tailscale user that can reach the hub can operate the dashboard**, including host controls and work on connected nodes. This includes processes and other local users on those devices. Only use this setup with trusted machines. Review the tailnet access policy and restrict TCP 443 to the hub as needed. A matching hostname alone never grants access. For dashboard-only clients, active Tailscale traffic from a device still in the network map also counts as presence when the online flag lags. Hubs and workers must still be online.
 
 Use the [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) to set the machine name if needed. Changing it updates the MagicDNS address, which can affect existing links. Keep the hub named exactly `shepherd-host` and give each worker a unique name. For a WSL laptop run this in Windows PowerShell.
 

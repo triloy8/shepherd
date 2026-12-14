@@ -90,6 +90,17 @@ test("discovery fails closed on identity and role changes or command failure", a
   }
 });
 
+test("active same-owner dashboard peers survive stale presence without admitting offline workers", () => {
+  const active = { ...operator, Online: false, InNetworkMap: true, Active: true };
+  const peers = (change: Partial<typeof active> & { Expired?: boolean; Tags?: string[]; ShareeNode?: boolean }) =>
+    networkView({ ...status, Peer: { operator: { ...active, ...change } } }).peers;
+  expect(peers({})).toEqual([expect.objectContaining({ id: operator.ID, role: null })]);
+  for (const change of [
+    { Active: false }, { InNetworkMap: false }, { Expired: true }, { UserID: 456 },
+    { Tags: ["tag:other"] }, { ShareeNode: true }, { DNSName: laptop.DNSName }, { DNSName: phone.DNSName },
+  ]) expect(peers(change)).toEqual([]);
+});
+
 test("Serve peer identity, not a claimed node ID, controls WebSocket and operator admission", () => {
   const membership = watch(seenByHub);
   const hub = new FleetHub(membership.source);

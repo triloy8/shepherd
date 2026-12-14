@@ -221,7 +221,8 @@ export class DeploymentService {
 
   private async requiresUiBuild(previousCommit: string, deployedCommit: string, changed: boolean): Promise<boolean> {
     if (!existsSync(path.join(this.projectDir, "ui", "dist", "index.html"))) return true;
-    if (!changed) return false;
+    // An explicit redeploy of the current commit must repair stale or incomplete UI assets.
+    if (!changed) return true;
     try {
       const diff = await this.git(["diff", "--name-only", previousCommit, deployedCommit, "--", "ui", "shared", "package.json", "bun.lock"]);
       return diff.trim().length > 0;

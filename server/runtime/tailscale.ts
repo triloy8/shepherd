@@ -16,6 +16,7 @@ type StatusPeer = {
   Tags?: string[];
   ShareeNode?: boolean;
   Online?: boolean;
+  Active?: boolean;
   Expired?: boolean;
   InNetworkMap?: boolean;
 };
@@ -32,7 +33,6 @@ function peer(p: StatusPeer, suffix: string, owner: number): FleetPeer | null {
     !name ||
     !name.endsWith("." + suffix) ||
     !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name.slice(0, -suffix.length - 1)) ||
-    !p.Online ||
     p.Expired ||
     p.InNetworkMap === false ||
     !p.TailscaleIPs?.length ||
@@ -40,12 +40,16 @@ function peer(p: StatusPeer, suffix: string, owner: number): FleetPeer | null {
   )
     return null;
   const host = name.split(".")[0];
+  const role = host === "shepherd-host" ? "hub" : /^shepherd-[a-z0-9]/.test(host) ? "node" : null;
+  // Mobile clients can exchange traffic through Serve while presence still says offline.
+  // Only dashboard clients can use active traffic as evidence of liveness.
+  if (!p.Online && (role || p.Active !== true || p.InNetworkMap !== true)) return null;
   return {
     id: p.ID,
     name: host,
     origin: "https://" + name,
     addresses: p.TailscaleIPs,
-    role: host === "shepherd-host" ? "hub" : /^shepherd-[a-z0-9]/.test(host) ? "node" : null,
+    role,
   };
 }
 

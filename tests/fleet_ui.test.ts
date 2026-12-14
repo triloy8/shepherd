@@ -1,9 +1,14 @@
 import { expect, test } from "bun:test";
 import { apiFor } from "../ui/src/api";
-import { fetchCatalog, host, rowsFor } from "../ui/src/fleet";
+import { fetchCatalog, fleetDevices, host, rowsFor } from "../ui/src/fleet";
 import { threadKey } from "../ui/src/device";
 
 const laptop = { id: "node-1", name: "shepherd-laptop" };
+
+test("the hub displays its MagicDNS name and retains local routing", () => {
+  expect(fleetDevices("shepherd-host", [laptop])).toEqual([{ id: "", name: "shepherd-host" }, laptop]);
+  expect(fleetDevices(undefined, [laptop])).toEqual([host, laptop]);
+});
 
 test("fleet sidebar keeps identical thread IDs separate and advances each device's cursor", async () => {
   const original = globalThis.fetch;

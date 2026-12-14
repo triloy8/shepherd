@@ -14,6 +14,12 @@ export type Catalog = {
   error?: string;
 };
 
+export function fleetDevices(hostName: string | undefined, devices: Device[]): Device[] {
+  const local = hostName ? { ...host, name: hostName } : host;
+  const nodes = devices.filter(d => d.id && prefixFor(d.id)).sort((a, b) => a.id.localeCompare(b.id));
+  return [local, ...nodes];
+}
+
 export function rowsFor(pages: Catalog[]) {
   const handles = new Map(pages.flatMap(({ device, handles }) =>
     handles.map(handle => [threadKey(device.id, handle.threadId), handle] as const)));
@@ -45,9 +51,9 @@ export function useFleet() {
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const { devices } = await api.request<{ devices: Device[] }>("/fleet", "GET", undefined,
+        const { hostName, devices } = await api.request<{ hostName?: string; devices: Device[] }>("/fleet", "GET", undefined,
           AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
-        const next = [host, ...devices.filter(d => d.id && prefixFor(d.id)).sort((a,b) => a.id.localeCompare(b.id))];
+        const next = fleetDevices(hostName, devices);
         if (controller.signal.aborted) return;
         setDevices(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
         setRosterError("");

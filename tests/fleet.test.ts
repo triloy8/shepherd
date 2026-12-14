@@ -163,6 +163,7 @@ test("headless node routes conversation, streams, steering, disappears and redis
         body: JSON.stringify(data),
         signal,
       });
+    expect((await (await call("")).json()).hostName).toBe("shepherd-host");
     const roster = async () => (await (await call("")).json()).devices;
     async function waitForNode() {
       for (let i = 0; i < 60 && !(await roster()).length; i++) await Bun.sleep(25);

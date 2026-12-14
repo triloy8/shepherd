@@ -116,7 +116,7 @@ export class FleetHub {
     if (path === "/api/fleet") {
       if (req.method !== "GET") return failure(405, "Fleet membership is managed by Tailscale.");
       const devices = [...this.connected.keys()].map((id) => ({ id, name: this.node(id)!.name }));
-      return Response.json({ devices }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ hostName: this.view?.self.name, devices }, { headers: { "cache-control": "no-store" } });
     }
     const match = /^\/api\/fleet\/([A-Za-z0-9_-]{1,128})(\/.*)$/.exec(path);
     if (!match) return failure(404, "Unknown fleet route.");

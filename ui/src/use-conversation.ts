@@ -5,7 +5,7 @@ import type { UserQuestionAnswers } from "../../shared/protocol/user_questions";
 import { startTransition, useEffect, useRef, useState } from "react";
 import type { ApprovalRecord } from "../../shared/protocol/approvals";
 import type { WebBridgeEvent } from "../../shared/protocol/web";
-import { api, ApiError, explainError, streamConversation } from "./api";
+import { useApi, ApiError, explainError } from "./api";
 import { acceptUserMessage, emptyChat, mergeHistory, reduceBridge, type ChatState } from "./chat-state";
 
 export type Connection = "connecting" | "online" | "reconnecting" | "detached";
@@ -17,6 +17,7 @@ const delay = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) =
 });
 
 export function useConversation(conversation: SurfaceConversation | null) {
+  const api = useApi();
   const [chat, setChat] = useState<ChatState>(emptyChat);
   const chatRef = useRef(chat);
   chatRef.current = chat;
@@ -140,7 +141,7 @@ export function useConversation(conversation: SurfaceConversation | null) {
         if (!navigator.onLine) { setConnection("reconnecting"); await delay(1000, abort.signal); continue; }
         transport = new AbortController();
         try {
-          await streamConversation(id, cursor, AbortSignal.any([abort.signal, transport.signal]), () => {
+          await api.streamConversation(id, cursor, AbortSignal.any([abort.signal, transport.signal]), () => {
             if (!current()) return;
             failures = 0; setConnection("online"); void refresh();
           }, (event) => {

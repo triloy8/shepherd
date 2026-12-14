@@ -4,7 +4,7 @@ import type { SurfaceConversation } from "../../../shared/protocol/conversation"
 import { Icon } from "./Icon";
 import { HostBattery } from "./HostBattery";
 import { SwarmPanel } from "../swarm/SwarmPanel";
-import { api, explainError } from "../api";
+import { useApi, explainError } from "../api";
 
 const ConversationActions = lazy(() => import("./ConversationActions").then((module) => ({ default: module.ConversationActions })));
 const ConversationSkills = lazy(() => import("./ConversationSkills").then((module) => ({ default: module.ConversationSkills })));
@@ -15,6 +15,7 @@ export function ConversationMenu({ conversation, title, status, disabled, active
   onHistoryChange: () => Promise<void>; onRename: (name: string) => void; onArchive: () => void;
   onFork: (conversation: SurfaceConversation) => void; onDetach: () => void;
 }) {
+  const api = useApi();
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<"details" | "skills" | "rename" | "archive" | "compact" | null>(null);
   const [forking, setForking] = useState(false);

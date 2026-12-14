@@ -56,7 +56,9 @@ On WSL, use the Windows Tailscale installation. Verify `tailscale.exe status --j
 
 A node uses the normal local provider sessions with the read-only policy by default. Set `SHEPHERD_POLICY=workspace` explicitly to allow workspace edits. Broader presets on a node are limited to read-only. Read-only still permits file reads. The node serves no UI or incoming web listener. Each authorized operator can access local conversation history and submit work without per-turn confirmation in the node terminal.
 
-Choose an execution device in the sidebar. Switching devices reloads the UI, so save unsent drafts first. Conversation listings, approvals, steering, event streams and teams are scoped to that device. Host operations and account resets are local only. There is no cross-device team scheduling or merged conversation list yet.
+The sidebar lists active or archived conversations from the host and all connected workers together. Each device supplies its own history and pagination cursor. The browser sorts the loaded conversations by recency and labels each with its device and provider. Use **Load more conversations** to fetch older pages.
+
+Choose the execution device in **New conversation**. Its available agents and project paths apply. Opening an existing conversation automatically routes messages, approvals, steering, images and teams to its owner. Switching conversations keeps unsent drafts in memory, separate for each device and thread. Reloading the page clears drafts. Host operations and account resets are local only. Discord remains local and teams run on a single device.
 
 The node waits when there is no unique visible online hub. Check the machine names, ownership, DNS, access rules and private Serve if it does not connect. A disconnected node disappears from the roster. A selected offline device never falls back to local execution. Work already accepted may continue, so check history before resending.
 

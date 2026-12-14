@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
 import { swarmStateLabels, type SwarmMember } from "../../../shared/protocol/swarm";
 import { useSwarms } from "./use-swarms";
-import { swarms } from "./api";
+import { useSwarmApi } from "./api";
 import { explainError } from "../api";
 import { SwarmDialog } from "./SwarmDialog";
 import { WorkerInspector } from "./WorkerInspector";
 
 export function SwarmPanel({ conversation }: { conversation: SurfaceConversation }) {
+  const swarms = useSwarmApi();
   const team = useSwarms(conversation.threadId);
   const [open, setOpen] = useState(false);
   const [worker, setWorker] = useState<{ member: SwarmMember; conversation: SurfaceConversation } | null>(null);

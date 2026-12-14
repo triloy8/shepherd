@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { WebSettingsResponse } from "../../../shared/protocol/web";
 import type { ModelSummary } from "../../../shared/protocol/requests";
-import { api, explainError } from "../api";
+import { useApi, explainError } from "../api";
 import { Icon } from "./Icon";
 
 const effortOption = (value: string) => JSON.stringify(["effort", value]);
 
 export function ConversationSettings({ id, activeTurnId, disabled, open: controlledOpen, onOpenChange, onSaved, modelSelection = true, effortSelection = true, modelCatalog = true, modelCatalogAuthoritative = true }: { id: string; activeTurnId: string | null; disabled: boolean; open?: boolean; onOpenChange?: (open: boolean) => void; onSaved?: () => void; modelSelection?: boolean; effortSelection?: boolean; modelCatalog?: boolean; modelCatalogAuthoritative?: boolean }) {
+  const api = useApi();
   const modelOptions = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [internalOpen, setInternalOpen] = useState(false);

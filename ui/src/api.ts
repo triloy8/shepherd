@@ -1,4 +1,5 @@
-import { devicePrefix } from "./device";
+import { createContext, useContext } from "react";
+import { prefixFor } from "./device";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
 import type { ProviderAccountLimits } from "../../shared/protocol/account_limits";
@@ -15,52 +16,63 @@ export async function checked(response: Response): Promise<Response> {
   const data = await response.json().catch(() => null);
   throw new ApiError(response.status, data?.error?.code ?? "request_failed", data?.error?.message ?? `Request failed (${response.status}).`);
 }
-export async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-  const timeout = AbortSignal.timeout(60_000);
-  const response = await fetch(`${devicePrefix}${path}`, {
-    method, credentials: "omit", cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  });
-  return (await checked(response)).json() as Promise<T>;
+function requester(devicePrefix: string) {
+  return async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+    const timeout = AbortSignal.timeout(60_000);
+    const response = await fetch(`${devicePrefix}${path}`, {
+      method, credentials: "omit", cache: "no-store",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    return (await checked(response)).json() as Promise<T>;
+  };
 }
 const conversationPath = (id: string) => `/conversations/${encodeURIComponent(id)}`;
 const page = (cursor?: string, limit = 30) => `?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
 /** Turns per history page. A turn can hold hundreds of items, so pages stay small; earlier turns
  * load as the reader asks for them. */
 const HISTORY_PAGE_TURNS = 10;
-export const api = {
-  providers: (signal?: AbortSignal) => request<{ providers: ProviderDescriptor[] }>("/providers", "GET", undefined, signal),
-  account: (provider: string, signal?: AbortSignal, refresh = false) => request<ProviderAccountLimits>(`/limits?provider=${encodeURIComponent(provider)}${refresh ? "&refresh=true" : ""}`, "GET", undefined, signal),
-  resetAccount: (provider: string, input: WebResetRequest) => request<{ outcome: "reset" | "already_redeemed" | "nothing_to_reset" | "no_credit" }>("/limits/reset", "POST", { provider, ...input }, undefined),
-  host: (signal?: AbortSignal) => request<WebHostStatus>("/host", "GET", undefined, signal),
-  hostBattery: (signal?: AbortSignal) => request<WebHostBatteryResponse>("/host/battery", "GET", undefined, signal),
-  hostAction: (input: WebHostAction) => request<WebHostOperation>("/host/actions", "POST", input),
-  compact: (id: string) => request(`${conversationPath(id)}/compact`, "POST", {}),
-  revert: (id: string, beforeTurnId: string) => request(`${conversationPath(id)}/revert`, "POST", { beforeTurnId }),
-  skills: (id: string, signal?: AbortSignal) => request<WebSkillsResponse>(`${conversationPath(id)}/skills`, "GET", undefined, signal),
-  reloadSkills: (id: string) => request<WebSkillsResponse>(`${conversationPath(id)}/skills-reload`, "POST", {}),
-  setSkill: (id: string, path: string, enabled: boolean) => request<WebSkillResponse>(`${conversationPath(id)}/skills`, "POST", { path, enabled }),
-  settings: (id: string, signal?: AbortSignal) => request<WebSettingsResponse>(`${conversationPath(id)}/settings`, "GET", undefined, signal),
-  models: (id: string, cursor?: string, signal?: AbortSignal) => request<WebModelsResponse>(`${conversationPath(id)}/models${page(cursor)}`, "GET", undefined, signal),
-  context: (id: string, signal?: AbortSignal) => request<WebContextResponse>(`${conversationPath(id)}/context`, "GET", undefined, signal),
-  setModel: (id: string, model: string) => request(`${conversationPath(id)}/model`, "POST", { model }),
-  setEffort: (id: string, effort: import("../../shared/protocol/requests").EffortSelection) => request(`${conversationPath(id)}/effort`, "POST", { effort }),
-  conversations: (signal?: AbortSignal) => request<WebConversationsResponse>("/conversations", "GET", undefined, signal),
-  threads: (cursor?: string, signal?: AbortSignal, archived = false) => request<WebThreadsResponse>(`/threads${page(cursor)}&archived=${archived}`, "GET", undefined, signal),
-  create: (input: WebCreateConversation) => request<SurfaceConversation>("/conversations", "POST", input),
-  state: (id: string, signal?: AbortSignal) => request<WebConversationState>(conversationPath(id), "GET", undefined, signal),
-  history: (id: string, cursor?: string, signal?: AbortSignal) => request<WebHistoryResponse>(`${conversationPath(id)}/turns${page(cursor, HISTORY_PAGE_TURNS)}`, "GET", undefined, signal),
-  approvals: (id: string, signal?: AbortSignal) => request<WebApprovalsResponse>(`${conversationPath(id)}/approvals`, "GET", undefined, signal),
-  send: (id: string, text: string, images: string[] = []) => request<WebMessageResponse>(`${conversationPath(id)}/messages`, "POST", { text, images }),
-  interrupt: (id: string) => request(`${conversationPath(id)}/interrupt`, "POST", {}),
-  decide: (id: string, approvalId: string, decision: string, answers?: UserQuestionAnswers) => request(`${conversationPath(id)}/approvals/${encodeURIComponent(approvalId)}`, "POST", { decision, answers }),
-  rename: (id: string, name: string) => request(`${conversationPath(id)}/rename`, "POST", { name }),
-  archive: (id: string) => request(`${conversationPath(id)}/archive`, "POST", {}),
-  fork: (id: string) => request<SurfaceConversation>(`${conversationPath(id)}/fork`, "POST", {}),
-  restore: (threadId: string) => request(`/threads/${encodeURIComponent(threadId)}/unarchive`, "POST", {}),
-  detach: (id: string) => request(conversationPath(id), "DELETE"),
-};
+export function apiFor(deviceId: string) {
+  const devicePrefix = prefixFor(deviceId);
+  const request = requester(devicePrefix);
+  return {
+    deviceId, devicePrefix, request,
+    streamConversation: streamFor(devicePrefix),
+    providers: (signal?: AbortSignal) => request<{ providers: ProviderDescriptor[] }>("/providers", "GET", undefined, signal),
+    account: (provider: string, signal?: AbortSignal, refresh = false) => request<ProviderAccountLimits>(`/limits?provider=${encodeURIComponent(provider)}${refresh ? "&refresh=true" : ""}`, "GET", undefined, signal),
+    resetAccount: (provider: string, input: WebResetRequest) => request<{ outcome: "reset" | "already_redeemed" | "nothing_to_reset" | "no_credit" }>("/limits/reset", "POST", { provider, ...input }, undefined),
+    host: (signal?: AbortSignal) => request<WebHostStatus>("/host", "GET", undefined, signal),
+    hostBattery: (signal?: AbortSignal) => request<WebHostBatteryResponse>("/host/battery", "GET", undefined, signal),
+    hostAction: (input: WebHostAction) => request<WebHostOperation>("/host/actions", "POST", input),
+    compact: (id: string) => request(`${conversationPath(id)}/compact`, "POST", {}),
+    revert: (id: string, beforeTurnId: string) => request(`${conversationPath(id)}/revert`, "POST", { beforeTurnId }),
+    skills: (id: string, signal?: AbortSignal) => request<WebSkillsResponse>(`${conversationPath(id)}/skills`, "GET", undefined, signal),
+    reloadSkills: (id: string) => request<WebSkillsResponse>(`${conversationPath(id)}/skills-reload`, "POST", {}),
+    setSkill: (id: string, path: string, enabled: boolean) => request<WebSkillResponse>(`${conversationPath(id)}/skills`, "POST", { path, enabled }),
+    settings: (id: string, signal?: AbortSignal) => request<WebSettingsResponse>(`${conversationPath(id)}/settings`, "GET", undefined, signal),
+    models: (id: string, cursor?: string, signal?: AbortSignal) => request<WebModelsResponse>(`${conversationPath(id)}/models${page(cursor)}`, "GET", undefined, signal),
+    context: (id: string, signal?: AbortSignal) => request<WebContextResponse>(`${conversationPath(id)}/context`, "GET", undefined, signal),
+    setModel: (id: string, model: string) => request(`${conversationPath(id)}/model`, "POST", { model }),
+    setEffort: (id: string, effort: import("../../shared/protocol/requests").EffortSelection) => request(`${conversationPath(id)}/effort`, "POST", { effort }),
+    conversations: (signal?: AbortSignal) => request<WebConversationsResponse>("/conversations", "GET", undefined, signal),
+    threads: (cursor?: string, signal?: AbortSignal, archived = false) => request<WebThreadsResponse>(`/threads${page(cursor)}&archived=${archived}`, "GET", undefined, signal),
+    create: (input: WebCreateConversation) => request<SurfaceConversation>("/conversations", "POST", input),
+    state: (id: string, signal?: AbortSignal) => request<WebConversationState>(conversationPath(id), "GET", undefined, signal),
+    history: (id: string, cursor?: string, signal?: AbortSignal) => request<WebHistoryResponse>(`${conversationPath(id)}/turns${page(cursor, HISTORY_PAGE_TURNS)}`, "GET", undefined, signal),
+    approvals: (id: string, signal?: AbortSignal) => request<WebApprovalsResponse>(`${conversationPath(id)}/approvals`, "GET", undefined, signal),
+    send: (id: string, text: string, images: string[] = []) => request<WebMessageResponse>(`${conversationPath(id)}/messages`, "POST", { text, images }),
+    interrupt: (id: string) => request(`${conversationPath(id)}/interrupt`, "POST", {}),
+    decide: (id: string, approvalId: string, decision: string, answers?: UserQuestionAnswers) => request(`${conversationPath(id)}/approvals/${encodeURIComponent(approvalId)}`, "POST", { decision, answers }),
+    rename: (id: string, name: string) => request(`${conversationPath(id)}/rename`, "POST", { name }),
+    archive: (id: string) => request(`${conversationPath(id)}/archive`, "POST", {}),
+    fork: (id: string) => request<SurfaceConversation>(`${conversationPath(id)}/fork`, "POST", {}),
+    restore: (threadId: string) => request(`/threads/${encodeURIComponent(threadId)}/unarchive`, "POST", {}),
+    detach: (id: string) => request(conversationPath(id), "DELETE"),
+  };
+}
+export const api = apiFor("");
+export const ApiContext = createContext(api);
+export const useApi = () => useContext(ApiContext);
 
 export type StreamEvent<Events = WebEventData> = { [K in keyof Events]: { id: string; type: K; data: Events[K] } }[keyof Events];
 
@@ -105,23 +117,25 @@ export async function readEvents<Events = WebEventData>(body: ReadableStream<Uin
   } finally { signal?.removeEventListener("abort", cancel); await reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-export async function streamConversation(id: string, cursor: string | null, signal: AbortSignal, ready: () => void, receive: (event: StreamEvent) => void) {
-  const idle = new AbortController();
-  let timer: ReturnType<typeof setTimeout>;
-  const heartbeat = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), 45_000); };
-  heartbeat();
-  const streamSignal = AbortSignal.any([signal, idle.signal]);
-  try {
-    const response = await checked(await fetch(`${devicePrefix}${conversationPath(id)}/events`, {
-      signal: streamSignal, credentials: "omit", cache: "no-store", headers: cursor ? { "Last-Event-ID": cursor } : {},
-    }));
-    if (!response.body) throw new Error("Event stream is unavailable.");
-    if (streamSignal.aborted) { await response.body.cancel().catch(() => {}); return; }
-    ready();
-    await readEvents(response.body, receive, heartbeat, streamSignal);
-  } finally { clearTimeout(timer!); }
-
+function streamFor(devicePrefix: string) {
+  return async function streamConversation(id: string, cursor: string | null, signal: AbortSignal, ready: () => void, receive: (event: StreamEvent) => void) {
+    const idle = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const heartbeat = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), 45_000); };
+    heartbeat();
+    const streamSignal = AbortSignal.any([signal, idle.signal]);
+    try {
+      const response = await checked(await fetch(`${devicePrefix}${conversationPath(id)}/events`, {
+        signal: streamSignal, credentials: "omit", cache: "no-store", headers: cursor ? { "Last-Event-ID": cursor } : {},
+      }));
+      if (!response.body) throw new Error("Event stream is unavailable.");
+      if (streamSignal.aborted) { await response.body.cancel().catch(() => {}); return; }
+      ready();
+      await readEvents(response.body, receive, heartbeat, streamSignal);
+    } finally { clearTimeout(timer!); }
+  };
 }
+export const streamConversation = api.streamConversation;
 
 export function explainError(error: unknown): string {
   if (error instanceof ApiError) {

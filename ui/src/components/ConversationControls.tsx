@@ -2,7 +2,7 @@ import type { SurfaceConversation } from "../../../shared/protocol/conversation"
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { WebContextResponse, WebSettingsResponse } from "../../../shared/protocol/web";
 import type { ProviderCapabilities } from "../../../shared/protocol/provider_capabilities";
-import { api, explainError } from "../api";
+import { useApi, explainError } from "../api";
 import { Icon } from "./Icon";
 import { MessageMarkdown } from "./Message";
 import { ContextUsage } from "./Usage";
@@ -15,6 +15,7 @@ const ConversationActions = lazy(() => import("./ConversationActions").then((mod
 export function ConversationControls({ conversation, capabilities, activeTurnId, disabled, active, draft, onHistoryChange }: {
   conversation: SurfaceConversation; capabilities: ProviderCapabilities | null; activeTurnId: string | null; disabled: boolean; active: boolean; draft: string; onHistoryChange: () => Promise<void>;
 }) {
+  const api = useApi();
   const [panel, setPanel] = useState<"model" | "context" | "compact" | "preview" | null>(null);
   const [settings, setSettings] = useState<WebSettingsResponse | null>(null);
   const [context, setContext] = useState<WebContextResponse | null>(null);

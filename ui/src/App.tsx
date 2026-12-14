@@ -1,15 +1,16 @@
 import { DevicePicker } from "./components/DevicePicker";
-import { deviceId, selectionKey } from "./device";
+import { initialDevice, selectionKeyFor, threadKey } from "./device";
+import { rowsFor, useFleet } from "./fleet";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
 import { useImageDrafts } from "./use-image-drafts";
 import { HostControls } from "./components/HostControls";
 import { HostBattery } from "./components/HostBattery";
 import { ConversationControls } from "./components/ConversationControls";
 import { ConversationMenu } from "./components/ConversationMenu";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useMemo, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import type { StoredThreadSummary } from "../../shared/protocol/requests";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
-import { api, explainError } from "./api";
+import { ApiContext, apiFor, useApi, explainError } from "./api";
 import { useConversation } from "./use-conversation";
 import { Icon } from "./components/Icon";
 import { Timeline } from "./components/Timeline";
@@ -18,27 +19,61 @@ import { Composer } from "./components/Composer";
 import { Approvals } from "./components/Approvals";
 
 const label = (thread: StoredThreadSummary) => thread.name || thread.preview?.trim().slice(0, 70) || "Untitled conversation";
-const savedSelection = (): SurfaceConversation | null => {
+const readSelection = (selectionKey: string): SurfaceConversation | null => {
   try {
     const value = JSON.parse(localStorage.getItem(selectionKey) ?? "null");
     return value && [value.id, value.threadId, value.project].every((item) => typeof item === "string" && item.length > 0) ? value : null;
   } catch { return null; }
 };
 
+function useDrafts() {
+  const imageDrafts = useImageDrafts();
+  const [drafts, setDrafts] = useState<Record<string, { text: string; revision: number }>>({});
+  return { imageDrafts, drafts, setDrafts };
+}
+
 export default function App() {
-  const [conversations, setConversations] = useState<SurfaceConversation[]>([]);
-  const [archived, setArchived] = useState(false);
-  const archivedRef = useRef(false);
-  const listGeneration = useRef(0);
+  const fleet = useFleet();
+  const drafts = useDrafts();
+  const [target, setTarget] = useState<{ id: string; handle?: SurfaceConversation }>({ id: initialDevice });
+  const client = useMemo(() => apiFor(target.id), [target.id]);
+  function switchTo(id: string, handle: SurfaceConversation) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("device", id);
+    else url.searchParams.delete("device");
+    history.replaceState(null, "", url);
+    setTarget({ id, handle });
+  }
+  return <ApiContext.Provider value={client}>
+    <Workspace key={target.id} initial={target.handle} fleet={fleet} switchTo={switchTo} draftsState={drafts} />
+  </ApiContext.Provider>;
+}
+
+// Remount device-bound effects and streams together. Drafts and pagination live above this boundary.
+function Workspace({ initial, fleet, switchTo, draftsState }: {
+  initial?: SurfaceConversation; fleet: ReturnType<typeof useFleet>;
+  switchTo: (id: string, handle: SurfaceConversation) => void; draftsState: ReturnType<typeof useDrafts>;
+}) {
+  const api = useApi();
+  const { deviceId } = api;
+  const selectionKey = selectionKeyFor(deviceId);
+  const savedSelection = () => readSelection(selectionKey);
+  const { archived, changeView, devices, pages, recent: refreshRecent, refresh: refreshList, pending } = fleet;
+  const currentPage = pages.find(p => p.device.id === deviceId);
+  const rows = useMemo(() => rowsFor(pages), [pages]);
+  const loading = !!pending && !pages.length;
+  const refreshingThreads = pending === "refresh";
+  const loadingThreads = pending === "more";
+  const { drafts, setDrafts, imageDrafts } = draftsState;
+  const [destination, setDestination] = useState(deviceId);
   const [names, setNames] = useState<Record<string, string>>({});
   const [restoring, setRestoring] = useState<string | null>(null);
   const restoreLock = useRef(false);
   const resumes = useRef(new Map<string, Promise<SurfaceConversation>>());
   const selectionVersion = useRef(0);
   const [resuming, setResuming] = useState(false);
-  const [threads, setThreads] = useState<StoredThreadSummary[]>([]);
-  const [threadsCursor, setThreadsCursor] = useState<string | null>(null);
-  const [selected, setSelected] = useState<SurfaceConversation | null>(null);
+  const [selected, setSelected] = useState<SurfaceConversation | null>(initial ?? null);
+  const draftKey = threadKey(deviceId, selected?.threadId ?? "");
   const [saved, setSaved] = useState<SurfaceConversation | null>(savedSelection);
   const [drawer, setDrawer] = useState(false);
   const drawerSwipe = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -48,16 +83,9 @@ export default function App() {
   const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [dialog, setDialog] = useState<{ title: string } | null>(null);
   const [project, setProject] = useState("~");
-  const imageDrafts = useImageDrafts();
-  const [drafts, setDrafts] = useState<Record<string, { text: string; revision: number }>>({});
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [detaching, setDetaching] = useState(false);
-  const [loadingThreads, setLoadingThreads] = useState(false);
-  const [refreshingThreads, setRefreshingThreads] = useState(false);
-  const expandedList = useRef(false);
-  const refreshPending = useRef(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -107,41 +135,17 @@ export default function App() {
     return () => observer.disconnect();
   }, [selected?.id]);
   const follow = useRef(true);
-  const initialSelection = useRef(true);
+  const initialSelection = useRef(!initial);
   const controller = useConversation(selected);
-  const thread = threads.find((item) => item.threadId === selected?.threadId);
+  const thread = currentPage?.threads.find((item) => item.threadId === selected?.threadId);
   const title = thread ? label(thread) : selected ? names[selected.threadId] ?? "New conversation" : "Your workspace, in conversation";
 
-  const refreshList = useCallback(async () => {
-    const generation = ++listGeneration.current;
-    refreshPending.current = true; setRefreshingThreads(true); expandedList.current = false;
-    setLoadingThreads(false);
-    const view = archivedRef.current;
-    try {
-      const [handles, stored] = await Promise.all([api.conversations(), api.threads(undefined, undefined, view)]);
-      if (generation !== listGeneration.current || view !== archivedRef.current) return;
-      setNames((current) => ({ ...current, ...Object.fromEntries(stored.threads.map((item) => [item.threadId, label(item)])) }));
-      setConversations(handles.conversations); setThreads(stored.threads); setThreadsCursor(stored.nextCursor); setError(stored.unavailableProviders?.length ? `Some agents are unavailable: ${stored.unavailableProviders.join(", ")}. Reload the list to retry.` : null);
-      if (initialSelection.current) {
-        initialSelection.current = false;
-        const previous = savedSelection();
-        const handle = handles.conversations.find((item) => item.threadId === previous?.threadId);
-        if (handle) { setSelected(handle); setSaved(null); }
-      }
-    } catch (error) { if (generation === listGeneration.current) setError(explainError(error)); }
-    finally { if (generation === listGeneration.current) { setLoading(false); setRefreshingThreads(false); refreshPending.current = false; } }
-  }, []);
-  useEffect(() => { void refreshList(); const onOnline = () => { void refreshList(); }; window.addEventListener("online", onOnline); return () => window.removeEventListener("online", onOnline); }, [refreshList]);
-  // Refresh recent conversations without collapsing an intentionally expanded list.
-  const refreshRecent = useCallback(() => {
-    if (document.visibilityState === "visible" && !expandedList.current && !refreshPending.current) void refreshList();
-  }, [refreshList]);
   useEffect(() => {
-    const timer = setInterval(refreshRecent, 30_000);
-    window.addEventListener("focus", refreshRecent);
-    document.addEventListener("visibilitychange", refreshRecent);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refreshRecent); document.removeEventListener("visibilitychange", refreshRecent); };
-  }, [refreshRecent]);
+    if (!currentPage || archived || !initialSelection.current || selectionVersion.current) return;
+    initialSelection.current = false;
+    const handle = currentPage.handles.find(item => item.threadId === saved?.threadId);
+    if (handle) { setSelected(handle); setSaved(null); }
+  }, [currentPage, archived, saved]);
   useEffect(() => {
     if (!selected) return;
     const timer = setTimeout(refreshRecent, 500);
@@ -225,24 +229,27 @@ export default function App() {
     if (dx >= 64 && dx >= 2 * dy) setDrawer(true);
   }
 
-  function select(conversation: SurfaceConversation) { selectionVersion.current++; setResuming(false); setSelected(conversation); setSaved(null); setDrawer(false); }
-  async function openThread(threadId: string, force = false) {
-    const existing = conversations.find((item) => item.threadId === threadId);
-    if (existing && !force) { select(existing); return; }
+  function select(conversation: SurfaceConversation, owner = deviceId) {
+    selectionVersion.current++;
+    setResuming(false);
+    if (owner !== deviceId) { switchTo(owner, conversation); return; }
+    setSelected(conversation); setSaved(null); setDrawer(false);
+  }
+  async function openThread(threadId: string, owner = deviceId, force = false) {
     if (creating) return;
+    const existing = pages.find(p => p.device.id === owner)?.handles.find(h => h.threadId === threadId);
+    if (existing && !force) { select(existing, owner); return; }
     const version = ++selectionVersion.current;
     setResuming(true); setError(null); setDrawer(false);
-    // Repeated clicks share the request, while the latest selection wins.
-    const pending = resumes.current.get(threadId) ?? api.create({ threadId });
-    resumes.current.set(threadId, pending);
+    const key = threadKey(owner, threadId);
+    const pending = resumes.current.get(key) ?? apiFor(owner).create({ threadId });
+    resumes.current.set(key, pending);
     try {
       const conversation = await pending;
-      setConversations((items) => [...items.filter((item) => item.id !== conversation.id), conversation]);
-      if (version === selectionVersion.current) select(conversation);
-      void refreshList();
+      if (version === selectionVersion.current) { select(conversation, owner); void refreshList(); }
     } catch (error) { if (version === selectionVersion.current) setError(explainError(error)); }
     finally {
-      if (resumes.current.get(threadId) === pending) resumes.current.delete(threadId);
+      if (resumes.current.get(key) === pending) resumes.current.delete(key);
       if (version === selectionVersion.current) setResuming(false);
     }
   }
@@ -250,44 +257,30 @@ export default function App() {
   const [provider, setProvider] = useState("");
   useEffect(() => {
     const abort = new AbortController();
-    void api.providers(abort.signal).then(value => {
+    if (!dialog) return;
+    setProviders([]); setProvider("");
+    void apiFor(destination).providers(abort.signal).then(value => {
       if (!abort.signal.aborted) { setProviders(value.providers); setProvider(current => value.providers.some(entry => entry.id === current) ? current : (value.providers.find(entry => entry.isDefault) ?? value.providers[0])?.id ?? ""); }
     }).catch(failure => { if (!abort.signal.aborted) setError(explainError(failure)); });
     return () => abort.abort();
-  }, []);
+  }, [destination, dialog]);
+  const canCreate = !creating && !!provider && !!project.trim() && devices.some(d => d.id === destination);
   async function createConversation() {
-    if (creating || !project.trim() || !dialog || !provider) return;
+    if (!dialog || !canCreate) return;
     selectionVersion.current++; setResuming(false);
     setCreating(true); setError(null);
     try {
-      const conversation = await api.create({ project: project.trim(), provider });
-      setConversations((items) => [...items.filter((item) => item.id !== conversation.id), conversation]);
-      select(conversation); setDialog(null); void refreshList();
+      const conversation = await apiFor(destination).create({ project: project.trim(), provider });
+      select(conversation, destination); setDialog(null); changeView(false);
     } catch (error) { setError(`${explainError(error)} Refresh the conversation list before retrying if the connection dropped.`); }
     finally { setCreating(false); }
   }
-  function changeView(value: boolean) {
-    archivedRef.current = value; setArchived(value); setThreads([]); setThreadsCursor(null); setLoading(true); setLoadingThreads(false); void refreshList();
-  }
-  async function restore(threadId: string) {
-    if (restoreLock.current || !threads.some(thread => thread.threadId === threadId && thread.canUnarchive)) return;
-    restoreLock.current = true; setRestoring(threadId); setError(null);
-    try { await api.restore(threadId); changeView(false); }
+  async function restore(owner: string, threadId: string) {
+    if (restoreLock.current) return;
+    restoreLock.current = true; setRestoring(threadKey(owner, threadId)); setError(null);
+    try { await apiFor(owner).restore(threadId); changeView(false); }
     catch (error) { setError(explainError(error)); }
     finally { restoreLock.current = false; setRestoring(null); }
-  }
-  async function loadThreads() {
-    if (!threadsCursor || loadingThreads) return;
-    expandedList.current = true; setLoadingThreads(true);
-    const generation = listGeneration.current; const view = archivedRef.current;
-    try {
-      const page = await api.threads(threadsCursor, undefined, view);
-      if (generation !== listGeneration.current || view !== archivedRef.current) return;
-      setNames((current) => ({ ...current, ...Object.fromEntries(page.threads.map((item) => [item.threadId, label(item)])) }));
-      setThreads((items) => [...items, ...page.threads.filter((item) => !items.some((existing) => existing.threadId === item.threadId))]); setThreadsCursor(page.nextCursor);
-      if (page.unavailableProviders?.length) setError(`Some agents are unavailable: ${page.unavailableProviders.join(", ")}. Reload the list to retry.`);
-    } catch (error) { if (generation === listGeneration.current) setError(explainError(error)); }
-    finally { if (generation === listGeneration.current) setLoadingThreads(false); }
   }
   async function detach() {
     if (!selected || detaching) return;
@@ -297,7 +290,6 @@ export default function App() {
       await api.detach(id);
       setSelected((current) => current?.id === id ? null : current);
       setSaved((current) => current?.id === id ? null : current);
-      setConversations((items) => items.filter((item) => item.id !== id));
       try { if (savedSelection()?.id === id) localStorage.removeItem(selectionKey); } catch { /* Storage is optional. */ }
       await refreshList();
     }
@@ -308,7 +300,13 @@ export default function App() {
   const active = Boolean(controller.chat.activeTurnId);
   const waitingForAnswer = controller.approvals.some(a => a.userInput?.isBlocking);
   const status = controller.connection === "online" ? waitingForAnswer ? "Waiting for your answer" : active ? "Working" : "Connected" : controller.connection === "detached" ? "Needs attention" : controller.connection === "reconnecting" ? "Reconnecting" : "Connecting";
-  const visibleHandles = (archived ? [] : conversations).filter((item) => !threads.some((thread) => thread.threadId === item.threadId));
+  const visibleHandles = archived ? [] : pages.flatMap(({ handles, threads, device }) =>
+    handles.filter(h => !threads.some(t => t.threadId === h.threadId)).map(handle => ({ device, handle })));
+  const showDevices = devices.length > 1 || !!deviceId;
+  const currentName = devices.find(d => d.id === deviceId)?.name ?? "Device offline";
+  function startConversation() {
+    setDestination(deviceId); setError(null); setDialog({ title: "New conversation" }); setProject("~"); setDrawer(false);
+  }
   return <div className="app-shell">
     {drawer && <button className="drawer-backdrop" aria-label="Close conversations" onClick={() => setDrawer(false)} />}
     <aside inert={desktop ? sidebarCollapsed : !drawer} role={!desktop && drawer ? "dialog" : "complementary"} aria-hidden={!desktop && !drawer ? true : undefined} aria-modal={!desktop && drawer ? true : undefined} ref={sidebarRef} className={`sidebar ${drawer ? "sidebar-open" : ""} ${sidebarCollapsed ? "sidebar-collapsed" : ""}`} aria-label="Conversations">
@@ -316,17 +314,38 @@ export default function App() {
         <a href="/" className="flex items-center gap-2.5 font-semibold tracking-tight"><span className="text-lg">shepherd</span></a>
         <button className="icon-button lg:hidden" aria-label="Close conversations" onClick={() => setDrawer(false)}><Icon name="close" /></button>
       </div>
-      <DevicePicker />
-      <div className="px-4"><button className="new-conversation" disabled={creating} onClick={() => { setDialog({ title: "New conversation" }); setProject("~"); setDrawer(false); }}><Icon name="plus" /><span>New conversation</span></button></div>
-      <div className="mb-2 mt-7 flex items-center justify-between px-5 text-[10px] font-semibold uppercase tracking-[.16em] text-dim"><span>Conversations</span><button className="icon-button border border-line bg-raised/50" title="Refresh conversations" aria-label="Refresh conversations" disabled={refreshingThreads} aria-busy={refreshingThreads} onClick={() => void refreshList()}><Icon name="refresh" className={`size-5! ${refreshingThreads ? "motion-safe:animate-spin" : ""}`} /></button></div>
+      <div className="px-4"><button className="new-conversation" disabled={creating} onClick={startConversation}><Icon name="plus" /><span>New conversation</span></button></div>
+      <div className="mb-2 mt-7 flex items-center justify-between px-5 text-[10px] font-semibold uppercase tracking-[.16em] text-dim"><span>Conversations</span><button className="icon-button border border-line bg-raised/50" title="Refresh conversations" aria-label="Refresh conversations" disabled={refreshingThreads} aria-busy={refreshingThreads} onClick={() => { setError(null); void refreshList(); }}><Icon name="refresh" className={`size-5! ${refreshingThreads ? "motion-safe:animate-spin" : ""}`} /></button></div>
       <div className="mb-3 flex gap-2 px-4" aria-label="Conversation filter"><button className="button-secondary flex-1 justify-center" aria-pressed={!archived} onClick={() => changeView(false)}>Active</button><button className="button-secondary flex-1 justify-center" aria-pressed={archived} onClick={() => changeView(true)}>Archived</button></div>
       {refreshingThreads && !loading && <p role="status" className="px-5 pb-2 text-xs text-muted">Refreshing conversations…</p>}
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {loading && <p className="px-3 py-4 text-sm text-muted">Loading conversations…</p>}
-        {!loading && !threads.length && !visibleHandles.length && <p className="px-3 py-4 text-sm leading-6 text-dim">{archived ? "No archived conversations." : "Your conversations will appear here."}</p>}
-        {visibleHandles.map((item) => <button className={`thread-button ${selected?.id === item.id ? "thread-selected" : ""}`} key={item.id} onClick={() => select(item)}><Icon name="chat" /><span className="truncate">New conversation</span><span className="status-dot ml-auto" /></button>)}
-        {threads.map((item) => archived ? <div key={item.threadId} className="mb-2 flex items-center gap-2 px-3 py-2"><span className="min-w-0 flex-1 truncate text-sm text-muted" title={label(item)}>{label(item)}</span><button className="button-secondary" aria-label={`Restore ${label(item)}`} disabled={restoring !== null || !item.canUnarchive} title={!item.canUnarchive ? "Restore is unavailable for this agent" : undefined} onClick={() => void restore(item.threadId)}>{restoring === item.threadId ? "Restoring…" : "Restore"}</button></div> : <button title={label(item)} className={`thread-button ${selected?.threadId === item.threadId ? "thread-selected" : ""}`} key={item.threadId} onClick={() => openThread(item.threadId)}><Icon name="chat" /><span className="truncate">{label(item)}</span>{conversations.some((c) => c.threadId === item.threadId) && <span className="status-dot ml-auto" />}</button>)}
-        {threadsCursor && <button className="mt-3 w-full rounded-lg py-2 text-xs text-muted hover:text-ink" onClick={() => void loadThreads()} disabled={loadingThreads || refreshingThreads}>{loadingThreads ? "Loading…" : "Load more conversations"}</button>}
+        {!loading && !rows.length && !visibleHandles.length && <p className="px-3 py-4 text-sm leading-6 text-dim">{archived ? "No archived conversations." : "Your conversations will appear here."}</p>}
+        {fleet.rosterError && <p className="notice">{fleet.rosterError}</p>}
+        {pages.map(page => page.error && <p key={page.device.id} className="notice">{page.device.name} · {page.error}</p>)}
+        {visibleHandles.map(({ device, handle }) => <button key={threadKey(device.id, handle.threadId)}
+          className={`thread-button ${device.id === deviceId && selected?.id === handle.id ? "thread-selected" : ""}`}
+          onClick={() => select(handle, device.id)}>
+          <Icon name="chat" /><span className="min-w-0 truncate">New conversation
+            {showDevices && <small className="block truncate text-muted">{device.name}</small>}
+          </span><span className="status-dot ml-auto" />
+        </button>)}
+        {rows.map(({ key, device, thread, handle }) => {
+          const caption = <span className="min-w-0 flex-1 truncate text-left" title={label(thread)}>{label(thread)}
+            {showDevices && <small className="block truncate text-muted">{device.name} · {thread.provider}</small>}
+          </span>;
+          return archived ? <div key={key} className="mb-2 flex items-center gap-2 px-3 py-2 text-sm text-muted">
+            {caption}
+            <button className="button-secondary" aria-label={`Restore ${label(thread)} on ${device.name}`}
+              disabled={restoring !== null || !thread.canUnarchive} title={!thread.canUnarchive ? "Restore is unavailable for this agent" : undefined}
+              onClick={() => void restore(device.id, thread.threadId)}>{restoring === key ? "Restoring…" : "Restore"}</button>
+          </div> : <button key={key} title={label(thread)}
+            className={`thread-button ${device.id === deviceId && selected?.threadId === thread.threadId ? "thread-selected" : ""}`}
+            onClick={() => openThread(thread.threadId, device.id)}>
+            <Icon name="chat" />{caption}{handle && <span className="status-dot ml-auto" />}
+          </button>;
+        })}
+        {pages.some(page => page.cursor) && <button className="mt-3 w-full rounded-lg py-2 text-xs text-muted hover:text-ink" onClick={() => void refreshList(pages)} disabled={loadingThreads || refreshingThreads}>{loadingThreads ? "Loading…" : "Load more conversations"}</button>}
       </nav>
       <div className="sidebar-footer">
         <UsageLimits defaultProvider={selected?.provider} onOpen={() => setDrawer(false)} onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} />
@@ -348,20 +367,20 @@ export default function App() {
         whole transcript on every open and close, which stutters on phones. */}
     <main className="main-pane" onTouchStart={startDrawerSwipe} onTouchMove={moveDrawerSwipe} onTouchEnd={finishDrawerSwipe} onTouchCancel={() => { drawerSwipe.current = null; }}>
       <header className="main-header">
-        {deviceId && <span className="text-xs text-accent" title={deviceId}>Remote · {deviceId.slice(0,6)}</span>}
+        {deviceId && <span className="max-w-[25%] truncate text-xs text-accent" title={deviceId}>{currentName}</span>}
         <button ref={sidebarTrigger} className="icon-button max-sm:w-5" aria-label="Open conversations" aria-expanded={desktop ? !sidebarCollapsed : drawer} onClick={() => { if (desktop) setSidebarCollapsed(!sidebarCollapsed); else setDrawer(true); }}><Icon name="menu" /></button>
         {!selected && <><div className="min-w-0 flex-1"><h1 className="truncate text-sm font-medium">Workspace</h1></div>{!deviceId && <HostBattery />}</>}
         {selected && <ConversationMenu capabilities={controller.capabilities} key={selected.id} conversation={selected} title={title} status={status} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} detaching={detaching || controller.busy} onDetach={() => void detach()}
           onHistoryChange={controller.refresh}
-          onRename={(name) => { setNames((current) => ({ ...current, [selected.threadId]: name })); setThreads((items) => items.map((item) => item.threadId === selected.threadId ? { ...item, name } : item)); void refreshList(); }}
-          onArchive={() => { setSelected(null); setSaved(null); setConversations((items) => items.filter((item) => item.id !== selected.id)); try { localStorage.removeItem(selectionKey); } catch {} void refreshList(); }}
-          onFork={(conversation) => { setConversations((items) => [...items, conversation]); select(conversation); changeView(false); }}
+          onRename={(name) => { setNames((current) => ({ ...current, [selected.threadId]: name })); void refreshList(); }}
+          onArchive={() => { setSelected(null); setSaved(null); try { localStorage.removeItem(selectionKey); } catch {} void refreshList(); }}
+          onFork={(conversation) => { select(conversation); changeView(false); }}
         />}
       </header>
       {resuming && <p role="status" className="notice mx-5 mt-4">Resuming conversation…</p>}
-      {error && !dialog && <div className="notice mx-5 mt-4" role="alert">{error}<button className="ml-3 underline" onClick={() => void refreshList()}>Refresh</button></div>}
+      {error && !dialog && <div className="notice mx-5 mt-4" role="alert">{error}<button className="ml-3 underline" onClick={() => { setError(null); void refreshList(); }}>Refresh</button></div>}
       {!selected ? <section className="empty-screen">
-        <button className="button-primary" disabled={creating} onClick={() => { setDialog({ title: "New conversation" }); setProject("~"); }}><Icon name="plus" />Start a conversation</button>
+        <button className="button-primary" disabled={creating} onClick={startConversation}><Icon name="plus" />Start a conversation</button>
         {saved && <button className="mt-5 text-sm text-muted underline decoration-line underline-offset-4" onClick={() => openThread(saved.threadId)}>Resume your last conversation</button>}
       </section> : <section className={`conversation-stage${showLatest ? " reading-history" : ""}`} style={{ "--composer-space": `${composerSpace}px` } as CSSProperties}>
         <div className="chat-scroll" tabIndex={-1} ref={scrollRef} onScroll={() => { const el = scrollRef.current; if (el) { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; setShowLatest(!follow.current); } }}>
@@ -381,25 +400,27 @@ export default function App() {
         }}><Icon name="down" className="size-5!" /></button></div>}
         <div ref={composerRef} className="composer-area"><div className="composer-dock">
           {controller.error && <div role="alert" className="notice mb-3">{controller.error}</div>}
-          {controller.connection === "detached" && <button className="button-secondary mb-3" onClick={() => { setConversations((items) => items.filter((item) => item.id !== selected.id)); void openThread(selected.threadId, true); }}>Resume conversation</button>}
-          <Composer steerSupported={controller.capabilities?.steer === true} interruptSupported={controller.capabilities?.interrupt === true} imageSupported={controller.capabilities?.inputKinds.includes("image") === true && (controller.modelCapabilities?.inputModalities == null || controller.modelCapabilities.inputModalities.includes("image"))} key={selected.id} images={imageDrafts.images[selected.threadId] ?? []} onImages={(update) => imageDrafts.update(selected.threadId, update)}
-            reading={imageDrafts.reading[selected.threadId] ?? false} imageError={imageDrafts.errors[selected.threadId] ?? null}
-            addFiles={(files) => imageDrafts.addFiles(selected.threadId, files)} clearImageError={() => imageDrafts.clearError(selected.threadId)}
-            draft={drafts[selected.threadId]?.text ?? ""} draftRevision={drafts[selected.threadId]?.revision ?? 0}
-            onDraft={(text) => setDrafts((all) => ({ ...all, [selected.threadId]: { text, revision: (all[selected.threadId]?.revision ?? 0) + 1 } }))}
+          {controller.connection === "detached" && <button className="button-secondary mb-3" onClick={() => { void openThread(selected.threadId, deviceId, true); }}>Resume conversation</button>}
+          <Composer steerSupported={controller.capabilities?.steer === true} interruptSupported={controller.capabilities?.interrupt === true} imageSupported={controller.capabilities?.inputKinds.includes("image") === true && (controller.modelCapabilities?.inputModalities == null || controller.modelCapabilities.inputModalities.includes("image"))} key={selected.id} images={imageDrafts.images[draftKey] ?? []} onImages={(update) => imageDrafts.update(draftKey, update)}
+            reading={imageDrafts.reading[draftKey] ?? false} imageError={imageDrafts.errors[draftKey] ?? null}
+            addFiles={(files) => imageDrafts.addFiles(draftKey, files)} clearImageError={() => imageDrafts.clearError(draftKey)}
+            draft={drafts[draftKey]?.text ?? ""} draftRevision={drafts[draftKey]?.revision ?? 0}
+            onDraft={(text) => setDrafts((all) => ({ ...all, [draftKey]: { text, revision: (all[draftKey]?.revision ?? 0) + 1 } }))}
             clearDraft={(revision) => setDrafts((all) => {
-              const current = all[selected.threadId];
+              const current = all[draftKey];
               if ((current?.revision ?? 0) !== revision) return all;
-              return { ...all, [selected.threadId]: { text: "", revision: revision + 1 } };
+              return { ...all, [draftKey]: { text: "", revision: revision + 1 } };
             })}
             send={controller.send} disabled={controller.connection !== "online"} busy={controller.busy} active={active} interrupt={() => { void controller.interrupt(); }} />
-          <ConversationControls key={`controls:${selected.id}`} conversation={selected} capabilities={controller.capabilities} draft={drafts[selected.threadId]?.text ?? ""} activeTurnId={controller.chat.activeTurnId} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} onHistoryChange={controller.refresh} />
+          <ConversationControls key={`controls:${selected.id}`} conversation={selected} capabilities={controller.capabilities} draft={drafts[draftKey]?.text ?? ""} activeTurnId={controller.chat.activeTurnId} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} onHistoryChange={controller.refresh} />
         </div></div>
       </section>}
     </main>
     <dialog ref={dialogRef} className="project-dialog" onCancel={(event) => { if (creating) event.preventDefault(); else setDialog(null); }} onClose={() => { if (!creating) setDialog(null); }}>
       <form onSubmit={(event) => { event.preventDefault(); void createConversation(); }}>
         <div className="mb-6 flex items-center justify-between"><h2 className="text-lg font-medium">{dialog?.title ?? "New conversation"}</h2><button type="button" className="icon-button" aria-label="Close" disabled={creating} onClick={() => setDialog(null)}><Icon name="close" /></button></div>
+        <DevicePicker devices={devices} value={destination} disabled={creating}
+          onChange={id => { setDestination(id); setProvider(""); setProviders([]); setError(null); }} />
         <label htmlFor="provider" className="mb-2 block text-sm font-medium">Agent</label>
         <select id="provider" className="mb-4 block w-full rounded-lg border border-line bg-canvas p-3 text-sm text-ink" value={provider} disabled={creating || !providers.length} onChange={event => setProvider(event.target.value)}>
           {!providers.length && <option value="">Loading agents…</option>}
@@ -409,7 +430,7 @@ export default function App() {
         <input id="project" autoFocus value={project} onChange={(event) => setProject(event.target.value)} placeholder="owner/repo or ~/project" required maxLength={4096} disabled={creating} />
         <p className="mt-3 text-xs leading-6 text-muted">Use a GitHub repository, a path starting with ~/ or ~ for a new local workspace.</p>
         {error && <p className="notice mt-4" role="alert">{error}</p>}
-        <button className="button-primary mt-6 w-full justify-center" disabled={creating || !project.trim() || !provider}>{creating ? "Preparing workspace…" : "Create conversation"}<Icon name="chevron" /></button>
+        <button className="button-primary mt-6 w-full justify-center" disabled={!canCreate}>{creating ? "Preparing workspace…" : "Create conversation"}<Icon name="chevron" /></button>
       </form>
     </dialog>
   </div>;

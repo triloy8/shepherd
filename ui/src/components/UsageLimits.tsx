@@ -1,20 +1,20 @@
-import { deviceId } from "../device";
 import { createPortal } from "react-dom";
 import { readAccountReset, writeAccountReset, type PendingAccountReset } from "../account-reset-state";
 import { useEffect, useRef, useState } from "react";
 import type { ProviderDescriptor } from "../../../shared/protocol/providers";
 import type { ProviderAccountLimits } from "../../../shared/protocol/account_limits";
-import { api, explainError } from "../api";
+import { useApi, explainError } from "../api";
 import { Icon } from "./Icon";
 
 export function UsageLimits({ defaultProvider, onOpen, onClosed }: { defaultProvider?: string; onOpen?: () => void; onClosed?: () => void }) {
+  const api = useApi();
   const dialog = useRef<HTMLDialogElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false), [providers, setProviders] = useState<ProviderDescriptor[]>([]);
   const [provider, setProvider] = useState(defaultProvider ?? ""), [storedLimits, setLimits] = useState<ProviderAccountLimits | null>(null);
   const limits = storedLimits?.provider === provider ? storedLimits : null;
   const selectedProvider = providers.find(entry => entry.id === provider);
   const reportsUsage = selectedProvider?.accountReporting !== false;
-  const supportsReset = !deviceId && providers.some(entry => entry.id === provider && entry.capabilities.accountReset);
+  const supportsReset = !api.deviceId && providers.some(entry => entry.id === provider && entry.capabilities.accountReset);
   useEffect(() => { setLimits(null); }, [provider]);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAccountReset | null>(() => readAccountReset(defaultProvider ?? ""));

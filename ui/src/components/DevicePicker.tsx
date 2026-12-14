@@ -1,60 +1,15 @@
-import { useEffect, useState } from "react";
-import { deviceId } from "../device";
+import type { Device } from "../fleet";
 
-type Device = { id: string; name: string };
-
-export function DevicePicker() {
-  const [devices, setDevices] = useState<Device[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const response = await fetch("/api/fleet", {
-          cache: "no-store",
-          credentials: "omit",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
-        });
-        if (response.status === 404) return;
-        const roster = response.ok ? (await response.json()).devices : [];
-        if (!controller.signal.aborted) setDevices(roster);
-      } catch {
-        if (!controller.signal.aborted) setDevices([]);
-      }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 5000);
-    }
-    void refresh();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, []);
-
-  if (!deviceId && devices.length === 0) return null;
-  const selected = devices.find((device) => device.id === deviceId);
-  return (
-    <div className="mx-4 mb-3">
-      <select
-        aria-label="Execution device"
-        className="w-full truncate rounded-xl border border-line bg-canvas p-2 text-sm"
-        value={deviceId}
-        onChange={(event) => {
-          const id = event.target.value;
-          location.assign(id ? "/?device=" + encodeURIComponent(id) : "/");
-        }}
-      >
-        <option value="">This host</option>
-        {deviceId && !selected && (
-          <option value={deviceId} disabled>
-            Remote device unavailable
-          </option>
-        )}
-        {devices.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.name}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
+export function DevicePicker({ devices, value, onChange, disabled }: {
+  devices: Device[]; value: string; onChange: (id: string) => void; disabled: boolean;
+}) {
+  if (!value && devices.length === 1) return null;
+  return <>
+    <label htmlFor="execution-device" className="mb-2 block text-sm font-medium">Execution device</label>
+    <select id="execution-device" className="mb-4 block w-full rounded-lg border border-line bg-canvas p-3 text-sm text-ink"
+      value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>
+      {!devices.some(d => d.id === value) && <option disabled value={value}>Device offline</option>}
+      {devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+    </select>
+  </>;
 }

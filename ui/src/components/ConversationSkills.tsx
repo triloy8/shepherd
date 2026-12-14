@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { WebSkillsResponse } from "../../../shared/protocol/web";
-import { api, explainError } from "../api";
+import { useApi, explainError } from "../api";
 
 /** Workspace discovery and shared skill configuration, independent of model settings. */
 export function ConversationSkills({ id, disabled, configSupported = true }: { id: string; disabled: boolean; configSupported?: boolean }) {
+  const api = useApi();
   const [data, setData] = useState<WebSkillsResponse | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);

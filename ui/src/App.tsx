@@ -68,6 +68,7 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   const [destination, setDestination] = useState(deviceId);
   const [names, setNames] = useState<Record<string, string>>({});
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState("");
   const restoreLock = useRef(false);
   const resumes = useRef(new Map<string, Promise<SurfaceConversation>>());
   const selectionVersion = useRef(0);
@@ -277,9 +278,9 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   }
   async function restore(owner: string, threadId: string) {
     if (restoreLock.current) return;
-    restoreLock.current = true; setRestoring(threadKey(owner, threadId)); setError(null);
+    restoreLock.current = true; setRestoring(threadKey(owner, threadId)); setRestoreError("");
     try { await apiFor(owner).restore(threadId); changeView(false); }
-    catch (error) { setError(explainError(error)); }
+    catch (error) { setRestoreError("Could not restore conversation. " + explainError(error)); }
     finally { restoreLock.current = false; setRestoring(null); }
   }
   async function detach() {
@@ -315,8 +316,9 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
         <button className="icon-button lg:hidden" aria-label="Close conversations" onClick={() => setDrawer(false)}><Icon name="close" /></button>
       </div>
       <div className="px-4"><button className="new-conversation" disabled={creating} onClick={startConversation}><Icon name="plus" /><span>New conversation</span></button></div>
-      <div className="mb-2 mt-7 flex items-center justify-between px-5 text-[10px] font-semibold uppercase tracking-[.16em] text-dim"><span>Conversations</span><button className="icon-button border border-line bg-raised/50" title="Refresh conversations" aria-label="Refresh conversations" disabled={refreshingThreads} aria-busy={refreshingThreads} onClick={() => { setError(null); void refreshList(); }}><Icon name="refresh" className={`size-5! ${refreshingThreads ? "motion-safe:animate-spin" : ""}`} /></button></div>
-      <div className="mb-3 flex gap-2 px-4" aria-label="Conversation filter"><button className="button-secondary flex-1 justify-center" aria-pressed={!archived} onClick={() => changeView(false)}>Active</button><button className="button-secondary flex-1 justify-center" aria-pressed={archived} onClick={() => changeView(true)}>Archived</button></div>
+      <div className="mb-2 mt-7 flex items-center justify-between px-5 text-[10px] font-semibold uppercase tracking-[.16em] text-dim"><span>Conversations</span><button className="icon-button border border-line bg-raised/50" title="Refresh conversations" aria-label="Refresh conversations" disabled={refreshingThreads} aria-busy={refreshingThreads} onClick={() => { setRestoreError(""); setError(null); void refreshList(); }}><Icon name="refresh" className={`size-5! ${refreshingThreads ? "motion-safe:animate-spin" : ""}`} /></button></div>
+      <div className="mb-3 flex gap-2 px-4" aria-label="Conversation filter"><button className="button-secondary flex-1 justify-center" aria-pressed={!archived} onClick={() => { setRestoreError(""); changeView(false); }}>Active</button><button className="button-secondary flex-1 justify-center" aria-pressed={archived} onClick={() => { setRestoreError(""); changeView(true); }}>Archived</button></div>
+      {archived && restoreError && <p role="alert" className="notice mx-4 mb-3">{restoreError}</p>}
       {refreshingThreads && !loading && <p role="status" className="px-5 pb-2 text-xs text-muted">Refreshing conversations…</p>}
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {loading && <p className="px-3 py-4 text-sm text-muted">Loading conversations…</p>}

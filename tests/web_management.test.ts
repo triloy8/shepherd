@@ -1,4 +1,10 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AntigravityHistory } from "../server/providers/antigravity/history";
+import { AntigravityProvider } from "../server/providers/antigravity/provider";
+import { scopedProvider } from "../server/runtime/provider_thread_identity";
 import { webHarness } from "./helpers/web_harness";
 
 function harness() {
@@ -27,6 +33,40 @@ test("rename, archive and restore use shared actions and archive removes the web
     expect((await h.request(path)).status).toBe(404);
     expect((await h.request(`/threads/${c.threadId}/unarchive`, "POST", {})).status).toBe(200);
     expect(h.calls).toContain(`restore:${c.threadId}`);
+  } finally { h.api.dispose(); }
+});
+
+test("Restore moves a provider-scoped Antigravity thread back to active history", async () => {
+  const h = harness();
+  const dir = mkdtempSync(join(tmpdir(), "shepherd-restore-"));
+  const provider = scopedProvider("antigravity", new AntigravityProvider(dir));
+  try {
+    new AntigravityHistory(dir).write({
+      id: crypto.randomUUID(), name: "Example", cwd: dir, archived: true,
+      createdAt: 1, updatedAt: 1, instructions: "", effort: null,
+    });
+    const [thread] = (await provider.listStoredThreads({ archived: true })).data;
+    Object.assign(h.application.conversation, {
+      async unarchiveThread(id: string) { await provider.unarchiveThread!(id); return { ok: true }; },
+    });
+    const path = `/threads/${encodeURIComponent(thread.id)}/unarchive`;
+    expect((await h.request(path, "POST", {})).status).toBe(200);
+    expect((await provider.listStoredThreads({ archived: true })).data).toEqual([]);
+    expect((await provider.listStoredThreads({ archived: false })).data.map(t => t.id)).toEqual([thread.id]);
+  } finally {
+    h.api.dispose();
+    await provider.stop?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Restore rejects malformed or double-encoded identifiers before dispatch", async () => {
+  const h = harness();
+  try {
+    for (const id of ["bad%ZZ", "a%2Fb", "a%253Ab", "a%00", "a%3A", "a".repeat(257)]) {
+      expect((await h.request(`/threads/${id}/unarchive`, "POST", {})).status).toBe(400);
+    }
+    expect(h.calls.some(call => call.startsWith("restore:"))).toBe(false);
   } finally { h.api.dispose(); }
 });
 

@@ -6,6 +6,7 @@ import { discoverHub, FleetCoordinator } from "../server/core/surface_api";
 import { fleetNode } from "../server/adapters/web/fleet_node";
 import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
 import { discovery, networkView, statusCommand } from "../server/infrastructure/tailscale";
+import { scopedThreadId } from "../server/runtime/provider_thread_identity";
 import { readProviderDefaults } from "../server/config/provider_defaults";
 import { POLICY_PRESETS } from "../shared/protocol/execution_policy";
 import { fleetEnvironment } from "../server/runtime/fleet_environment";
@@ -310,6 +311,13 @@ test("headless node routes conversation, streams, steering, disappears and redis
     expect((await call(prefix + "/host/actions", { requestId: "test", action: "restart" })).status).toBe(403);
     expect((await call(prefix + "/host/battery")).status).toBe(403);
     expect((await call(prefix + "/limits/reset", {})).status).toBe(403);
+    const archived = scopedThreadId("antigravity", crypto.randomUUID());
+    const restored: string[] = [];
+    Object.assign(remote.application.conversation, {
+      async unarchiveThread(id: string) { restored.push(id); return { ok: true }; },
+    });
+    expect((await call(prefix + "/threads/" + encodeURIComponent(archived) + "/unarchive", {})).status).toBe(200);
+    expect(restored).toEqual([archived]);
     const override = await call(prefix + "/conversations", { project: "~", policy: POLICY_PRESETS.bypass });
     expect(override.status).toBe(400);
     expect(remote.calls).not.toContain("create");

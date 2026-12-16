@@ -14,6 +14,8 @@ const layers: Array<{ name: string; paths: string[]; may: string[] }> = [
   { name: "provider:antigravity", paths: ["server/providers/antigravity"], may: ["provider-support", "ports", "protocol"] },
   { name: "config", paths: ["server/config"], may: ["protocol"] },
   { name: "storage", paths: ["server/storage"], may: ["ports", "protocol"] },
+  { name: "infrastructure", paths: ["server/infrastructure"], may: ["ports", "protocol"] },
+  { name: "core:fleet", paths: ["server/core/fleet"], may: ["ports", "protocol"] },
   // Core's sub-layers, lowest first. Conversation is the heart; signals and lifecycle build on
   // it, and the surface sub-layer serves surfaces from all of them.
   { name: "core:common", paths: ["server/core/common"], may: ["ports", "protocol"] },
@@ -24,7 +26,7 @@ const layers: Array<{ name: string; paths: string[]; may: string[] }> = [
   { name: "core:surface", paths: ["server/core/surface"], may: ["core:signals", "core:lifecycle", "core:workspace", "core:conversation", "core:common", "ports", "protocol"] },
   { name: "core:swarm", paths: ["server/core/surface/swarm_"], may: ["core:surface", "core:conversation", "ports", "protocol"] },
   // Core's front door: surfaces reach core only through it, so everything else in core is internal.
-  { name: "core-api", paths: ["server/core/surface_api.ts"], may: ["core:swarm", "core:surface", "core:signals", "core:lifecycle", "core:workspace", "core:conversation", "core:common", "ports", "protocol"] },
+  { name: "core-api", paths: ["server/core/surface_api.ts"], may: ["core:fleet", "core:swarm", "core:surface", "core:signals", "core:lifecycle", "core:workspace", "core:conversation", "core:common", "ports", "protocol"] },
   { name: "signals", paths: ["server/signals"], may: ["core:signals", "protocol"] },
   { name: "surface-support", paths: ["server/adapters/shared"], may: ["core-api", "ports", "protocol", "protocol:browser"] },
   { name: "surface:discord", paths: ["server/adapters/discord"], may: ["surface-support", "core-api", "ports", "config", "protocol"] },

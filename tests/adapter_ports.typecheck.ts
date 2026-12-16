@@ -212,3 +212,10 @@ function assertProviderSplit(provider: Provider, session: ProviderSession) {
   void provider.openSession({ hasTools: () => false, specifications: () => [], execute: async () => ({ contentItems: [], success: true }) });
 }
 void assertProviderSplit;
+
+import type { FleetDiscovery } from "../server/ports/fleet.js";
+function assertDiscoveryBoundary(discovery: FleetDiscovery) {
+  // @ts-expect-error Only the local launcher can grant supervision.
+  void discovery.supervised;
+}
+void assertDiscoveryBoundary;

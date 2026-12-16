@@ -34,7 +34,9 @@ test("core and protocol cannot depend on adapters; shared runtime cannot depend 
           const forbidden = directory === "server/runtime"
             ? (target.includes("/adapters/discord/") || target.includes("/adapters/web/"))
             : target.includes("/adapters/") || target.includes("/server/runtime/");
-          if (target === "discord.js" || target.startsWith("discord.js/") || forbidden) {
+          const policy = /\/server\/core\/(fleet|lifecycle)\//.test(file);
+          const directIO = /^(?:node:)?(?:child_process|fs|net|http|https|tls|bun)(?:\/|$)/.test(target);
+          if ((policy && directIO) || target === "discord.js" || target.startsWith("discord.js/") || forbidden) {
             violations.push(`${path.relative(root, file)} -> ${specifier.text}`);
           }
         }
@@ -71,7 +73,7 @@ test("browser source imports shared protocol rather than server implementation",
 
 test("provider SDKs and persistence stay outside application and transport layers", async () => {
   const violations: string[] = [];
-  for (const directory of ["server/core", "server/ports", "shared/protocol", "server/storage", "server/adapters", "server/providers"]) {
+  for (const directory of ["server/core", "server/ports", "shared/protocol", "server/storage", "server/adapters", "server/providers", "server/infrastructure"]) {
     for (const file of await sourceFiles(path.join(root, directory))) {
       const source = ts.createSourceFile(file, await readFile(file, "utf8"), ts.ScriptTarget.Latest, true);
       function visit(node: ts.Node) {
@@ -89,7 +91,9 @@ test("provider SDKs and persistence stay outside application and transport layer
           // Adapters implement ports; application services are never a provider dependency.
           const core = target.includes("/server/core/");
           const forbidden = directory === "server/providers" ? upward || core : directory === "server/storage" ? sdk || native || upward : sdk || native || storage;
-          if (forbidden) violations.push(`${path.relative(root, file)} -> ${specifier}`);
+          const infrastructure = target.includes("/server/infrastructure/");
+          const crossesBoundary = directory === "server/infrastructure" ? core || upward : infrastructure;
+          if (forbidden || crossesBoundary) violations.push(`${path.relative(root, file)} -> ${specifier}`);
         }
         ts.forEachChild(node, visit);
       }
@@ -179,6 +183,7 @@ test("shared contracts, core, surfaces and UI use application vocabulary rather 
   const files = [
     ...await sourceFiles(path.join(root, "shared/protocol")), ...await sourceFiles(path.join(root, "server/core")),
     ...await sourceFiles(path.join(root, "server/adapters")), ...await sourceFiles(path.join(root, "server/ports")),
+    ...await sourceFiles(path.join(root, "server/infrastructure")),
     ...await sourceFiles(path.join(root, "server/storage")), ...await sourceFiles(path.join(root, "server/config")),
     ...await sourceFiles(path.join(root, "server/signals")), ...await sourceFiles(path.join(root, "ui/src")), ...runtime,
   ];

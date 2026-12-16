@@ -5,9 +5,15 @@ import path from "node:path";
 
 import {
   DEFAULT_DEPLOYMENT_COMMAND_TIMEOUT_MS,
-  DeploymentService,
+  LocalDeployment,
+  type LocalDeploymentOptions,
   type DeploymentCommandRunner,
-} from "../server/core/lifecycle/deployment_service.js";
+} from "../server/infrastructure/deployment.js";
+import { DeploymentService } from "../server/core/lifecycle/deployment_service.js";
+
+function makeService({ serviceRole, ...options }: LocalDeploymentOptions & { serviceRole?: "hub" | "node" }) {
+  return new DeploymentService(new LocalDeployment(options), serviceRole);
+}
 
 function makeRunner(options?: {
   status?: string;
@@ -69,7 +75,7 @@ function makeRunner(options?: {
 describe("DeploymentService", () => {
   test("checks out and validates the latest origin/main commit", async () => {
     const runner = makeRunner();
-    const service = new DeploymentService({
+    const service = makeService({
       projectDir: "/srv/shepherd",
       runCommand: runner.runCommand,
     });
@@ -98,7 +104,7 @@ describe("DeploymentService", () => {
 
   test("refuses to deploy over a dirty checkout", async () => {
     const runner = makeRunner({ status: " M server/adapters/discord/bot.ts\n" });
-    const service = new DeploymentService({
+    const service = makeService({
       runCommand: runner.runCommand,
     });
 
@@ -109,7 +115,7 @@ describe("DeploymentService", () => {
   test("validates and restarts even when main is already checked out", async () => {
     const commit = "1111111111111111111111111111111111111111";
     const runner = makeRunner({ deployedCommit: commit });
-    const service = new DeploymentService({
+    const service = makeService({
       projectDir: "/srv/shepherd",
       runCommand: runner.runCommand,
     });
@@ -131,7 +137,7 @@ describe("DeploymentService", () => {
 
   test("restores source, dependencies and generated assets when validation fails", async () => {
     const runner = makeRunner({ failCommand: "bun run check" });
-    const service = new DeploymentService({
+    const service = makeService({
       projectDir: "/srv/shepherd",
       runCommand: runner.runCommand,
     });
@@ -149,7 +155,7 @@ describe("DeploymentService", () => {
 
   test("passes a configured timeout to every deployment command", async () => {
     const runner = makeRunner();
-    const service = new DeploymentService({
+    const service = makeService({
       runCommand: runner.runCommand,
       commandTimeoutMs: 45 * 60 * 1000,
     });
@@ -162,7 +168,7 @@ describe("DeploymentService", () => {
   test("passes the composed child environment to every deployment command", async () => {
     const environment = { PATH: "/bin", SHEPHERD_SURFACES: undefined, DISCORD_BOT_TOKEN: "explicit" };
     const runner = makeRunner();
-    const service = new DeploymentService({ runCommand: runner.runCommand, environment });
+    const service = makeService({ runCommand: runner.runCommand, environment });
 
     await service.deploy();
 
@@ -171,14 +177,14 @@ describe("DeploymentService", () => {
   });
 
   test("rejects invalid deployment command timeouts", () => {
-    expect(() => new DeploymentService({ commandTimeoutMs: 0 })).toThrow(
+    expect(() => makeService({ commandTimeoutMs: 0 })).toThrow(
       "Deployment command timeout must be a positive number.",
     );
   });
 
   test("validates, fetches, and checks out an exact preview branch", async () => {
     const runner = makeRunner();
-    const service = new DeploymentService({
+    const service = makeService({
       runCommand: runner.runCommand,
     });
 
@@ -199,7 +205,7 @@ describe("DeploymentService", () => {
 
   test("rejects an invalid preview branch before touching the checkout", async () => {
     const runner = makeRunner({ failCommand: "git check-ref-format --branch invalid..branch" });
-    const service = new DeploymentService({
+    const service = makeService({
       runCommand: runner.runCommand,
     });
 
@@ -213,7 +219,7 @@ describe("DeploymentService", () => {
     const runner = makeRunner({
       remoteRefs: "origin/feat/user-test\norigin/HEAD\norigin/main\n",
     });
-    const service = new DeploymentService({ runCommand: runner.runCommand });
+    const service = makeService({ runCommand: runner.runCommand });
 
     await expect(service.readStatus()).resolves.toEqual({
       deployedCommit: "1111111111111111111111111111111111111111",
@@ -231,7 +237,7 @@ describe("DeploymentService", () => {
 test("deployment diagnostics prioritize failures and retain both streams without execFile duplication", async () => {
   const runner = makeRunner();
   const output = "error: expected fixture failure\n(pass) fine\n\u001b[31m(fail) failing test\u001b[0m\nerror: timed out\n";
-  const service = new DeploymentService({ projectDir: "/srv/shepherd", runCommand: async (exe, args, options) => {
+  const service = makeService({ projectDir: "/srv/shepherd", runCommand: async (exe, args, options) => {
     if (exe === "bun" && args[0] === "test") {
       throw Object.assign(new Error(`Command failed: bun test\n${output}`), { stderr: output, stdout: "stdout-marker" });
     }
@@ -253,7 +259,7 @@ test("deployment diagnostics prioritize failures and retain both streams without
 
 test("invalid selected surface configuration rolls back before tests or restart", async () => {
   const runner = makeRunner({ failCommand: "bun run check:config" });
-  const service = new DeploymentService({ runCommand: runner.runCommand });
+  const service = makeService({ runCommand: runner.runCommand });
   await expect(service.deploy()).rejects.toThrow("restored 1111111111111111111111111111111111111111");
   expect(runner.getCheckout()).toBe("1111111111111111111111111111111111111111");
   expect(runner.calls).not.toContain("bun test --timeout 30000");
@@ -261,7 +267,7 @@ test("invalid selected surface configuration rolls back before tests or restart"
 
 test("rollback reports artifact rebuild failure instead of claiming restoration succeeded", async () => {
   const runner = makeRunner({ failCommand: "bun run check" });
-  const service = new DeploymentService({ projectDir: "/srv/shepherd", runCommand: async (command, args, options) => {
+  const service = makeService({ projectDir: "/srv/shepherd", runCommand: async (command, args, options) => {
     if (command === "bun" && args.join(" ") === "run build") throw new Error("asset rebuild failed");
     return runner.runCommand(command, args, options);
   } });
@@ -275,17 +281,17 @@ test("skips UI rebuild during deploy when ui/dist exists and UI inputs did not c
     writeFileSync(path.join(dir, "ui", "dist", "index.html"), "<!doctype html>");
 
     const redeploy = makeRunner({ previousCommit: "a".repeat(40), deployedCommit: "a".repeat(40) });
-    await new DeploymentService({ projectDir: dir, runCommand: redeploy.runCommand }).deploy();
+    await makeService({ projectDir: dir, runCommand: redeploy.runCommand }).deploy();
     expect(redeploy.calls).toContain("bun run check");
     expect(redeploy.calls).not.toContain("bun run check:server");
 
     const unchanged = makeRunner({ uiDiff: "" });
-    await new DeploymentService({ projectDir: dir, runCommand: unchanged.runCommand }).deploy();
+    await makeService({ projectDir: dir, runCommand: unchanged.runCommand }).deploy();
     expect(unchanged.calls).toContain("bun run check:server");
     expect(unchanged.calls).not.toContain("bun run check");
 
     const touched = makeRunner({ uiDiff: "ui/src/App.tsx\n" });
-    await new DeploymentService({ projectDir: dir, runCommand: touched.runCommand }).deploy();
+    await makeService({ projectDir: dir, runCommand: touched.runCommand }).deploy();
     expect(touched.calls).toContain("bun run check");
     expect(touched.calls).not.toContain("bun run check:server");
   } finally {
@@ -295,17 +301,42 @@ test("skips UI rebuild during deploy when ui/dist exists and UI inputs did not c
 
 test("service deployments build UI only on the hub and reject unsupported targets before checkout", async () => {
   const valid = makeRunner();
-  await new DeploymentService({ serviceRole: "node", runCommand: valid.runCommand }).deploy();
+  await makeService({ serviceRole: "node", runCommand: valid.runCommand }).deploy();
   expect(valid.calls).toContain("bun run check:server");
   expect(valid.calls).toContain("bun run check:config --fleet --supervised");
   const hub = makeRunner({ uiDiff: "ui/src/App.tsx" });
-  await new DeploymentService({ serviceRole: "hub", runCommand: hub.runCommand }).deploy();
+  await makeService({ serviceRole: "hub", runCommand: hub.runCommand }).deploy();
   expect(hub.calls).toContain("bun run check");
   expect(hub.calls).toContain("bun run check:config --fleet --supervised");
   for (const file of ["supervisor.sh", "manage.sh"]) {
     const unsupported = makeRunner({ failCommand: "git cat-file -e " + "2".repeat(40) + ":deploy/service/" + file });
-    await expect(new DeploymentService({ serviceRole: "node", runCommand: unsupported.runCommand }).deploy())
+    await expect(makeService({ serviceRole: "node", runCommand: unsupported.runCommand }).deploy())
       .rejects.toThrow("does not support the Shepherd service");
     expect(unsupported.calls.some(command => command.startsWith("git checkout"))).toBe(false);
   }
+});
+
+test("worker rollback uses only the deployment port and never requests UI work", async () => {
+  const events: string[] = [];
+  const service = new DeploymentService({
+    async checkBranch() { throw Error("unexpected branch check"); },
+    async hasLocalChanges() { return false; },
+    async currentCommit() { return "before"; },
+    async matchingRemoteRefs() { return []; },
+    async fetchBranch(branch) { events.push("fetch " + branch); return "after"; },
+    async checkServiceSupport(commit) { events.push("support " + commit); },
+    async requiresUiBuild() { throw Error("unexpected UI check"); },
+    async checkout(commit) { events.push("checkout " + commit); },
+    async validate({ buildUi, supervised }) {
+      events.push(`validate ui=${buildUi} supervised=${supervised}`);
+      throw Error("validation failed");
+    },
+    async rebuild(buildUi) { events.push("rebuild ui=" + buildUi); },
+  }, "node");
+  await expect(service.deploy()).rejects.toThrow("restored before");
+  expect(events).toEqual([
+    "fetch main", "support after", "checkout after", "validate ui=false supervised=true",
+    "checkout before", "rebuild ui=false",
+  ]);
+  expect(service.isDeploymentInProgress()).toBe(false);
 });

@@ -5,6 +5,8 @@
 // The surface contract: what composition creates a surface with, and what a surface provides.
 export type { SurfaceAdapter, SurfaceAdapterContext, SurfaceDefinition, SurfaceHealth, PreparedSurface } from "./surface/surface_adapter.js";
 export type { SurfaceApplicationContext } from "./surface/surface_application_context.js";
+export { FleetCoordinator } from "./fleet/coordination.js";
+export { discoverHub, memberByAddress } from "./fleet/membership.js";
 export { SwarmService, SwarmError } from "./surface/swarm_service.js";
 export type { ApprovalConversation, InteractionConversation } from "./surface/conversation_ports.js";
 export type { TurnRoutingConversation } from "./surface/turn_routing_service.js";

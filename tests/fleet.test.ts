@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { createWebAdapter } from "../server/adapters/shared/browser_server";
 import { NodeRequests, RemoteDevice } from "../server/adapters/web/fleet_transport";
 import { FleetHub } from "../server/adapters/web/fleet_hub";
-import { discoverHub, fleetNode } from "../server/adapters/web/fleet_node";
+import { discoverHub, FleetCoordinator } from "../server/core/surface_api";
+import { fleetNode } from "../server/adapters/web/fleet_node";
 import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
-import { discovery, fleetEnvironment, networkView, statusCommand } from "../server/runtime/tailscale";
+import { discovery, networkView, statusCommand } from "../server/infrastructure/tailscale";
+import { fleetEnvironment } from "../server/runtime/fleet_environment";
 import { webHarness } from "./helpers/web_harness";
 
 const machine = (id: string, ip: string, name: string) => ({
@@ -35,6 +37,28 @@ function watch(initial: FleetView) {
   };
   return { source, set: (view: FleetView | null) => listener(view) };
 }
+
+test("coordination rejects duplicate workers and ignores stale closes after reconnection", () => {
+  const network = watch(seenByHub);
+  const closed: string[] = [];
+  const fleet = new FleetCoordinator<string>(network.source, connection => closed.push(connection));
+  expect(fleet.attach("control", "operator")).toBe(false);
+  expect(fleet.attach("laptop", "first")).toBe(true);
+  expect(fleet.attach("laptop", "duplicate")).toBe(false);
+  const access = fleet.accessSignal("control");
+  network.set(null);
+  expect(access.aborted).toBe(true);
+  expect(closed).toEqual(["first"]);
+  expect(fleet.roster().devices).toEqual([]);
+  expect(fleet.attach("laptop", "offline")).toBe(false);
+  network.set(seenByHub);
+  expect(fleet.attach("laptop", "second")).toBe(true);
+  fleet.detach("laptop", "first");
+  expect(fleet.connection("laptop")).toBe("second");
+  expect(fleet.roster().devices).toEqual([{ id: "laptop", name: "shepherd-laptop" }]);
+  fleet.dispose();
+  expect(closed).toEqual(["first", "second"]);
+});
 
 test("Tailscale derives one role, discovers a unique live hub and ignores foreign or expired peers", () => {
   expect(seenByHub.self.role).toBe("hub");
@@ -180,7 +204,7 @@ test("headless node routes conversation, streams, steering, disappears and redis
       ).status,
     ).toBe(403);
     const urls: string[] = [];
-    node = fleetNode(remote.context, remote.api, network.source, (url) => {
+    node = fleetNode(remote.context, remote.api, network.source, false, (url) => {
       urls.push(url);
       return new WebSocket(origin.replace("http:", "ws:") + "/api/fleet/connect", {
         headers: { Host: "shepherd-host.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "100.65.0.2" },

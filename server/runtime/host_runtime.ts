@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readRuntimeConfig, type RuntimeConfig } from "../config/runtime_environment.js";
+import { LocalDeployment } from "../infrastructure/deployment.js";
 import { DeploymentService } from "../core/lifecycle/deployment_service.js";
 import { githubRepositorySlugFromRemote } from "../core/workspace/project_target_service.js";
 import { ShepherdRuntime } from "./shepherd_runtime.js";
@@ -52,13 +53,13 @@ export function createHostRuntime(options: {
 } = {}) {
   const config = options.config ?? readRuntimeConfig();
   const projectDir = options.projectDir ?? process.cwd();
-  const deployment = new DeploymentService({
+  const local = new LocalDeployment({
     projectDir,
     commandTimeoutMs: config.deploymentCommandTimeoutMs,
-    serviceRole: options.serviceRole,
     environment: options.environment,
   });
-  const runningCommit = execFileAsync("git", ["rev-parse", "HEAD"], { cwd: projectDir, timeout: 5000 }).then(({ stdout }) => stdout.trim(), () => null);
+  const deployment = new DeploymentService(local, options.serviceRole);
+  const runningCommit = local.runningCommit();
   const shepherd = new ShepherdRuntime({ runningCommit, policy: config.policy, ...(config.defaultProvider ? { defaultProvider: config.defaultProvider } : {}), deployment });
   return { config, shepherd, workspace: createGithubWorkspacePorts(projectDir, options.runGithub) };
 }

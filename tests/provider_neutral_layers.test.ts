@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 // Provider-specific code lives in server/providers and is wired in server/runtime. Everything a
 // provider plugs into stays neutral: no provider names and no imports of adapter code.
-const neutral = ["server/core", "server/ports", "server/adapters", "shared", "ui/src"];
+const neutral = ["server/infrastructure", "server/core", "server/ports", "server/adapters", "shared", "ui/src"];
 const names = /codex|claude|anthropic|openai|antigravity/i;
 const adapterImport = /from\s+["'][^"']*\/providers\//;
 

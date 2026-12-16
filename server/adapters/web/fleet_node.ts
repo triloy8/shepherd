@@ -1,17 +1,13 @@
-import type { SurfaceAdapter, SurfaceAdapterContext } from "../../core/surface_api.js";
-import type { FleetDiscovery, FleetView } from "../../ports/fleet.js";
+import { discoverHub, type SurfaceAdapter, type SurfaceAdapterContext } from "../../core/surface_api.js";
+import type { FleetDiscovery } from "../../ports/fleet.js";
 import type { WebChatApi } from "./api.js";
 import { NodeRequests } from "./fleet_transport.js";
-
-export function discoverHub(view: FleetView | null) {
-  const hubs = view?.peers.filter((peer) => peer.role === "hub");
-  return hubs?.length === 1 ? hubs[0] : undefined;
-}
 
 export function fleetNode(
   context: SurfaceAdapterContext,
   api: Pick<WebChatApi, "fetch" | "dispose" | "presentSignal">,
   discovery: FleetDiscovery,
+  supervised: boolean,
   dial = (url: string) => new WebSocket(url),
 ): SurfaceAdapter {
   let target = discoverHub(discovery.initial);
@@ -52,7 +48,7 @@ export function fleetNode(
       return;
     }
     socket = ws;
-    const calls = new NodeRequests(ws, api, discovery.supervised);
+    const calls = new NodeRequests(ws, api, supervised);
     requests = calls;
     let last = Date.now();
     let ready = false;

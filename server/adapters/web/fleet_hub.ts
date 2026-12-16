@@ -1,37 +1,28 @@
 import { isIP } from "node:net";
-import type { FleetDiscovery, FleetPeer, FleetView } from "../../ports/fleet.js";
+import { FleetCoordinator, memberByAddress } from "../../core/surface_api.js";
+import type { FleetDiscovery, FleetPeer } from "../../ports/fleet.js";
 import { RemoteDevice, failure, frameLimit, type Link } from "./fleet_transport.js";
 
 type Socket = Link & { terminate(): void; data: { id: string } };
 type Connection = { socket: Socket; remote: RemoteDevice };
 
 export class FleetHub {
-  private view: FleetView | null;
-  private readonly connected = new Map<string, Connection>();
-  private readonly streams = new Map<string, AbortController>();
-  private readonly unwatch: () => void;
+  private readonly fleet: FleetCoordinator<Connection>;
 
   constructor(discovery: FleetDiscovery) {
-    this.view = discovery.initial;
-    this.unwatch = discovery.watch((view) => {
-      this.view = view;
-      for (const [id, controller] of this.streams) {
-        if (view?.self.id === id || view?.peers.some((p) => p.id === id)) continue;
-        controller.abort();
-        this.streams.delete(id);
-      }
-      for (const id of this.connected.keys()) if (!this.node(id)) this.disconnect(id);
+    this.fleet = new FleetCoordinator(discovery, ({ remote, socket }) => {
+      remote.close();
+      // Bun 1.3.14 leaks its pending socket count on a server-initiated close.
+      // Let cooperative peers close first.
+      socket.send("disconnect");
+      setTimeout(() => socket.terminate(), 1500).unref();
     });
-  }
-
-  private node(id: string) {
-    return this.view?.peers.find((peer) => peer.id === id && peer.role === "node");
   }
 
   // This listener must be loopback-only, directly behind private Tailscale Serve.
   // Serve replaces X-Forwarded-For with the authenticated peer's single address.
   private source(req: Request): FleetPeer | undefined {
-    const view = this.view;
+    const view = this.fleet.membership;
     const ip = req.headers.get("x-forwarded-for");
     if (
       !view ||
@@ -41,8 +32,7 @@ export class FleetHub {
       new URL(req.url).host !== new URL(view.self.origin).host
     )
       return;
-    if (view.self.addresses.includes(ip)) return view.self;
-    return view.peers.find((peer) => peer.addresses.includes(ip));
+    return memberByAddress(view, ip);
   }
 
   authorize(req: Request): Request | null {
@@ -53,29 +43,11 @@ export class FleetHub {
     if (!peer) return null;
     // Event streams outlive the access check on the initial HTTP request.
     if (req.method !== "GET" || !new URL(req.url).pathname.endsWith("/events")) return req;
-    const controller = this.streams.get(peer.id) ?? new AbortController();
-    this.streams.set(peer.id, controller);
-    return new Request(req, { signal: AbortSignal.any([req.signal, controller.signal]) });
-  }
-
-  private disconnect(id: string) {
-    const active = this.connected.get(id);
-    this.connected.delete(id);
-    active?.remote.close();
-    if (active) {
-      // Detach first. Bun 1.3.14 leaks its pending socket count on a
-      // server-initiated close, so let cooperative peers close first.
-      active.socket.send("disconnect");
-      setTimeout(() => active.socket.terminate(), 1500).unref();
-    }
+    return new Request(req, { signal: AbortSignal.any([req.signal, this.fleet.accessSignal(peer.id)]) });
   }
 
   dispose() {
-    this.unwatch();
-    this.view = null;
-    for (const controller of this.streams.values()) controller.abort();
-    this.streams.clear();
-    for (const id of this.connected.keys()) this.disconnect(id);
+    this.fleet.dispose();
   }
 
   readonly websocket = {
@@ -85,19 +57,18 @@ export class FleetHub {
     closeOnBackpressureLimit: true,
     open: (socket: Socket) => {
       const { id } = socket.data;
-      if (!this.node(id) || this.connected.has(id)) return socket.close();
-      this.connected.set(id, { socket, remote: new RemoteDevice(socket) });
+      if (!this.fleet.attach(id, { socket, remote: new RemoteDevice(socket) })) return socket.close();
       socket.send("ready");
     },
     message: (socket: Socket, data: string | Buffer) => {
-      const active = this.connected.get(socket.data.id);
+      const active = this.fleet.connection(socket.data.id);
       if (active?.socket === socket && typeof data === "string") active.remote.message(data);
       else socket.close();
     },
     close: (socket: Socket) => {
-      const active = this.connected.get(socket.data.id);
+      const active = this.fleet.connection(socket.data.id);
       if (active?.socket !== socket) return;
-      this.connected.delete(socket.data.id);
+      this.fleet.detach(socket.data.id, active);
       active.remote.close();
     },
   };
@@ -106,7 +77,7 @@ export class FleetHub {
     const peer = this.source(req);
     if (!peer || peer.role !== "node" || req.headers.has("origin") || req.method !== "GET")
       return failure(403, "A same-owner Shepherd node is required.");
-    if (this.connected.has(peer.id)) return failure(409, "Device already connected.");
+    if (this.fleet.connection(peer.id)) return failure(409, "Device already connected.");
     if (!upgrade(peer.id)) return failure(400, "WebSocket required.");
   }
 
@@ -115,12 +86,11 @@ export class FleetHub {
     if (req.method !== "GET" && !req.headers.has("origin")) return failure(403, "Browser origin required.");
     if (path === "/api/fleet") {
       if (req.method !== "GET") return failure(405, "Fleet membership is managed by Tailscale.");
-      const devices = [...this.connected.keys()].map((id) => ({ id, name: this.node(id)!.name }));
-      return Response.json({ hostName: this.view?.self.name, devices }, { headers: { "cache-control": "no-store" } });
+      return Response.json(this.fleet.roster(), { headers: { "cache-control": "no-store" } });
     }
     const match = /^\/api\/fleet\/([A-Za-z0-9_-]{1,128})(\/.*)$/.exec(path);
     if (!match) return failure(404, "Unknown fleet route.");
-    const device = this.connected.get(match[1]);
+    const device = this.fleet.connection(match[1]);
     return device ? device.remote.fetch(req, "/api" + match[2]) : failure(503, "Selected device is offline.");
   }
 }

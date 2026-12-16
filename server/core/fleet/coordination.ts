@@ -1,21 +1,25 @@
-import type { FleetDiscovery, FleetView } from "../../ports/fleet.js";
+import type { FleetDiscovery, FleetFailure, FleetView } from "../../ports/fleet.js";
 import { worker } from "./membership.js";
 
 /** Only live connections to current workers appear in the roster. The adapter owns I/O. */
 export class FleetCoordinator<Connection> {
   private view: FleetView | null;
+  private failure?: FleetFailure;
   private readonly connections = new Map<string, Connection>();
   private readonly access = new Map<string, AbortController>();
   private readonly unwatch: () => void;
 
   constructor(discovery: FleetDiscovery, private readonly disconnect: (connection: Connection) => void) {
     this.view = discovery.initial;
-    this.unwatch = discovery.watch(view => this.update(view));
+    this.unwatch = discovery.watch((view, failure) => this.update(view, failure));
   }
 
   get membership() { return this.view; }
 
-  private update(view: FleetView | null) {
+  get unavailable() { return this.failure === "unavailable"; }
+
+  private update(view: FleetView | null, failure?: FleetFailure) {
+    this.failure = view ? undefined : failure;
     this.view = view;
     for (const [id, controller] of this.access) {
       if (view?.self.id === id || view?.peers.some(peer => peer.id === id)) continue;

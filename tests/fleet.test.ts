@@ -6,6 +6,8 @@ import { discoverHub, FleetCoordinator } from "../server/core/surface_api";
 import { fleetNode } from "../server/adapters/web/fleet_node";
 import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
 import { discovery, networkView, statusCommand } from "../server/infrastructure/tailscale";
+import { readProviderDefaults } from "../server/config/provider_defaults";
+import { POLICY_PRESETS } from "../shared/protocol/execution_policy";
 import { fleetEnvironment } from "../server/runtime/fleet_environment";
 import { webHarness } from "./helpers/web_harness";
 
@@ -13,6 +15,7 @@ const machine = (id: string, ip: string, name: string) => ({
   ID: id,
   DNSName: name + ".example.ts.net.",
   Online: true,
+  InNetworkMap: true,
   UserID: 123,
   TailscaleIPs: [ip],
 });
@@ -25,7 +28,7 @@ const seenByNode = networkView({ ...status, Self: laptop, Peer: { phone } });
 const assets = async () => new Map([["/index.html", { body: new Uint8Array(), contentType: "text/html" }]]);
 
 function watch(initial: FleetView) {
-  let listener: (view: FleetView | null) => void = () => {};
+  let listener: Parameters<FleetDiscovery["watch"]>[0] = () => {};
   const source: FleetDiscovery = {
     initial,
     watch(update) {
@@ -35,7 +38,7 @@ function watch(initial: FleetView) {
       };
     },
   };
-  return { source, set: (view: FleetView | null) => listener(view) };
+  return { source, set: (...args: Parameters<typeof listener>) => listener(...args) };
 }
 
 test("coordination rejects duplicate workers and ignores stale closes after reconnection", () => {
@@ -69,11 +72,17 @@ test("Tailscale derives one role, discovers a unique live hub and ignores foreig
   for (const change of [
     { Tags: ["tag:server"] },
     { DNSName: "control.example.ts.net." },
+    { Expired: true },
+    { KeyExpiry: "2020-01-01T00:00:00Z" },
+    { KeyExpiry: "invalid" },
+    { InNetworkMap: false },
+    { InNetworkMap: undefined },
     { DNSName: "shepherd-.example.ts.net." },
   ])
     expect(() => networkView({ ...status, Self: { ...phone, ...change } })).toThrow("user-owned");
   for (const change of [
     { Online: false },
+    { KeyExpiry: "2020-01-01T00:00:00Z" },
     { Expired: true },
     { InNetworkMap: false },
     { DNSName: "other.foreign.ts.net." },
@@ -87,7 +96,19 @@ test("Tailscale derives one role, discovers a unique live hub and ignores foreig
   }
   expect(discoverHub({ ...seenByNode, peers: [...seenByNode.peers, { ...seenByHub.self, id: "other" }] })).toBeUndefined();
   expect(statusCommand({}, "6.18-microsoft-standard-WSL2")[0]).toEndWith("tailscale.exe");
-  expect(fleetEnvironment({ SHEPHERD_POLICY: "bypass", SHEPHERD_SURFACES: "discord" }, seenByNode)).toMatchObject({
+});
+
+test("workers default to read-only and honor every explicit local policy through normal validation", () => {
+  const policy = (value?: string, view = seenByNode) =>
+    readProviderDefaults(fleetEnvironment({ SHEPHERD_POLICY: value }, view)).policy;
+  for (const value of [undefined, "", "  "]) expect(policy(value)).toEqual(POLICY_PRESETS.read_only);
+  for (const [preset, expected] of Object.entries(POLICY_PRESETS)) expect(policy(preset)).toEqual(expected);
+  expect(policy(" workspace ")).toEqual(POLICY_PRESETS.workspace);
+  expect(policy("provider_default")).toBeNull();
+  expect(() => policy("unknown")).toThrow("SHEPHERD_POLICY must be one of");
+  expect(policy(undefined, seenByHub)).toBeNull();
+  expect(policy("bypass", seenByHub)).toEqual(POLICY_PRESETS.bypass);
+  expect(fleetEnvironment({ SHEPHERD_SURFACES: "discord" }, seenByNode)).toMatchObject({
     SHEPHERD_POLICY: "read_only",
     SHEPHERD_SURFACES: "web",
     SHEPHERD_SIGNAL_WEBHOOK_ENABLED: "false",
@@ -95,24 +116,58 @@ test("Tailscale derives one role, discovers a unique live hub and ignores foreig
   expect(fleetEnvironment({}, seenByHub).SHEPHERD_SURFACES).toBe("web");
 });
 
-test("discovery fails closed on identity and role changes or command failure", async () => {
-  for (const read of [
-    async () => seenByNode,
-    async () => ({ ...seenByHub, owner: 456 }),
-    async () => {
-      throw Error("offline");
-    },
-    async () => ({ ...seenByHub, self: { ...seenByHub.self, id: "other" } }),
-  ]) {
-    const source = discovery(seenByHub, read, 1);
-    const value = await new Promise((resolve) => {
-      const stop = source.watch((view) => {
+const pollGap = { Online: false, Active: false, InNetworkMap: true };
+const duringGap = networkView({ ...status, Self: { ...phone, ...pollGap } });
+
+test("a local control poll gap preserves the mapped hub and worker, including inactive Self", () => {
+  expect(duringGap).toEqual(seenByHub);
+  expect(networkView({ ...status, Self: { ...laptop, ...pollGap }, Peer: { phone } })).toEqual(seenByNode);
+});
+
+test("discovery distinguishes explicit identity loss from unavailable status", async () => {
+  const cases: [() => FleetView, string][] = [
+    [() => ({ ...seenByHub, owner: 456 }), "denied"],
+    [() => ({ ...seenByHub, self: { ...seenByHub.self, id: "other" } }), "denied"],
+    [() => ({ ...seenByHub, self: { ...seenByHub.self, role: "node" } }), "denied"],
+    [() => ({ ...seenByHub, self: { ...seenByHub.self, origin: "https://shepherd-host.other.ts.net" } }), "denied"],
+    [() => networkView({ ...status, BackendState: "NeedsLogin" }), "denied"],
+    [() => networkView({ ...status, Self: { ...phone, ...pollGap, Expired: true } }), "denied"],
+    [() => networkView({ ...status, BackendState: "Stopped" }), "unavailable"],
+    [() => networkView({ ...status, BackendState: "Starting" }), "unavailable"],
+    [() => networkView({ ...status, Self: undefined }), "unavailable"],
+  ];
+  for (const [read, expected] of cases) {
+    const source = discovery(seenByHub, async () => read(), 1, () => {});
+    const value = await new Promise(resolve => {
+      const stop = source.watch((view, failure) => {
         stop();
-        resolve(view);
+        resolve([view, failure]);
       });
     });
-    expect(value).toBeNull();
+    expect(value).toEqual([null, expected]);
   }
+});
+
+test("failed polls never reuse membership, rate limit safe warnings and recover automatically", async () => {
+  const logs: string[] = [];
+  let reads = 0;
+  const source = discovery(seenByHub, async () => {
+    reads++;
+    if (reads <= 3) throw Error("private CLI output");
+    return duringGap;
+  }, 1, message => logs.push(message));
+  const results: unknown[] = [];
+  await new Promise<void>(resolve => {
+    const stop = source.watch((view, failure) => {
+      results.push(view ?? failure);
+      if (results.length === 5) { stop(); resolve(); }
+    });
+  });
+  expect(results).toEqual(["unavailable", "unavailable", "unavailable", seenByHub, seenByHub]);
+  expect(logs).toHaveLength(2);
+  expect(logs[0]).toContain("status read failed");
+  expect(logs[0]).not.toContain("private");
+  expect(logs[1]).toContain("recovered");
 });
 
 test("active same-owner dashboard peers survive stale presence without admitting offline workers", () => {
@@ -150,14 +205,28 @@ test("Serve peer identity, not a claimed node ID, controls WebSocket and operato
       headers: request("100.65.0.3").headers,
     }),
   );
-  expect(stream?.signal.aborted).toBe(false);
+  if (!(stream instanceof Request)) throw Error("Expected authorized stream");
+  membership.set(duringGap);
+  expect(stream.signal.aborted).toBe(false);
   membership.set(
     networkView({ ...status, Peer: { laptop: { ...laptop, UserID: 456 }, operator: { ...operator, UserID: 456 } } }),
   );
   expect(hub.connect(request("100.65.0.2"), denied)?.status).toBe(403);
   expect(hub.authorize(request("100.65.0.2"))).toBeNull();
-  expect(stream?.signal.aborted).toBe(true);
-  membership.set(null);
+  expect(stream.signal.aborted).toBe(true);
+  for (const removed of [true, false]) {
+    membership.set(seenByHub);
+    const fresh = hub.authorize(new Request(stream.url, { headers: stream.headers }));
+    if (!(fresh instanceof Request)) throw Error("Expected fresh stream");
+    expect(fresh.signal.aborted).toBe(false);
+    if (removed) membership.set(networkView({ ...status, Peer: { laptop } }));
+    else membership.set(null, "unavailable");
+    expect(fresh.signal.aborted).toBe(true);
+    expect(hub.authorize(request("100.65.0.4, 100.65.0.3"))).toBeNull();
+  }
+  expect(hub.connect(request("100.65.0.2"), denied)?.status).toBe(503);
+  expect(hub.connect(request("100.65.0.2", { origin: seenByHub.self.origin }), denied)?.status).toBe(403);
+  membership.set(null, "denied");
   expect(hub.authorize(request("100.65.0.3"))).toBeNull();
   hub.dispose();
 });
@@ -203,6 +272,30 @@ test("headless node routes conversation, streams, steering, disappears and redis
         })
       ).status,
     ).toBe(403);
+    const forwarded = { host: "shepherd-host.example.ts.net", "x-forwarded-for": "100.65.0.3", "x-forwarded-proto": "https" };
+    const dashboard = () => fetch(origin + "/api/fleet", { headers: forwarded });
+    expect((await dashboard()).status).toBe(200);
+    membership.set(null, "unavailable");
+    const unavailable = await dashboard();
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("retry-after")).toBe("10");
+    expect(unavailable.headers.get("cache-control")).toBe("no-store");
+    expect((await unavailable.json()).error.code).toBe("fleet_unavailable");
+    const navigation = await fetch(origin, { headers: { ...forwarded, accept: "text/html" } });
+    expect(navigation.status).toBe(503);
+    expect(await navigation.text()).toContain('http-equiv="refresh"');
+    const write = await fetch(origin + "/api/conversations", {
+      method: "POST", headers: { ...forwarded, origin: seenByHub.self.origin, accept: "text/html" },
+    });
+    expect(write.status).toBe(503);
+    expect((await write.json()).error.code).toBe("fleet_unavailable");
+    expect((await fetch(origin, { headers: { ...forwarded, origin: "https://unknown.example" } })).status).toBe(403);
+    expect((await fetch(origin, { headers: { ...forwarded, "x-forwarded-proto": "http" } })).status).toBe(403);
+    expect((await fetch(origin)).status).toBe(200);
+    membership.set(null, "denied");
+    expect((await dashboard()).status).toBe(403);
+    membership.set(seenByHub);
+    expect((await dashboard()).status).toBe(200);
     const urls: string[] = [];
     node = fleetNode(remote.context, remote.api, network.source, false, (url) => {
       urls.push(url);
@@ -217,6 +310,9 @@ test("headless node routes conversation, streams, steering, disappears and redis
     expect((await call(prefix + "/host/actions", { requestId: "test", action: "restart" })).status).toBe(403);
     expect((await call(prefix + "/host/battery")).status).toBe(403);
     expect((await call(prefix + "/limits/reset", {})).status).toBe(403);
+    const override = await call(prefix + "/conversations", { project: "~", policy: POLICY_PRESETS.bypass });
+    expect(override.status).toBe(400);
+    expect(remote.calls).not.toContain("create");
     const created = await call(prefix + "/conversations", { project: "~" });
     expect(created.status).toBe(201);
     const conversation = await created.json();
@@ -225,11 +321,25 @@ test("headless node routes conversation, streams, steering, disappears and redis
     const stream = await call(path + "/events", undefined, abort.signal);
     const reader = stream.body!.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toContain(": connected");
+    membership.set(duringGap);
+    network.set(networkView({ ...status, Self: { ...laptop, ...pollGap }, Peer: { phone } }));
+    expect(urls).toHaveLength(1);
     expect((await call(path + "/messages", { text: "hello" })).status).toBe(200);
     expect(new TextDecoder().decode((await reader.read()).value)).toContain("turn.started");
     expect((await call(path + "/messages", { text: "steer" })).status).toBe(200);
     expect(remote.calls).toContain("steer:" + conversation.threadId);
     expect(local.calls).not.toContain("create");
+    const operations = () => remote.calls.filter(call => !call.startsWith("health:"));
+    const calls = operations();
+    membership.set(null, "unavailable");
+    network.set(null, "unavailable");
+    expect(await roster()).toEqual([]);
+    expect((await call(path + "/messages", { text: "never" })).status).toBe(503);
+    membership.set(seenByHub);
+    network.set(seenByNode);
+    await waitForNode();
+    expect(operations()).toEqual(calls);
+    expect((await (await call(prefix + "/conversations")).json()).conversations[0].id).toBe(conversation.id);
     abort.abort();
     await reader.cancel().catch(() => {});
     membership.set(networkView({ ...status, Peer: { laptop: { ...laptop, UserID: 456 } } }));

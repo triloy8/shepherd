@@ -11,6 +11,9 @@ import { type WebApprovalsResponse, type WebConversationsResponse, type WebConve
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
 }
+export function isFleetUnavailable(error: unknown) {
+  return error instanceof ApiError && error.status === 503 && error.code === "fleet_unavailable";
+}
 export async function checked(response: Response): Promise<Response> {
   if (response.ok) return response;
   const data = await response.json().catch(() => null);

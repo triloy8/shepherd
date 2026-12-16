@@ -8,7 +8,7 @@ export function fleetEnvironment(env: Environment, view: FleetView): Environment
       ...env,
       SHEPHERD_SURFACES: "web",
       SHEPHERD_SIGNAL_WEBHOOK_ENABLED: "false",
-      SHEPHERD_POLICY: env.SHEPHERD_POLICY === "workspace" ? "workspace" : "read_only",
+      SHEPHERD_POLICY: env.SHEPHERD_POLICY?.trim() || "read_only",
     };
   }
   const surfaces = (env.SHEPHERD_SURFACES ?? "web").split(",").map((s) => s.trim());

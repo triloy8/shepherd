@@ -12,7 +12,7 @@ Sign in to Tailscale on each machine with the same personal account. Shepherd ch
 | `shepherd-laptop`, `shepherd-desktop` or another `shepherd-<name>` | Starts a headless worker that connects to the hub. |
 | Any other name | Fleet startup stops with a naming hint. Browser access still works. |
 
-**Every online device owned by the same Tailscale user that can reach the hub can operate the dashboard**, including host controls and work on connected nodes. This includes processes and other local users on those devices. Only use this setup with trusted machines. Review the tailnet access policy and restrict TCP 443 to the hub as needed. A matching hostname alone never grants access. For dashboard-only clients, active Tailscale traffic from a device still in the network map also counts as presence when the online flag lags. Hubs and workers must still be online.
+**Every online device owned by the same Tailscale user that can reach the hub can operate the dashboard**, including host controls and work on connected nodes. This includes processes and other local users on those devices. Only use this setup with trusted machines. Review the tailnet access policy and restrict TCP 443 to the hub as needed. A matching hostname alone never grants access. For dashboard-only clients, active Tailscale traffic from a device still in the network map also counts as presence when the online flag lags. Remote hubs and workers must still appear online.
 
 Use the [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli) to set the machine name if needed. Changing it updates the MagicDNS address, which can affect existing links. Keep the hub named exactly `shepherd-host` and give each worker a unique name. For a WSL laptop run this in Windows PowerShell.
 
@@ -54,7 +54,9 @@ On WSL, use the Windows Tailscale installation. Verify `tailscale.exe status --j
 
 ## Operation
 
-A node uses the normal local provider sessions with the read-only policy by default. Set `SHEPHERD_POLICY=workspace` explicitly to allow workspace edits. Broader presets on a node are limited to read-only. Read-only still permits file reads. The node serves no UI or incoming web listener. Each authorized operator can access local conversation history and submit work without per-turn confirmation in the node terminal.
+A worker uses its own provider sessions and local `SHEPHERD_POLICY`. Unset or blank selects `read_only`. Explicit settings use the [standard presets](../README.md#setup), including `workspace` for workspace edits and `provider_default` for the agent’s own defaults. Invalid settings fail startup. The hub cannot override the policy in a conversation request.
+
+**Before upgrading workers**, check the launcher environment and `envs/common.env`. The example sets `SHEPHERD_POLICY=bypass`. Workers previously downgraded that setting to read-only. They now honor it, allowing every authorized Fleet operator to request unrestricted writes and network access without approval where supported. Set `SHEPHERD_POLICY=read_only` to retain read-only behavior. Operators can still read files and conversation history. The worker serves no UI or incoming web listener.
 
 The sidebar lists active or archived conversations from the host and all connected workers together. Each device supplies its own history and pagination cursor. The browser sorts the loaded conversations by recency and labels each with its device and provider. Use **Load more conversations** to fetch older pages.
 
@@ -62,7 +64,14 @@ Choose the execution device in **New conversation**. Its available agents and pr
 
 The node waits when there is no unique visible online hub. Check the machine names, ownership, DNS, access rules and private Serve if it does not connect. A disconnected node disappears from the roster. A selected offline device never falls back to local execution. Work already accepted may continue, so check history before resending.
 
-The network map refreshes every ten seconds. Lost access or a failed refresh drops worker links. Restart after changing the local Tailscale account, device identity or MagicDNS name. A worker must see exactly one eligible hub.
+## Discovery and access failures
+
+Shepherd reads Tailscale status every ten seconds. In Tailscale 1.104.2, [Self.Online](https://github.com/tailscale/tailscale/blob/v1.104.2/ipn/ipnlocal/local.go#L1553-L1558) reports whether the [control-plane long poll is open](https://github.com/tailscale/tailscale/blob/v1.104.2/health/health.go#L770-L778). A running local daemon can still have a valid network map and serve traffic during a poll interruption. Shepherd requires a mapped, unexpired local identity and checks its user, device ID, role and MagicDNS origin against startup. A change to Self.Online or Self.Active alone leaves streams and worker links intact.
+
+- **403 Forbidden** indicates a rejected request or identity. Check the private Serve origin, ownership, device expiry, roles and login. A removed or ineligible peer loses access on the next refresh. Restart Shepherd after an intentional local account, device or name change.
+- **503 Fleet discovery temporarily unavailable** means the hub cannot verify membership. Shepherd discards the view immediately, ends remote event streams and disconnects workers. Direct loopback access remains available. Check `bun run service:logs` and Tailscale status on the hub if this persists. Discovery warnings omit raw command output and appear at most once per minute, with a recovery message after a reported failure.
+
+Once a valid view returns, workers reconnect and the dashboard retries reads and event streams. A browser opening the dashboard during an outage retries the initial page every ten seconds. Shepherd never automatically resubmits messages or host actions. Check the conversation or host status before retrying an interrupted submission.
 
 ## Service startup and recovery
 

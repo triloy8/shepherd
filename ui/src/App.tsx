@@ -321,7 +321,6 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {loading && <p className="px-3 py-4 text-sm text-muted">Loading conversations…</p>}
         {!loading && !rows.length && !visibleHandles.length && <p className="px-3 py-4 text-sm leading-6 text-dim">{archived ? "No archived conversations." : "Your conversations will appear here."}</p>}
-        {fleet.rosterError && <p className="notice">{fleet.rosterError}</p>}
         {pages.map(page => page.error && <p key={page.device.id} className="notice">{page.device.name} · {page.error}</p>)}
         {visibleHandles.map(({ device, handle }) => <button key={threadKey(device.id, handle.threadId)}
           className={`thread-button ${device.id === deviceId && selected?.id === handle.id ? "thread-selected" : ""}`}
@@ -378,6 +377,7 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
           onFork={(conversation) => { select(conversation); changeView(false); }}
         />}
       </header>
+      {fleet.rosterError && <p role="status" className="notice mx-5 mt-4">{fleet.rosterError}</p>}
       {resuming && <p role="status" className="notice mx-5 mt-4">Resuming conversation…</p>}
       {error && !dialog && <div className="notice mx-5 mt-4" role="alert">{error}<button className="ml-3 underline" onClick={() => { setError(null); void refreshList(); }}>Refresh</button></div>}
       {!selected ? <section className="empty-screen">

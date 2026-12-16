@@ -6,7 +6,7 @@ import { loadUiAssets, serveUiAsset, type UiAssets } from "./browser_ui_assets.j
 
 export type BrowserExtension = {
   websocket: object;
-  authorize(request: Request): Request | null;
+  authorize(request: Request): Request | Response | null;
   connect(request: Request, upgrade: (id: string) => boolean): Response | undefined;
   fetch(request: Request): Promise<Response>;
   dispose(): void;
@@ -66,8 +66,9 @@ export function createWebAdapter(context: SurfaceAdapterContext, config: WebConf
             if (url.pathname === "/api/fleet/connect")
               return options.extension!.connect(request, id => listener.upgrade?.(request, { data: { id } }) ?? false);
             const authorized = options.extension ? options.extension.authorize(request) : request;
+            if (authorized instanceof Response) return authorized;
             if (!authorized)
-              return Response.json({ error: { message: "Fleet operator access required." } }, { status: 403 });
+              return Response.json({ error: { code: "fleet_forbidden", message: "Fleet operator access required." } }, { status: 403, headers: { "cache-control": "no-store" } });
             if (!url.pathname.startsWith("/api/")) return serveUiAsset(request, assets, options.index);
             const response = remote ? options.extension!.fetch(authorized) : api.fetch(authorized);
             return response.then(result => {

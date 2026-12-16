@@ -13,8 +13,10 @@ export type FleetView = {
   peers: FleetPeer[];
 };
 
-/** A null update means trust could not be refreshed. Drop remote access. */
+export type FleetFailure = "unavailable" | "denied";
+
+/** A null view always revokes remote access. The reason only affects diagnostics and retries. */
 export type FleetDiscovery = {
   initial: FleetView;
-  watch(update: (view: FleetView | null) => void): () => void;
+  watch(update: (view: FleetView | null, failure?: FleetFailure) => void): () => void;
 };

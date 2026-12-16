@@ -45,7 +45,7 @@ test.skipIf(process.platform !== "linux")("the same supervised launch selects ei
     const cli = join(dir, "tailscale");
     for (const [name, role] of [["shepherd-host", "hub"], ["shepherd-laptop", "node"]]) {
       await writeFile(cli, `#!/bin/bash
-echo '{"BackendState":"Running","MagicDNSSuffix":"example.ts.net","Self":{"ID":"self","DNSName":"${name}.example.ts.net.","UserID":123,"Online":true,"TailscaleIPs":["100.65.0.1"]}}'
+echo '{"BackendState":"Running","MagicDNSSuffix":"example.ts.net","Self":{"ID":"self","DNSName":"${name}.example.ts.net.","UserID":123,"Online":true,"InNetworkMap":true,"TailscaleIPs":["100.65.0.1"]}}'
 `, { mode: 0o700 });
       const managed = Bun.spawn([process.execPath, join(root, "server/main.ts"), "--supervised", "--check-config"], {
         cwd: dir, env: { HOME: dir, PATH: process.env.PATH, SHEPHERD_TAILSCALE_BIN: cli, SHEPHERD_SURFACES: "web" }, stdout: "pipe",

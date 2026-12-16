@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import type { StoredThreadSummary } from "../../shared/protocol/requests";
-import { api, apiFor, ApiError, explainError } from "./api";
+import { api, apiFor, ApiError, explainError, isFleetUnavailable } from "./api";
 import { prefixFor, threadKey } from "./device";
 
 export type Device = { id: string; name: string };
@@ -46,6 +46,11 @@ export async function fetchCatalog(device: Device, archived: boolean, signal: Ab
 export function useFleet() {
   const [devices, setDevices] = useState([host]);
   const [rosterError, setRosterError] = useState("");
+  const unavailable = useRef(false);
+  function retryDiscovery() {
+    unavailable.current = true;
+    setRosterError("Fleet discovery is temporarily unavailable. Retrying…");
+  }
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -55,11 +60,15 @@ export function useFleet() {
           AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
         const next = fleetDevices(hostName, devices);
         if (controller.signal.aborted) return;
-        setDevices(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+        // Retry catalog reads even if the same devices return.
+        const recovered = unavailable.current;
+        unavailable.current = false;
+        setDevices(old => !recovered && JSON.stringify(old) === JSON.stringify(next) ? old : next);
         setRosterError("");
       } catch (error) {
         if (controller.signal.aborted || error instanceof ApiError && error.status === 404) return;
-        setRosterError("Could not refresh connected devices.");
+        if (isFleetUnavailable(error)) retryDiscovery();
+        else setRosterError(explainError(error));
       }
       timer = setTimeout(poll, 5000);
     }
@@ -85,6 +94,8 @@ export function useFleet() {
       try {
         page = await fetchCatalog(device, archived, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), prior);
       } catch (error) {
+        if (controller.signal.aborted) return;
+        if (isFleetUnavailable(error)) return retryDiscovery();
         page = { device, threads: [], handles: [], cursor: null, ...prior, error: explainError(error) };
       }
       if (!controller.signal.aborted) setPages(current => [...current.filter(p => p.device.id !== device.id), page]);

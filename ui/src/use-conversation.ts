@@ -5,7 +5,7 @@ import type { UserQuestionAnswers } from "../../shared/protocol/user_questions";
 import { startTransition, useEffect, useRef, useState } from "react";
 import type { ApprovalRecord } from "../../shared/protocol/approvals";
 import type { WebBridgeEvent } from "../../shared/protocol/web";
-import { useApi, ApiError, explainError } from "./api";
+import { useApi, ApiError, explainError, isFleetUnavailable } from "./api";
 import { acceptUserMessage, emptyChat, mergeHistory, reduceBridge, type ChatState } from "./chat-state";
 
 export type Connection = "connecting" | "online" | "reconnecting" | "detached";
@@ -112,7 +112,7 @@ export function useConversation(conversation: SurfaceConversation | null) {
             for (const result of results) if (result.status === "rejected") {
               const error = result.reason;
               if (error instanceof ApiError && error.code === "history_changed") refreshAgain = true;
-              else if (!missing(error)) setError(explainError(error));
+              else if (!missing(error) && !isFleetUnavailable(error)) setError(explainError(error));
             }
             if (epoch !== historyEpoch.current && !refreshAgain) refreshAgain = true;
           } while (refreshAgain && current());

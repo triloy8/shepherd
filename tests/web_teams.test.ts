@@ -932,6 +932,9 @@ test("delayed direct mutation rechecks worker authorization after attachment res
     const rejected = await direct;
     expect(rejected.status).toBe(403);
     expect((await rejected.json()).error.code).toBe("worker_read_only");
+    const restore = await h.request(`/threads/${encodeURIComponent(existing.threadId)}/unarchive`, "POST", {});
+    expect(restore.status).toBe(403);
+    expect((await restore.json()).error.code).toBe("worker_read_only");
   } finally { h.dispose(); }
 });
 

@@ -195,11 +195,19 @@ export class WebSurfaceApi {
           return json(201, await this.create(optionalString(data, "project", 4096), optionalString(data, "threadId", 256), undefined, undefined, data.provider as AgentProvider | undefined));
         }
       }
-      const restore = /^\/api\/threads\/([A-Za-z0-9_-]{1,256})\/unarchive$/.exec(url.pathname);
+      const restore = /^\/api\/threads\/([^/]+)\/unarchive$/.exec(url.pathname);
       if (restore && request.method === "POST") {
         await body(request, []);
-        const attached = [...this.entries.values()].find((entry) => entry.threadId === restore[1]);
-        const operation = () => webControl(this.application, { type: "thread.unarchive", threadId: restore[1]! });
+        // URL.pathname retains the encoded colon in provider-scoped IDs.
+        let threadId: string;
+        try { threadId = decodeURIComponent(restore[1]!); }
+        catch { throw new WebRequestError(400, "invalid_request", "Malformed thread identifier."); }
+        if (threadId.length > 256 || !/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/.test(threadId))
+          throw new WebRequestError(400, "invalid_request", "Invalid thread identifier.");
+        if (this.options.mutationAllowed?.(threadId) === false)
+          throw new WebRequestError(403, "worker_read_only", "Worker conversations are read-only. Ask their manager to act.");
+        const attached = [...this.entries.values()].find((entry) => entry.threadId === threadId);
+        const operation = () => webControl(this.application, { type: "thread.unarchive", threadId });
         if (attached) await this.mutate(attached, operation); else await operation();
         return json(200, { ok: true });
       }

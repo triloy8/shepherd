@@ -6,6 +6,8 @@ import { discoverHub, FleetCoordinator } from "../server/core/surface_api";
 import { fleetNode } from "../server/adapters/web/fleet_node";
 import type { FleetDiscovery, FleetView } from "../server/ports/fleet";
 import { discovery, networkView, statusCommand } from "../server/infrastructure/tailscale";
+import { readProviderDefaults } from "../server/config/provider_defaults";
+import { POLICY_PRESETS } from "../shared/protocol/execution_policy";
 import { fleetEnvironment } from "../server/runtime/fleet_environment";
 import { webHarness } from "./helpers/web_harness";
 
@@ -94,7 +96,19 @@ test("Tailscale derives one role, discovers a unique live hub and ignores foreig
   }
   expect(discoverHub({ ...seenByNode, peers: [...seenByNode.peers, { ...seenByHub.self, id: "other" }] })).toBeUndefined();
   expect(statusCommand({}, "6.18-microsoft-standard-WSL2")[0]).toEndWith("tailscale.exe");
-  expect(fleetEnvironment({ SHEPHERD_POLICY: "bypass", SHEPHERD_SURFACES: "discord" }, seenByNode)).toMatchObject({
+});
+
+test("workers default to read-only and honor every explicit local policy through normal validation", () => {
+  const policy = (value?: string, view = seenByNode) =>
+    readProviderDefaults(fleetEnvironment({ SHEPHERD_POLICY: value }, view)).policy;
+  for (const value of [undefined, "", "  "]) expect(policy(value)).toEqual(POLICY_PRESETS.read_only);
+  for (const [preset, expected] of Object.entries(POLICY_PRESETS)) expect(policy(preset)).toEqual(expected);
+  expect(policy(" workspace ")).toEqual(POLICY_PRESETS.workspace);
+  expect(policy("provider_default")).toBeNull();
+  expect(() => policy("unknown")).toThrow("SHEPHERD_POLICY must be one of");
+  expect(policy(undefined, seenByHub)).toBeNull();
+  expect(policy("bypass", seenByHub)).toEqual(POLICY_PRESETS.bypass);
+  expect(fleetEnvironment({ SHEPHERD_SURFACES: "discord" }, seenByNode)).toMatchObject({
     SHEPHERD_POLICY: "read_only",
     SHEPHERD_SURFACES: "web",
     SHEPHERD_SIGNAL_WEBHOOK_ENABLED: "false",
@@ -296,6 +310,9 @@ test("headless node routes conversation, streams, steering, disappears and redis
     expect((await call(prefix + "/host/actions", { requestId: "test", action: "restart" })).status).toBe(403);
     expect((await call(prefix + "/host/battery")).status).toBe(403);
     expect((await call(prefix + "/limits/reset", {})).status).toBe(403);
+    const override = await call(prefix + "/conversations", { project: "~", policy: POLICY_PRESETS.bypass });
+    expect(override.status).toBe(400);
+    expect(remote.calls).not.toContain("create");
     const created = await call(prefix + "/conversations", { project: "~" });
     expect(created.status).toBe(201);
     const conversation = await created.json();

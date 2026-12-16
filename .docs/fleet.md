@@ -54,7 +54,9 @@ On WSL, use the Windows Tailscale installation. Verify `tailscale.exe status --j
 
 ## Operation
 
-A node uses the normal local provider sessions with the read-only policy by default. Set `SHEPHERD_POLICY=workspace` explicitly to allow workspace edits. Broader presets on a node are limited to read-only. Read-only still permits file reads. The node serves no UI or incoming web listener. Each authorized operator can access local conversation history and submit work without per-turn confirmation in the node terminal.
+A worker uses its own provider sessions and local `SHEPHERD_POLICY`. Unset or blank selects `read_only`. Explicit settings use the [standard presets](../README.md#setup), including `workspace` for workspace edits and `provider_default` for the agent’s own defaults. Invalid settings fail startup. The hub cannot override the policy in a conversation request.
+
+**Before upgrading workers**, check the launcher environment and `envs/common.env`. The example sets `SHEPHERD_POLICY=bypass`. Workers previously downgraded that setting to read-only. They now honor it, allowing every authorized Fleet operator to request unrestricted writes and network access without approval where supported. Set `SHEPHERD_POLICY=read_only` to retain read-only behavior. Operators can still read files and conversation history. The worker serves no UI or incoming web listener.
 
 The sidebar lists active or archived conversations from the host and all connected workers together. Each device supplies its own history and pagination cursor. The browser sorts the loaded conversations by recency and labels each with its device and provider. Use **Load more conversations** to fetch older pages.
 

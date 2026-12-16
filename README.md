@@ -81,7 +81,11 @@ agent may write files (`none`, `workspace`, `any`), whether it may use the netwo
 | `review` | any | any | risky |
 | `workspace` | workspace | any | risky |
 | `read_only` | none | any | risky |
-| `provider_default` (unset) | each agent's own configuration | | |
+| `provider_default` | each agent's own configuration | | |
+
+An unset or blank policy defaults to `provider_default` on the hub and standalone hosts and
+`read_only` on [Fleet workers](.docs/fleet.md). Workers honor explicit local settings,
+including the common template’s `bypass` for every authorized operator.
 
 Each agent declares native modes and the restrictions each guarantees. Shepherd runs a
 conversation in the least restrictive mode that stays within the policy, so a policy never

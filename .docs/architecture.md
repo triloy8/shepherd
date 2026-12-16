@@ -1,10 +1,15 @@
 # Architecture
 
-Shepherd connects surfaces (the web UI, Discord and a local webhook) to coding agents
-(Codex and Claude) through one core. The code is stratified: protocol at the bottom, then
-ports, then providers and core side by side, then the surfaces, and composition on top
-wiring them together. Imports stay within a layer or follow the dependencies below;
-tests enforce these boundaries.
+Shepherd connects the web UI, Discord and a local webhook to Codex, Claude and
+Antigravity through one core. Composition wires the concrete implementations.
+The arrows below show import direction. A port is a contract shared by its
+caller and implementation.
+
+```text
+Web, Discord, webhook → Core API → Core → Ports ← Providers, storage, infrastructure
+                                    ↓       ↓
+Browser UI ─────────────────────→ Shared protocol
+```
 
 ## Layers
 
@@ -17,10 +22,12 @@ tests enforce these boundaries.
 | Core: surface | `server/core/surface/` | the core sub-layers below, ports, protocol |
 | Core: signals, lifecycle | `server/core/signals/`, `server/core/lifecycle/` | conversation, common, ports, protocol |
 | Core: conversation, workspace | `server/core/conversation/`, `server/core/workspace/` | common, ports, protocol |
+| Core Fleet | `server/core/fleet/` | ports, protocol |
 | Core: common | `server/core/common/` | ports, protocol |
 | Signals | `server/signals/` | core signals, protocol |
-| Providers | `server/providers/{claude,codex}/` | provider support, ports, protocol |
+| Providers | `server/providers/{claude,codex,antigravity}/` | provider support, ports, protocol |
 | Provider support | `server/providers/shared/` | ports, protocol |
+| Infrastructure | `server/infrastructure/` | ports, protocol |
 | Storage, config | `server/storage/`, `server/config/` | ports and protocol; protocol |
 | Ports | `server/ports/` | protocol |
 | Protocol | `shared/protocol/` | nothing |
@@ -49,8 +56,11 @@ composition registers the providers. Surfaces reach core only through its front 
 
 ## Ports
 
-`server/ports/` is the provider port: what core needs from an agent.
+The contracts in `server/ports/` describe what Core and the adapters need from external systems.
 
+- `fleet.ts` defines the local device, peers and network updates. A null update revokes access.
+- `deployment.ts` defines checkout, validation and rebuild operations.
+- `swarm_store.ts` defines how Core saves and retrieves team state.
 - `provider_session.ts`: a `Provider` per agent (history, catalog, `openSession`) and the
   `ThreadSession` it opens to run one thread (turns, steering, interrupts, approvals,
   workspace changes, compaction, skills).
@@ -107,8 +117,12 @@ Core's sub-layers, lowest first:
 - **`signals/`**: the signal registry, the dispatcher (bounded queueing, coalescing,
   per-thread serialization), callback routes, the executor that starts a signal's
   turn, and thread watches that signal a conversation when the ones it watches finish.
-- **`lifecycle/`**: `deployment_service.ts` (Git checkout, validation, rollback) and
-  `runtime_lifecycle_orchestrator.ts` (restart and deploy: validate, drain, restart).
+- **`fleet/`** selects a unique hub, matches members by address and tracks one
+  live connection per worker. The coordinator revokes subscriptions when membership
+  ends and ignores delayed disconnects from earlier connections.
+- **`lifecycle/`** decides which targets require service support, which roles need
+  UI validation and when to restore the previous commit. The lifecycle orchestrator
+  drains active work before restarting.
 - **`surface/`**: what surfaces act through. Surface state (project binding, listening
   mode), snapshots and recovery plans, surface and control actions, turn routing
   (`submit` or `steer`), thread orchestration, and the surface contract
@@ -157,6 +171,25 @@ through its front door:
 See [web API](web-api.md), [web UI](web-ui.md) and the
 [surface parity matrix](surface-parity-matrix.md).
 
+## Fleet and deployment infrastructure
+
+`server/infrastructure/tailscale.ts` runs the Tailscale CLI, validates identity
+and translates network status into `FleetDiscovery`. The runtime selects surfaces
+and policy in `runtime/fleet_environment.ts`. The local launcher supplies
+supervision separately. A worker started manually with `bun run fleet` exposes
+status only. A supervised worker can also accept restart and deploy requests.
+
+The web adapter checks forwarded request metadata and passes the peer address
+to Core. It uses the coordinator to look up the current connection for a device
+and forwards the request through `fleet_transport.ts`. WebSocket heartbeats,
+backpressure, reconnect timers and HTTP responses stay in the adapter.
+See [Fleet setup and operation](fleet.md).
+
+`runtime/host_runtime.ts` injects `LocalDeployment` into `DeploymentService`.
+The implementation in `server/infrastructure/deployment.ts` owns Git commands,
+service file checks, dashboard input detection, Bun commands and command diagnostics.
+The deployment port lets tests exercise the rollback sequence in memory.
+
 ## Composition
 
 - `server/main.ts` loads configuration and starts one surface host for the selected
@@ -166,7 +199,7 @@ See [web API](web-api.md), [web UI](web-ui.md) and the
   signals.
 - `runtime/shepherd_runtime.ts` builds the conversation service and the lifecycle
   orchestrator, and implements restart, quiescing and the new-turn pause.
-- `runtime/provider_services.ts` installs Codex and Claude; `provider_registration.ts`
+- `runtime/provider_services.ts` registers Codex, Claude and Antigravity. `provider_registration.ts`
   checks each provider's capabilities against the methods it implements;
   `provider_thread_identity.ts` scopes thread IDs where a provider needs it.
 - `runtime/surface_runtime.ts` assembles a surface's application context;
@@ -232,9 +265,10 @@ a decision, with no callback involved. See [thread watches](thread-watch.md).
 - `tests/architecture_layers.test.ts` checks relative imports against the allowed layer
   dependencies; imports within a layer are allowed.
 - `tests/provider_neutral_layers.test.ts` fails if a provider name or provider-adapter import
-  appears in core, ports, surfaces, the protocol or the UI.
+  appears in core, infrastructure, ports, surfaces, the protocol or the UI.
 - `tests/architecture_boundaries.test.ts` checks deeper import forms and keeps provider
-  wire vocabulary out of shared code.
+  wire vocabulary out of shared code. It also checks for direct filesystem, process
+  and network imports in Fleet and lifecycle policy.
 - `tests/adapter_ports.typecheck.ts` (compiled by `bun run check`) keeps the capability
   interfaces surfaces receive from widening.
 - Each provider's tests check that items completed live equal the history it returns, and

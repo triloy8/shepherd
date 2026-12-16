@@ -1,4 +1,5 @@
-import { discovery, fleetEnvironment, readNetwork } from "./runtime/tailscale.js";
+import { discovery, readNetwork } from "./infrastructure/tailscale.js";
+import { fleetEnvironment } from "./runtime/fleet_environment.js";
 import { loadCommonEnvironment, readBoolean } from "./config/environment.js";
 import { readRuntimeConfig } from "./config/runtime_environment.js";
 import { createSurfaceRegistry } from "./surface_definitions.js";
@@ -17,7 +18,7 @@ async function main(): Promise<void> {
   if (fleet) console.info("Fleet", fleet.initial.self.role, fleet.initial.self.name);
   const config = readRuntimeConfig(env);
   if (config.defaultProvider) assertInstalledProvider(config.defaultProvider);
-  const surfaces = await prepareSurfaces(env, createSurfaceRegistry(fleet && { ...fleet, supervised }));
+  const surfaces = await prepareSurfaces(env, createSurfaceRegistry(fleet, supervised));
   const threadDefaults = { policy: config.policy };
   assertDefaultProviderAcceptsThreadDefaults(threadDefaults, config.defaultProvider);
   for (const notice of threadDefaultNotices(threadDefaults)) console.warn(notice);

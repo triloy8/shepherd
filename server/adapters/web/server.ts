@@ -10,13 +10,13 @@ import { FleetHub } from "./fleet_hub.js";
 import { fleetNode } from "./fleet_node.js";
 import { WebChatApi } from "./api.js";
 
-export function createWebSurface(store: (directory: string) => SwarmStore, fleet?: FleetDiscovery): SurfaceDefinition {
+export function createWebSurface(store: (directory: string) => SwarmStore, fleet?: FleetDiscovery, supervised = false): SurfaceDefinition {
   return { configure(environment) {
     const config = readWebConfig(environment);
     const directory = environment.SHEPHERD_SWARM_STATE_DIR ?? join(homedir(), ".shepherd", "swarm-groups");
     if (!isAbsolute(directory)) throw new Error("SHEPHERD_SWARM_STATE_DIR must be an absolute path.");
     if (fleet?.initial.self.role === "node")
-      return context => fleetNode(context, new WebChatApi(context, config, store(directory)), fleet);
+      return context => fleetNode(context, new WebChatApi(context, config, store(directory)), fleet, supervised);
     if (fleet) config.origins = [fleet.initial.self.origin];
     return context => createWebChatAdapter(context, config, store(directory), undefined, loadUiAssets,
       fleet ? new FleetHub(fleet) : undefined);

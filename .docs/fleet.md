@@ -1,16 +1,16 @@
 # Shepherd fleet over Tailscale
 
-Use the same checkout and command on the hub and on each worker. Tailscale supplies membership, stable device IDs and DNS names. Shepherd keeps the active connections in memory. There is no pairing code, device database or operator secret.
+Use a separate checkout on each device. The same service command starts either role. Tailscale supplies membership, stable device IDs and DNS names. Shepherd keeps the active connections in memory. There is no pairing code, device database or operator secret.
 
 ## Set up the tailnet once
 
 Sign in to Tailscale on each machine with the same personal account. Shepherd checks the numeric Tailscale user ID on both ends against the local network map. It ignores devices with a different owner, missing identity, shared access or a service identity. The first label of each machine’s MagicDNS name determines its role.
 
-| MagicDNS name | Running `bun run fleet` |
+| MagicDNS name | Fleet role |
 | --- | --- |
 | `shepherd-host` | Serves the dashboard, runs local conversations and coordinates workers. |
 | `shepherd-laptop`, `shepherd-desktop` or another `shepherd-<name>` | Starts a headless worker that connects to the hub. |
-| Any other name | Fleet startup stops with a naming hint. Browser access still works. |
+| Any other name | Dashboard client only. Running the Fleet service here fails the role check. |
 
 **Every online device owned by the same Tailscale user that can reach the hub can operate the dashboard**, including host controls and work on connected nodes. This includes processes and other local users on those devices. Only use this setup with trusted machines. Review the tailnet access policy and restrict TCP 443 to the hub as needed. A matching hostname alone never grants access. For dashboard-only clients, active Tailscale traffic from a device still in the network map also counts as presence when the online flag lags. Remote hubs and workers must still appear online.
 
@@ -24,33 +24,48 @@ Check the actual MagicDNS names in the Tailscale console. A duplicate name may r
 
 Enable MagicDNS and HTTPS on the tailnet. Use [private Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) on the hub's standard HTTPS port directly to the loopback web listener. Do not use Funnel, an untrusted proxy or port forwarding. Shepherd trusts local processes on the hub. It expects Serve to overwrite the forwarded client address and uses that address to look up the peer in the local network map. Keep the listener private and use current Tailscale versions.
 
-## Run from the repository
+## Prepare each checkout
 
-Install Bun, Git and the providers you want on each machine. Authenticate the provider CLIs locally. From the repository root on both devices run
+Install Bun, Git, Bash, tmux and flock. Authenticate each device’s provider
+CLIs under the account that will run Shepherd. For rooted Android, follow
+[Ubuntu provisioning](../deploy/README.md) inside the chroot.
+
+1. Review `envs/common.env`. On the hub, use `SHEPHERD_SURFACES=web` unless
+   you also want Discord. The common example selects Discord, which requires
+   credentials. The hub adds web automatically. Workers ignore the surface
+   selection and disable signal webhook ingress.
+2. Check [worker permissions](#operation) before starting. The common example
+   sets `bypass`. An unset or blank worker policy defaults to `read_only`.
+3. With Tailscale running, validate each checkout from its root.
 
 ```bash
-bun install
+bun install --frozen-lockfile
 bun run fleet --check-config
 ```
 
-On the hub, build the UI after pulling changes. Configure private Serve once if it is not already pointing at the listener.
+On the hub, check `tailscale serve status`. If no mapping exists, configure
+private Serve once. Substitute the configured `SHEPHERD_WEB_PORT` if needed.
 
 ```bash
-bun run build:ui
 tailscale serve --bg http://127.0.0.1:8788
 ```
 
-On the managed Ubuntu host use `bash deploy/ubuntu/tailscale.sh cli serve --bg http://127.0.0.1:8788` instead. Keep the existing mapping if it is already set. The hub automatically allows its own HTTPS MagicDNS origin, uses the configured local web port, and adds web to any other configured surfaces. Discord conversations remain local.
-
-Launch both roles with
-
-```bash
-bun run fleet
-```
-
-For existing supervisors, set `SHEPHERD_FLEET_ENABLED=true` in envs/common.env to use the same behavior with `bun run start`. Plain start without that setting retains standalone behavior. Do not run two hubs against the same port.
+For the repository-managed Ubuntu daemon, replace `tailscale` in these
+commands with `bash deploy/ubuntu/tailscale.sh cli`. The hub uses its own
+HTTPS MagicDNS origin automatically. Keep an existing correct mapping.
 
 On WSL, use the Windows Tailscale installation. Verify `tailscale.exe status --json` works from Linux. The runtime checks the standard Windows installation path, then PATH. Elsewhere it uses the repository's managed socket if present or the system CLI. Set `SHEPHERD_TAILSCALE_BIN` to an executable path if needed. No Tailscale API key is required.
+
+## Launch
+
+Start the hub first, then each worker, using [the supervised service](#service-startup-and-recovery).
+Check the hub’s private HTTPS dashboard for each connected device. The service
+always enables Fleet. There is no need to set `SHEPHERD_FLEET_ENABLED`.
+
+For a foreground session, use `bun run fleet` or set `SHEPHERD_FLEET_ENABLED=true`
+with `bun run start`. Build the dashboard with `bun run build:ui` first on the hub.
+Do not start a second copy alongside the supervisor. Foreground sessions need
+a manual relaunch after exit.
 
 ## Operation
 
@@ -78,7 +93,6 @@ Once a valid view returns, workers reconnect and the dashboard retries reads and
 Use a dedicated checkout with Bun, Bash, tmux and flock. Run as the provider user in Linux, WSL2 or the phone’s Ubuntu chroot. Connect Tailscale first. If you enabled the optional userspace Tailscale daemon, Shepherd starts it in its own session.
 
 ```bash
-bun install --frozen-lockfile
 bun run service:run
 bun run service:status
 bun run service:logs
@@ -88,38 +102,34 @@ bun run service:logs
 
 After reboot, WSL shutdown or Android terminating the chroot, reopen your Linux shell and repeat `bun run service:run`. No login scripts or scheduled tasks are needed. While tmux runs, the supervisor restarts Shepherd after a deploy or crash. Repeated failures back off from two seconds to one minute. The log rotates at startup above 5 MiB and retains one previous file.
 
-Status reports the supervisor. Use logs and the Fleet roster to verify connectivity. Disconnected workers retry discovery. No commands are queued while offline. An interrupted agent turn may need to be resumed manually.
+Status reports the supervisor. Check `logs/shepherd.log` or `bun run service:logs`
+for the current role and check the dashboard for connected devices. Disconnected workers retry discovery. No commands are queued while offline. An interrupted agent turn may need to be resumed manually.
+
+### Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The hub requests a Discord token | The common template enables Discord. Use `SHEPHERD_SURFACES=web` for a web-only hub. |
+| The dashboard lists only the hub | Check `bun run service:status` and `bun run service:logs` on the worker. Verify it sees exactly one online `shepherd-host` and can reach its private HTTPS address. |
+| The hub shows an old or blank UI after a manual checkout | Check the running and checkout commits. The supervisor only builds a missing entry point. Follow [manual recovery](../deploy/README.md#manual-recovery) to rebuild the hub and reload the tab after saving drafts. |
+| A worker shows status only | Check how it was launched. Use [the service handoff](#moving-from-manual-tmux-to-the-service) to enable remote actions. |
 
 ### Moving from manual tmux to the service
 
-Save these instructions outside Shepherd and finish active turns before stopping the hub. If you previously registered an automatic launcher, disable it using the original version before switching. For manual launches, verify a clean checkout and fetch the branch on each device first.
+Finish active work and keep an independent terminal open on each device.
+Move one device at a time. Stop the old foreground command with Ctrl+C or
+stop its restart loop with its original controls. If the launcher owns a
+tmux session named `shepherd`, close that session once its work is finished.
+Keep the independent `shepherd-tailscale` daemon and Android chroot running.
 
-```bash
-cd ~/shepherd && git status --short && git fetch origin feature/fleet
-```
-
-1. On WSL, press Ctrl+C in the pane running `bun run fleet`. Use a separate WSL shell if the old pane belongs to a session named `shepherd`. Close that session once its work is finished so the name is free.
-
-   ```bash
-   cd ~/shepherd && git switch --detach FETCH_HEAD &&
-   bun install --frozen-lockfile &&
-   bun run service:run && bun run service:status
-   ```
-
-2. On the phone, enter Ubuntu normally as `nio`. Keep your Android launcher and mounts unchanged. From outside the old `shepherd` session, stop only the old restart loop and refresh the dashboard.
-
-   ```bash
-   cd ~/shepherd && tmux kill-session -t '=shepherd' &&
-   git switch --detach FETCH_HEAD && bun install --frozen-lockfile &&
-   bun run build:ui && bun run service:run && bun run service:status
-   ```
-
-   Leave `shepherd-tailscale` running. Check `bun run service:logs` and confirm the worker reconnects in Fleet.
+Use the [manual update procedure](../deploy/README.md#manual-recovery) on
+older checkouts. Then use only the shared service commands. On Windows,
+disable any old scheduled launcher to prevent competing supervisors.
 
 ## Host controls across devices
 
 Open **Host controls** and choose the device, independently of the open conversation. Verify its running commit and checkout, then choose **Restart host** or **Deploy host** and confirm the named target. A managed worker runs the action locally, waits for active work and pending approvals, and reconnects. Only the selected process restarts. The dashboard checks the new process identity without resending the operation. Review the running commit after reconnection.
 
-Manual workers expose status only. Older versions require a one-time update on the worker. Deploying a branch requires a clean checkout, working Git credentials and a target that includes the shared service launcher. Use `feature/fleet` until the feature reaches `main`. Workers validate their headless configuration, server build and tests locally.
+For host controls, foreground workers expose status only. Deploying a branch requires a clean checkout, working Git credentials and a target that includes the shared service launcher. Leave the branch blank to deploy `main`. Update each device separately. Workers validate their headless configuration, server build and tests locally.
 
 **Running the supervisor gives authorized dashboard operators permission to restart the worker and deploy code from its Git origin.** Build scripts and tests run as the worker account, independently of the conversation execution policy. Only run it for a trusted hub, operators and repository.

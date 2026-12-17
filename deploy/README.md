@@ -1,7 +1,9 @@
 # Shepherd deployment on rooted Android
 
-Shepherd runs directly inside an Ubuntu 24.04 chroot and is supervised by
-`tmux`. Docker is not required for the phone deployment.
+This guide sets up a [Fleet hub](../.docs/fleet.md) inside an Ubuntu 24.04
+chroot. The shared tmux supervisor requires Tailscale. For a WSL or Linux
+worker, follow the [Fleet guide](../.docs/fleet.md#prepare-each-checkout).
+For standalone operation, follow [standalone startup](../README.md#build-and-start-standalone).
 
 This setup follows LinuxDroidMaster's
 [Ubuntu chroot tutorial](https://github.com/LinuxDroidMaster/Termux-Desktops/blob/main/Documentation/chroot/ubuntu_chroot.md)
@@ -31,12 +33,10 @@ cd /home/nio
 git clone https://github.com/triloy8/shepherd.git
 ```
 
-For an existing checkout:
-
-```bash
-cd /home/nio/shepherd
-git pull --ff-only
-```
+For a running service, use [Updating](#updating). A deployed checkout
+normally has a detached HEAD, so plain `git pull` has no current branch.
+For an existing stopped checkout, confirm the revision and check for local
+changes before continuing.
 
 Then run the idempotent setup:
 
@@ -64,19 +64,18 @@ identifies `@openai/codex` as the official package.
 
 ## 2. Configure Shepherd inside Ubuntu
 
-Select surfaces with `SHEPHERD_SURFACES=discord` in `envs/common.env`.
-The opt-in `web` surface serves the built-in UI and can run alongside Discord; configure its browser origins
-and private access using [the web API guide](../.docs/web-api.md).
-Deployment preserves the selection and does not enable browser surfaces or Tailscale Serve.
-An unset selection also defaults to Discord; an empty value is an error.
-Discord and web are implemented. Teams use the web interface and its listener.
-See [teams in web](#teams-in-the-web-interface). When selecting Discord, set `DISCORD_BOT_TOKEN` in
-`envs/discord.env` or the process environment. For the initial deployment,
-keep these settings in `envs/common.env`:
+The setup script copies the common example if needed. Review it before
+starting. For a web-only hub, edit these values in `envs/common.env`.
 
 ```env
+SHEPHERD_SURFACES=web
 SHEPHERD_POLICY=workspace
 ```
+
+Choose the [execution policy](../README.md#setup) for your agents. The example
+file ships with `bypass`. To include Discord, set `SHEPHERD_SURFACES=discord,web`
+and configure `DISCORD_BOT_TOKEN` in `envs/discord.env` or the process environment.
+Fleet adds web even when only Discord is selected. Teams share the web listener.
 
 Authenticate as `nio`:
 
@@ -105,16 +104,9 @@ and [Antigravity discovery](../.docs/shared-skills-location.md#antigravity-disco
 Without those links, Claude and Antigravity conversations have no `github` or
 `playwright-cli` skill.
 
-Verify Shepherd:
-
-```bash
-bun run check
-bun run check:config
-bun run test
-bun run start
-```
-
-Wait for `discord bridge ready`, verify the bot in Discord, then press `Ctrl-C`.
+Run `bun run check` and `bun run test` to verify the checkout. Complete
+[private networking](#private-networking-with-tailscale) before validating
+the Fleet role. Skip the team migration section on a fresh install.
 
 ## Teams in the web interface
 
@@ -160,7 +152,11 @@ Do not run two hosts against the same records. Rolling back does not undo worker
 changes or stop provider-launched commands; see the
 [command cancellation gap](../.docs/errors.md#codex-turn-interruption-can-leave-a-running-command-alive).
 
-## Optional private networking with Tailscale
+## Private networking with Tailscale
+
+Fleet needs a signed-in Tailscale daemon. The repository-managed daemon is
+optional. If it is already configured, check its status and Serve mapping
+before changing anything.
 
 Install Tailscale during provisioning with:
 
@@ -189,10 +185,18 @@ rerun login. Login sets hostname `shepherd-host`, disables DNS management and
 route acceptance. Boot does not run login or change saved network preferences.
 
 The daemon runs as the Ubuntu user in userspace networking mode, without root,
-TUN configuration, or system routing changes. This mode provides the basis for
-future Tailscale Serve previews; it does not make arbitrary host applications
-or outbound connections automatically use Tailscale. This installation exposes
-no website and configures neither Serve nor Funnel.
+TUN configuration, or system routing changes. It supports private Serve for inbound access. Outbound applications
+do not automatically use Tailscale. Installation leaves Serve unconfigured.
+
+Check the mapping and [Fleet access requirements](../.docs/fleet.md#set-up-the-tailnet-once).
+If the hub has no existing HTTPS handler, point private Serve at the web port
+(default 8788). Keep an existing correct mapping and never enable Funnel.
+
+```bash
+./deploy/ubuntu/tailscale.sh cli serve status
+# Only for initial setup with the default web port
+./deploy/ubuntu/tailscale.sh cli serve --bg http://127.0.0.1:8788
+```
 
 State and device identity live in `~/.local/state/tailscale` (mode 700), outside
 the checkout. Binaries live in `~/.local/lib/tailscale`. Preserve the state
@@ -255,18 +259,11 @@ Codex executable. Restart the host after updating its CLI so it starts a fresh
 Codex app server. For Compose, rebuild and recreate the container with
 `docker compose up -d --build` from the updated checkout.
 
-
-The normal update flow is:
-
-```text
-develop in an isolated workspace
-→ push the working branch
-→ run !deploy branch <branch-name> for user-level preview testing
-→ open and merge a PR into main
-→ run !deploy in Discord
-→ wait for Shepherd to reconnect
-→ copy the posted !repo and !thread recovery commands
-```
+After merging a PR, open **Host controls** and select the target device.
+Leave the branch blank for `main`, choose **Deploy host**, and confirm the
+device. Wait for reconnection and compare the running and checkout commits.
+Repeat for each device. A merge alone does not update a running service.
+Discord’s `!deploy` only targets the local host.
 
 A restart, and a deploy once its validation passes, waits for running work to
 finish: active turns, Claude background tasks, and pending approvals or structured
@@ -280,40 +277,54 @@ started while work runs, since validation does not touch running conversations.
 Question records are not persisted across a host restart. See the
 [question guide](../.docs/user-questions.md).
 
-Deployment validation includes `bun run check:config`, which opens no clients
-or listeners and checks only enabled surfaces. The next restart reuses the
-saved selection; no surface menu appears at boot.
+Deployment requires a clean checkout. It fetches the requested origin
+branch, selects its exact commit in detached HEAD mode and installs dependencies
+with `bun install --frozen-lockfile`. Supervised targets must include the
+shared service scripts.
 
-Bare `!deploy` fetches and validates the latest `origin/main` while the current
-bot remains online. `!deploy branch <branch-name>` applies the same clean-checkout,
-validation, rollback, and restart flow to an exact remote branch commit for
-preview testing. Run `!deploy status` to inspect the current commit and matching
-locally fetched remote refs, and run bare `!deploy` after preview testing to
-return to stable main. Shepherd stores no separate deployment state. On success,
-it exits and the tmux supervisor starts the updated checkout. On validation
-failure, it restores the previous commit and stays online. Deployment validation and `bun run test` pass `--timeout 30000` explicitly,
-keeping a finite 30-second default per test. Bun 1.3.14 does not apply the
-`test.timeout` TOML setting. The Tailscale subprocess tests also specify their
-timeout directly so deployment from an older runner using bare `bun test` can
-validate this update. No tests are skipped or automatically retried.
+- Workers run `bun run check:server`. Hubs run `bun run check` when the UI
+  entry is missing, the current commit is redeployed, or UI, shared code,
+  package or lockfile inputs change. Otherwise they run `bun run check:server`.
+- Supervised services validate with `bun run check:config --fleet --supervised`.
+  This reads Tailscale status without starting the listener.
+- All targets run `bun test --timeout 30000`. If validation fails after switching
+  commits, Shepherd attempts to restore the previous checkout, dependencies
+  and corresponding build. The running process retains its loaded assets.
+
+A named branch deploys that branch on the selected device. Deploy `main`
+again to return to stable. Use **Host controls** or `!deploy status` to
+inspect checkout status.
 
 Each deployment subprocess has a 30-minute timeout by default. Set
 `SHEPHERD_DEPLOY_COMMAND_TIMEOUT_MS` in `envs/common.env` to a positive number
 of milliseconds if this deployment needs a different limit.
 
-For manual recovery when Discord is unavailable, enter Ubuntu as `nio` and run:
+### Manual recovery
+
+Use only when the dashboard is unavailable or migrating a stopped checkout.
+Finish active work first. Keep an independent shell open in the device’s
+Ubuntu or Linux environment. Leave Tailscale running. Check `git status --short`
+and resolve any local changes before continuing. Record `git rev-parse HEAD`
+in case you need to return to the previous revision.
+
+If the shared supervisor is running, stop it with `bun run service:stop`.
+For a manual launcher, follow [the handoff instructions](../.docs/fleet.md#moving-from-manual-tmux-to-the-service).
+From the stopped checkout, run the following for the hub. On a headless worker
+substitute `bun run check:server` for `bun run check`. Stop on any failure.
 
 ```bash
-cd /home/nio/shepherd
-git fetch origin feature/fleet
-bun run service:stop
-git switch --detach FETCH_HEAD
-bun install --frozen-lockfile
-bun run check
-bun run test
-bun run service:run
+git fetch origin refs/heads/main:refs/remotes/origin/main &&
+git switch --detach origin/main &&
+bun install --frozen-lockfile &&
+bun run check &&
+bun run fleet --check-config &&
+bun run test &&
+bun run service:run &&
 bun run service:status
 ```
+
+Check the dashboard roster and verify the running commit in **Host controls**. If startup fails,
+inspect `bun run service:logs` and the local Tailscale status.
 
 ## Optional Docker files
 
@@ -329,15 +340,13 @@ which adapter files to read. It does not inject Discord configuration into the
 shared environment. The image name is `shepherd:local`; source and compiled
 launchers both use `server/main.ts` (binary output: `release/shepherd`). The old
 `start:discord`, `dev:discord`, and `release/shepherd-discord` entrypoints are
-retired. Standard host installs already use `bun run start` and need no launcher
-change. Custom launch commands must migrate to the common entrypoint.
+retired. Use the shared service commands for supervised Fleet installs.
 
 
 ## Browser UI artifacts
 
-`bun run check` builds the UI with Vite before validating the server, so normal
-deployment prepares both together. A failed deployment rebuilds the restored
-revision after restoring its dependencies. The running browser listeners keep
+`bun run check` builds the UI with Vite before validating the server, while
+`bun run check:server` skips the UI. See [Updating](#updating) for build selection. The running browser listeners keep
 their previous assets in memory until restart. `index.html`, its fonts, and assets are built together. `bun run build:bin` embeds UI assets;
 Docker copies the same build output into the runtime image. For a manual source
 startup after installation, run `bun run build` first. See the

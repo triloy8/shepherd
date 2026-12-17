@@ -8,6 +8,8 @@ archive when historical reasoning is useful.
 
 Start here:
 
+- [Fleet](fleet.md) — connect a hub and workers, choose a device, check
+  permissions and recover after a reboot or discovery failure.
 - [Architecture](architecture.md) — the layers (protocol, ports, providers, core,
   surfaces, composition), what each owns, the main runtime flows, and the tests that
   enforce them.
@@ -27,8 +29,6 @@ Surfaces:
 
 - [Web teams](web-teams.md) — integrated roster, durable group membership,
   roster observations, manager chat and worker inspection.
-
-- [Fleet](fleet.md) — MagicDNS names and user ownership, discovery and remote execution.
 - [Web API](web-api.md) — setup, private access, HTTP request shapes, event recovery,
   and limits.
 - [Web UI](web-ui.md) — what the built-in browser client shows and how its controls
@@ -44,6 +44,7 @@ Surfaces:
 
 Operations:
 
+- [Deployment](../deploy/README.md) — Ubuntu chroot provisioning, private Serve, updates and manual recovery.
 - [Surface launch and lifecycle](surface-launch.md) — selection, shared host
   ownership, adapter health, and startup/shutdown.
 - [Shared skills installation](shared-skills-location.md) — host setup, discovery

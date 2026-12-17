@@ -7,6 +7,7 @@ User-question coverage reviewed 2026-10-09 against `7e30d66`
 ([PR #88](https://github.com/triloy8/shepherd/pull/88)), using Codex CLI `0.160.1`.
 Documentation audit: 2026-10-31 against `0475c5e`; generated schemas were not
 available in this checkout.
+Fleet and Restore reviewed 2026-12-17 against `899f7fa`.
 Registered surfaces are **Discord** and **web**. Web includes
 [teams and worker inspection](web-teams.md).
 This is an inventory of implemented user-facing behavior,
@@ -185,6 +186,8 @@ Sources: [Discord commands](../server/adapters/discord/commands.ts),
 | Feature | Discord | Web | Scope / distinction |
 | --- | --- | --- | --- |
 | Run alone or alongside the other surface | Yes | Yes | `SHEPHERD_SURFACES`; shared runtime, not two hosts |
+| Browse conversations across [Fleet devices](fleet.md) | Local only | Combined Active and Archived lists | New chats choose a device. Existing chats stay on their owner. |
+| Target another device for restart or deployment | Local only | Host controls device selector | Remote actions require a supervised worker |
 | Restart host | Yes — `!restart` | Yes — Host controls | Host-wide; shared active-work/approval guards |
 | Deploy stable main | Yes — `!deploy` | Yes — Deploy with blank/main branch | Shared validation and restart workflow |
 | Deploy named branch | Yes — `!deploy branch <name>` | Yes — Deployment branch field | Same host-wide operation |
@@ -198,7 +201,7 @@ Sources: [Discord commands](../server/adapters/discord/commands.ts),
 | Recover after surface-initiated host restart | Partial — recovery instructions | Partial — pending operation in session storage, resume when possible | Neither guarantees full host reboot recovery |
 | Resume after unrelated host restart | Partial — restore channel binding | Partial — manually resume stored conversation when needed | Ephemeral bindings/handles are not durable sessions |
 | Durable host operation journal | No | No | Web operation tracking is bounded and in-memory |
-| Access boundary | Discord access/channel permissions | Private network plus Host/Origin checks | Web has no application login/token; trusted network access matters |
+| Access boundary | Discord access/channel permissions | Private network plus Host/Origin checks | Fleet also verifies remote device membership and ownership |
 | Surface health reporting at startup | Yes | Yes | Shared host lifecycle/logging |
 | Full host reboot validation | Not established by this review | Not established by this review | Previously deferred; code/fixture checks are not reboot evidence |
 

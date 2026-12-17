@@ -9,7 +9,7 @@
 SHEPHERD_SURFACES=discord
 ```
 
-An unset value defaults to Discord for existing installations. An explicitly
+In standalone mode an unset value defaults to Discord. An explicitly
 empty value, malformed name, duplicate, or unregistered surface is an error.
 Registered surfaces are `discord` and `web`. Select either or both. Teams are
 included in the web UI and use the same loopback HTTP/SSE listener;
@@ -21,6 +21,22 @@ logging in, starting Codex, or opening a listener. It checks credential presence
 and value syntax, not whether remote credentials are accepted. Setup supplies the
 default in the common example; existing configuration is preserved. Changing
 selection takes effect at the next host restart, not live.
+
+## Fleet launch
+
+`bun run service:run` starts the supervised Fleet process. `bun run fleet`
+starts the same role in the foreground. Setting `SHEPHERD_FLEET_ENABLED=true`
+also enables Fleet for `bun run start`. All three read the local Tailscale
+map before preparing surfaces. Check the role with `bun run fleet --check-config`.
+
+- The hub defaults to web and adds web to any explicit selection. A copied
+  `SHEPHERD_SURFACES=discord` therefore requires Discord credentials.
+- A worker selects the web adapter for outbound Fleet transport only. It
+  opens no web listener, disables signal webhook ingress and uses the
+  [worker’s local execution policy](fleet.md#operation).
+
+See [Fleet startup and recovery](fleet.md#service-startup-and-recovery)
+for tmux supervision and manual startup after reboot.
 
 ## Configuration boundaries
 
@@ -37,7 +53,7 @@ the launcher or process remain overrides.
 Runtime settings (including model, sandbox, signal listener and deployment
 configuration) belong in common.env or the process environment. Adapter files
 hold adapter settings only. Discord credentials are required only if Discord is
-selected. Web has no application authentication; restrict its network access.
+selected. See [web access rules](web-api.md#private-access-and-trust) for each mode.
 There is no interactive menu during unattended startup.
 
 ## Runtime ownership
@@ -95,8 +111,7 @@ surface state, invalid configuration, partial startup failure, signal routing,
 degraded/recovered health, and shutdown during pending login. Additional tests exercise real loopback HTTP/SSE and web beside another surface
 in one host. Compiled and source entrypoints are the same launcher.
 
-Merge and deploy through the normal Shepherd flow. Existing installations with
-no selection configured continue using Discord. Web requires explicit selection
-and configuration. Follow the [team migration guide](../deploy/README.md#teams-in-the-web-interface)
+Merge and deploy through the normal Shepherd flow. Standalone installations with
+no selection configured continue using Discord. Fleet always includes web. Follow the [team migration guide](../deploy/README.md#teams-in-the-web-interface)
 when retiring the separate preview. The UI shares the host lifecycle;
 no separate shepherd-ui deployment is required.

@@ -1,6 +1,6 @@
 <h1 align="center">🐕 Shepherd 🐑</h1>
 
-Shepherd runs Codex and Claude conversations through Discord and a private web UI.
+Shepherd runs Codex, Claude and Antigravity conversations through Discord and a private web UI.
 Both surfaces use the same core for workspaces, conversation routing, approvals, user questions,
 model settings, and host operations. Run either surface or both in one process.
 
@@ -8,8 +8,7 @@ You can send text and images, follow agent activity, approve actions, answer que
 conversations, and manage the host without opening a terminal for each turn.
 Provider adapters use `codex app-server`, the Claude Agent SDK, and Antigravity ACP behind the same application interface.
 
-For existing installations, rename common policy settings before deploying this branch;
-see [provider configuration](.docs/provider-abstraction.md#configuration-and-persistence).
+Use [Fleet](#fleet) to run conversations on several machines from one private dashboard.
 
 ## Features
 
@@ -46,6 +45,27 @@ pins a Codex CLI version. See the [deployment guide](deploy/README.md) for the
 supplied launcher and boot setup. Docker files are available as
 [`Dockerfile`](Dockerfile) and [`compose.yaml`](compose.yaml) for compatible hosts.
 
+## Fleet
+
+Use `shepherd-host` as the hub and give each worker a unique MagicDNS name
+such as `shepherd-laptop`. Sign in to Tailscale with the same personal account
+on each device. Only the hub needs private Serve. Follow the [Fleet setup guide](.docs/fleet.md)
+before launching. Check `SHEPHERD_POLICY` on each machine, especially if you
+copied the example with `bypass`.
+
+On each configured device, run these commands from its checkout in Linux,
+WSL2 or the phone’s Ubuntu chroot. Repeat the launch after a reboot.
+
+```bash
+bun run service:run
+bun run service:status
+```
+
+Open the hub’s private HTTPS address. Choose a device in **New conversation**
+or open a chat from the combined history. **Host controls** has a separate
+device selector for restart and deployment. Use [service logs and recovery](.docs/fleet.md#service-startup-and-recovery)
+if a worker is missing.
+
 ## Setup
 
 ```bash
@@ -68,8 +88,9 @@ Edit `envs/common.env` to select the surfaces:
 SHEPHERD_SURFACES=discord,web
 ```
 
-Use `discord` or `web` to run only one. If unset, the selection defaults to
-Discord. Copy and configure only the selected adapters' environment files.
+For standalone use, select `discord`, `web` or both. Unset defaults to Discord.
+A Fleet hub always includes web. Set `SHEPHERD_SURFACES=web` for a web-only hub.
+Fleet workers run headless. Copy and configure only the selected adapters' environment files.
 
 `SHEPHERD_POLICY` sets what agents may do. A policy is three restrictions: where the
 agent may write files (`none`, `workspace`, `any`), whether it may use the network
@@ -92,8 +113,8 @@ conversation in the least restrictive mode that stays within the policy, so a po
 makes an agent less restricted. For example, under `workspace` Codex uses its
 workspace-write sandbox, which also blocks the network, and Claude uses plan mode, which
 makes no changes. An agent with no mode within the policy is refused rather than run
-looser. Create, resume and fork all apply the policy, and API requests may pass their own
-`policy`. Shepherd prints a notice at startup and with `--check-config` for each installed
+looser. Create, resume and fork all apply the policy, and the internal thread API accepts a
+`policy`. The browser cannot override the device policy. Shepherd prints a notice at startup and with `--check-config` for each installed
 agent that cannot apply the policy exactly, and fails to start when the default agent would
 refuse every conversation.
 
@@ -265,13 +286,13 @@ cp envs/web.env.example envs/web.env
 The UI and API share `http://127.0.0.1:8788` by default. The listener always binds
 to loopback. Local browser origins are allowed automatically.
 
-For remote access, connect the host and client to the tailnet and configure
-private Tailscale Serve. Put its exact HTTPS origin in `SHEPHERD_WEB_ORIGINS`
-(no path or trailing slash). Follow the [private web setup](.docs/web-api.md#private-access-and-trust)
-for the Serve commands and access settings.
+For standalone remote access, configure private Tailscale Serve and put its
+exact HTTPS origin in `SHEPHERD_WEB_ORIGINS`. A Fleet hub automatically uses
+its own MagicDNS HTTPS origin. Follow the [private web setup](.docs/web-api.md#private-access-and-trust)
+for the access rules in each mode.
 
-Web has no application login or token. Clients that can reach it have operator
-access. Use private Serve and tailnet access rules; do not expose it through
+Standalone web grants operator access to clients that can reach it. Fleet
+also verifies remote membership. Restrict tailnet access and never use
 Funnel or a public proxy. Deployment does not enable Serve or change the selected
 surfaces. Configuration changes take effect when Shepherd restarts.
 
@@ -284,7 +305,7 @@ conversation list. Teams use the existing web listener and origin.
 See [team behavior and persistence](.docs/web-teams.md) and the
 [deployment migration](deploy/README.md#teams-in-the-web-interface).
 
-### Build and start
+### Build and start (standalone)
 
 ```bash
 bun run check:config
@@ -296,7 +317,7 @@ Configuration validation checks selected settings without connecting to Discord
 or Codex. `bun run start` starts the host using the existing UI build.
 `bun run dev` builds and starts in one command.
 
-For supervised operation, use the [deployment guide](deploy/README.md).
+The [supplied supervisor](.docs/fleet.md#service-startup-and-recovery) always enables Fleet.
 A foreground process started with `bun run start` will not restart itself after
 it exits.
 
@@ -396,21 +417,14 @@ questions to finish. New turns are refused meanwhile, while interrupts and appro
 working. If the work has not finished after 30 minutes, Shepherd keeps running and accepts
 new turns again.
 
-Deploy requires a clean checkout. It fetches `origin/main` by default, or the
-selected branch, checks out the fetched commit, and runs:
-
-```bash
-bun install --frozen-lockfile
-bun run check
-bun run check:config
-bun test --timeout 30000
-```
-
-If validation fails after changing commits, Shepherd attempts to restore the previous
-checkout and dependencies and rebuild its UI. Validation failure on the current
-commit leaves it selected without reinstalling or rebuilding it. Successful deployment
-requests a restart through the supervisor. The default timeout is 30 minutes per
-deployment command; override it with `SHEPHERD_DEPLOY_COMMAND_TIMEOUT_MS`.
+Deploy requires a clean checkout. It fetches `origin/main` by default or the
+selected branch, checks out the fetched commit in detached HEAD mode, installs
+locked dependencies, validates the build and configuration, and runs tests.
+[Deployment validation](deploy/README.md#updating) depends on the device role.
+If validation fails after switching commits, Shepherd attempts to restore the
+previous checkout, dependencies and build. A successful deploy requests a
+supervised restart. The default timeout is 30 minutes per command. Override
+it with `SHEPHERD_DEPLOY_COMMAND_TIMEOUT_MS`.
 
 Web displays running and checkout commits separately and attempts to resume the
 selected conversation after a web-initiated restart. Discord posts recovery
@@ -427,7 +441,12 @@ are not loaded. See the committed [environment templates](envs/) for available k
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check:config` | Validate selected runtime configuration without connecting |
+| `bun run service:run` | Start the supervised Fleet hub or worker |
+| `bun run service:status`, `bun run service:logs`, `bun run service:stop` | Inspect or stop the local supervisor |
+| `bun run fleet` | Run Fleet in the foreground |
+| `bun run fleet --check-config` | Verify Fleet role and configuration against local Tailscale status |
+| `bun run check:config` | Validate the configured mode without starting listeners |
+| `bun run check:server` | Compile the server and check test contracts without building the UI |
 | `bun run build` | Typecheck/build the UI and compile the server |
 | `bun run check` | Build and check test contracts |
 | `bun run test` | Run tests with a 30-second per-test timeout |
@@ -457,8 +476,9 @@ independent layers; their allowed dependencies are defined in the architecture g
 | `server/adapters/webhook/`, `server/signals/` | Local signal ingress and registered signal kinds |
 | `server/adapters/shared/` | Shared browser HTTP/SSE, assets, controls and history; surface presentation helpers |
 | `server/core/` | Conversations, workspaces, signals, lifecycle and surface services, in sub-layers; surfaces use it only through `surface_api.ts` |
-| `server/providers/` | Native Codex and Claude adapters, and support they share |
-| `server/ports/` | The provider port: what core needs from an agent |
+| `server/providers/` | Codex, Claude and Antigravity adapters and shared support |
+| `server/infrastructure/` | Tailscale discovery and local deployment commands |
+| `server/ports/` | Contracts for providers, Fleet discovery, deployment and storage |
 | `server/config/`, `server/storage/`, `envs/` | Configuration loading, provider identity bindings, and templates |
 | `shared/protocol/`, `schemas/` | Application contracts and generated provider schemas |
 | `deploy/` | Host setup, supervisors, and optional networking setup |
@@ -486,6 +506,7 @@ route lifetime, and delivery behavior.
 - [Antigravity parity matrix](.docs/antigravity-parity-matrix.md)
 - [Surface parity matrix](.docs/surface-parity-matrix.md)
 - [Surface selection and lifecycle](.docs/surface-launch.md)
+- [Fleet setup and operation](.docs/fleet.md)
 - [Web API and private access](.docs/web-api.md)
 - [Swarm workspace](.docs/web-teams.md)
 - [Web UI reference](.docs/web-ui.md)
@@ -494,7 +515,3 @@ route lifetime, and delivery behavior.
 - [Shared skills installation](.docs/shared-skills-location.md)
 - [Architecture](.docs/architecture.md)
 - [Documentation index](.docs/README.md)
-
-## Fleet
-
-Run `bun run service:run` on a configured hub or worker to start a detached tmux supervisor. Repeat after each reboot. Use `service:status`, `service:logs` and `service:stop` through `bun run` to manage it. See [Fleet integration](.docs/fleet.md) for private hub setup, headless nodes, Tailscale user authentication and device selection.

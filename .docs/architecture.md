@@ -58,7 +58,7 @@ composition registers the providers. Surfaces reach core only through its front 
 
 The contracts in `server/ports/` describe what Core and the adapters need from external systems.
 
-- `fleet.ts` defines the local device, peers and network updates. A null update revokes access.
+- `fleet.ts` defines the local device, peers and network updates. A null update revokes access. Its failure reason distinguishes missing status from rejected identity.
 - `deployment.ts` defines checkout, validation and rebuild operations.
 - `swarm_store.ts` defines how Core saves and retrieves team state.
 - `provider_session.ts`: a `Provider` per agent (history, catalog, `openSession`) and the
@@ -150,8 +150,7 @@ through its front door:
   watches workers before dispatch, and persists retry receipts. Runtime supplies
   the manager-tool bridge on web. Orchestration remains independent of browser
   contracts. See [web teams](web-teams.md).
-- **Web** (`adapters/web/server.ts`): configures the web surface directly with the
-  shared browser server. `adapters/shared/browser_*` owns the private loopback
+- **Web** (`adapters/web/server.ts`): uses the shared browser server on standalone hosts and Fleet hubs. Headless workers use the same API behind an outbound WebSocket. `adapters/shared/browser_*` owns the private loopback
   `/api`, asset serving, bounded SSE feed, history presentation with scoped image
   URLs, battery reading, and host controls. Callers import these modules directly;
   there are no forwarding modules at the old web paths. Live items use the same
@@ -159,6 +158,7 @@ through its front door:
 - **UI** (`ui/src/`): React, built by Vite, importing only the protocol. `chat-state.ts`
   reconciles history, live deltas and canonical completion; `timeline.ts` groups work and
   answers; `use-conversation.ts` owns reconnects and history refresh.
+  `fleet.ts` combines device catalogs and `api.ts` scopes browser requests to the selected device.
   The main App includes `ui/src/swarm/SwarmPanel.tsx`; its roster and worker
   inspector reuse the same conversation history and transport.
 - **Discord** (`adapters/discord/`): `bot.ts` (client and listeners), `message_ingress.ts`
@@ -176,8 +176,9 @@ See [web API](web-api.md), [web UI](web-ui.md) and the
 `server/infrastructure/tailscale.ts` runs the Tailscale CLI, validates identity
 and translates network status into `FleetDiscovery`. The runtime selects surfaces
 and policy in `runtime/fleet_environment.ts`. The local launcher supplies
-supervision separately. A worker started manually with `bun run fleet` exposes
-status only. A supervised worker can also accept restart and deploy requests.
+supervision separately. Both foreground and supervised workers handle conversations.
+For host controls, foreground workers expose status only. A supervised
+worker can also accept restart and deploy requests.
 
 The web adapter checks forwarded request metadata and passes the peer address
 to Core. It uses the coordinator to look up the current connection for a device

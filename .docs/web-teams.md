@@ -9,6 +9,10 @@ After a dispatch, the roster shows the task and status for its exact turn using
 worker history and live state. The worker inspector keeps the original assignment
 alongside the full conversation.
 
+A [Fleet worker](fleet.md) is a device. A Swarm worker is a delegated
+conversation. A team runs on the manager’s device, even when the dashboard
+is on another machine. Select the device when creating the manager.
+
 ## Architecture
 
 - `server/adapters/web/api.ts` composes one browser API with team routes and events.

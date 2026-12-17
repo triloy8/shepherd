@@ -7,9 +7,13 @@ approvals, structured agent questions, model/effort settings, usage, skills, and
 It does not expose arbitrary Codex RPC. See the [surface parity matrix](surface-parity-matrix.md)
 for implemented features and differences between surfaces.
 
+For a multi-device dashboard, start with [Fleet setup](fleet.md). Workers connect
+to this listener on the hub. Workers have
+no browser listener of their own.
+
 ## Enable explicitly
 
-Copy `envs/web.env.example` to `envs/web.env` and configure:
+For standalone web, copy `envs/web.env.example` to `envs/web.env` and configure:
 
 ```env
 SHEPHERD_WEB_PORT=8788
@@ -27,24 +31,29 @@ The listener is always `127.0.0.1`; there is no public bind option. Origins are 
 comma-separated list of exact browser origins, including scheme and any port,
 with no trailing slash or path. HTTPS is required except for loopback development
 origins such as `http://localhost:3000`. Wildcards are rejected. The listener’s
-actual loopback origins are automatically allowed for local UI use. Remote browser origins must be explicitly configured, including when
-same-origin. Request Host must match a local or configured origin’s host;
+actual loopback origins are automatically allowed for local UI use. Standalone remote origins must be configured explicitly.
+Fleet replaces that list with the hub’s HTTPS MagicDNS origin after validating
+the web settings. Request Host must match a local or configured origin’s host;
 forwarded headers do not override this. CORS is not authentication.
 
 ## Private access and trust
 
-There is no application authentication or token. Network reachability grants full
-operator access: listing stored threads, choosing workspaces, submitting agent
-work under host policy, and answering approvals or user questions. Local processes on the host and
-all clients allowed to reach the endpoint share this access and navigation state.
-There is no per-user authorization or isolation.
+Shepherd has no browser login or API token. Local processes on the hub are
+trusted. Authorized operators share navigation state and can read history,
+submit work under the target device’s policy, answer approvals and use
+available host controls.
 
-Tailscale and its access policy are the remote access boundary. Restrict access
-to the intended operator clients and expose the API only with private Serve,
-never Funnel or a public reverse proxy. Shepherd does not verify Tailscale identity
-headers or enforce tailnet policy itself. Browser origin checks reject disallowed
-origins before any operation, but non-browser clients can omit or forge Origin;
-these checks do not replace network access control.
+- **Standalone web** relies on network access controls. Every client that can
+  reach the listener can act as an operator.
+- **Fleet** additionally checks remote requests against the Tailscale network
+  map. The hub expects its own MagicDNS host, HTTPS forwarding and a single
+  client IP supplied by private Serve. The IP must identify an eligible
+  same-owner device. Direct loopback requests must omit forwarding headers.
+  See [membership and recovery](fleet.md#discovery-and-access-failures).
+
+In both modes, restrict access to trusted devices through tailnet policy.
+Use private Serve directly to loopback. Never use Funnel or a public proxy.
+Host and Origin checks cannot authenticate non-browser clients.
 
 For remote access, use an already authenticated Tailscale host and client. From
 the host checkout, the managed Tailscale CLI can proxy the loopback API privately:
@@ -64,9 +73,31 @@ To remove this HTTPS listener, use `./deploy/ubuntu/tailscale.sh cli serve
 See [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) and
 [CLI syntax](https://tailscale.com/docs/reference/tailscale-cli/serve).
 
-A merge or redeploy alone leaves the existing Discord-only selection intact.
+A standalone deployment preserves its configured surface selection.
 Tailscale authentication and daemon supervision remain independent of Shepherd's
 lifecycle. Origin configuration changes take effect at the next host restart.
+
+## Fleet routes
+
+Use the hub origin for every request. Paths in this table include `/api`.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /api/fleet` | Returns `hostName` and connected workers in `devices`, each with `id` and `name`. Standalone hosts return 404. |
+| `GET /api/fleet/connect` | Worker WebSocket upgrade. Requires a recognized worker and rejects browser Origin headers. A duplicate connection returns 409. |
+| `/api/fleet/:deviceId/…` | Forwards supported requests to the connected worker by roster ID. For example, `GET /api/fleet/:deviceId/threads` lists that worker’s chats. |
+
+Unprefixed requests such as `GET /api/threads` stay on the hub. Worker
+routes include conversations and their streams, threads, models, providers,
+teams, read-only usage limits and host status. Only supervised workers accept
+host actions. Battery and account reset stay local. An offline worker returns
+503 without forwarding to another device. Check history before resending
+a write if the response was lost.
+
+A rejected operator gets 403. When discovery cannot verify membership,
+remote requests with valid forwarding metadata receive 503 with `fleet_unavailable` and
+`Retry-After: 10`. Reconnect reads and streams after recovery. Never replay
+a mutation automatically.
 
 ## HTTP contract
 
@@ -221,7 +252,7 @@ Thread state exposes the same session capabilities. `skills` controls discovery;
 selection are independent of catalog support. Flags describe adapter support, while
 model capabilities constrain the selected model. Missing catalog metadata remains unknown.
 Unsupported operations/settings produce `422 unsupported_provider_operation` before execution.
-The web create, resume and fork routes use the host's `SHEPHERD_POLICY`; they do
+The web create, resume and fork routes use the execution device’s `SHEPHERD_POLICY`; they do
 not accept a per-request `policy` (the shared internal thread API does; see
 [provider adapters](provider-abstraction.md#configuration-and-persistence)). Thread state reports `policy` as the provider profile
 and its restrictions, or null when the agent uses its own defaults. Native policy spellings,
@@ -352,6 +383,10 @@ Rename accepts a non-empty trimmed name of at most 200 characters. Archive
 uses the shared archive operation, then closes the handle's streams and removes
 its web navigation state. It does not delete stored history. Restore uses the
 opaque stored thread ID and does not require creating a web handle first.
+Encode the ID once as a URL segment, for example with `encodeURIComponent`.
+The route accepts plain and provider-scoped IDs up to 256 decoded characters.
+Malformed or double-encoded IDs return 400. A read-only Swarm worker returns
+403 with `worker_read_only`.
 
 Fork creates a new handle using the source handle's selected project and the
 shared fork operation. It returns the new handle without detaching or changing

@@ -6,6 +6,19 @@ the HTTP and event contract, limits, and error codes are in [Web API](web-api.md
 the UI uses only that API. Differences from Discord are in the
 [surface parity matrix](surface-parity-matrix.md).
 
+## Fleet devices
+
+The [Fleet dashboard](fleet.md) combines the hub and connected workers in
+**Active** and **Archived**. With multiple devices, each row shows the
+machine name and agent. Choose a device in **New conversation** to use that
+device’s providers and project paths. Opening an existing conversation selects
+its owner. A disconnected worker’s chats never run on the hub as a fallback.
+
+The browser polls the roster every five seconds. During a temporary discovery
+failure it shows a retry notice and retains the loaded list. After recovery it
+refreshes the catalog even if the device list is unchanged. Check the owning
+device’s history before retrying an interrupted submission.
+
 ## Transcript, work, and images
 
 Assistant answers appear in the transcript. Tool calls, interim progress messages, and other work
@@ -85,9 +98,11 @@ asks for confirmation, clears the local selection and detaches the web handle;
 it does not delete history. Archive and fork are disabled during active work or
 pending approvals, with the same check enforced by the API.
 
-The sidebar has Active and Archived views. Archived rows offer Restore; restoring
-returns to Active without automatically attaching the restored thread. Select it
-to resume normally. Pagination and delayed responses are scoped to the chosen
+The sidebar has Active and Archived views. Choose **Restore** on an
+archived row to return to Active. Select the restored chat there to resume it.
+If the request fails, the error appears inside the open drawer. Retry there
+or refresh the conversation list to clear the error.
+Pagination and delayed responses are scoped to the chosen
 view so switching filters cannot mix lists. The currently open conversation keeps
 its title while browsing the other view. Other clients sharing an archived handle
 will need to refresh and restore/resume it before sending again.
@@ -214,7 +229,9 @@ pending. Discord `!rollback` is retired with a notice pointing to this web actio
 
 The sidebar’s **Host controls** opens host status, running and checkout commits,
 remote refs, restart, and deploy. These controls work without selecting a conversation.
-Both actions require confirmation because they affect every surface. Leave the
+In Fleet, use the device selector to confirm the target independently of
+the open chat. Foreground workers expose status only. Both actions require
+confirmation because they affect every surface on the selected device. Leave the
 branch blank for stable main or enter a preview branch; deploy main to return to
 stable. Either may be started while agents work. A restart, and a deploy once it
 validates, waits for running turns, background tasks and pending approvals, showing
@@ -230,9 +247,9 @@ session storage and continues checking after closing the dialog or reloading the
 page. It never automatically resends a lost request. An unknown outcome requires
 checking status before explicitly requesting another action.
 
-When instance identity changes, the UI refreshes status and attempts to resume the
-selected stored conversation through the existing API. Drafts in the current page
-remain keyed by thread. Resume failures remain visible and the saved selection is
+When the selected device restarts, the UI attempts to resume its open
+conversation. Restarting another device refreshes the list and leaves the
+open chat in place. Drafts in the current page are keyed by device and thread. Resume failures remain visible and the saved selection is
 retained for manual recovery. Check running/checkout commits to verify a deployment:
 restart alone does not establish success. Detailed operation logs are not persisted
 across host restarts; full output remains in host logs.

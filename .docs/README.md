@@ -44,7 +44,7 @@ Surfaces:
 
 Operations:
 
-- [Deployment](../deploy/README.md) — Ubuntu chroot provisioning, private Serve, updates and manual recovery.
+- [Deployment](../deploy/README.md) — Linux and chroot fleet provisioning hub, bootstrap script, private Serve, updates, and manual recovery.
 - [Surface launch and lifecycle](surface-launch.md) — selection, shared host
   ownership, adapter health, and startup/shutdown.
 - [Shared skills installation](shared-skills-location.md) — host setup, discovery

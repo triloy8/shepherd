@@ -5,8 +5,8 @@ Shepherd's generic `github` and `playwright-cli` skills are maintained in
 installed at `~/.agents/skills`. Shepherd no longer vendors these skills.
 Project-specific skills remain in their project repositories.
 
-This guide covers the host deployment launched from `~/shepherd`; Docker is out of
-scope. The one-time move from vendored skills is archived in
+This guide covers the host deployment launched from `~/shepherd`.
+The one-time move from vendored skills is archived in
 [shared skills migration](archive/shared-skills-migration.md).
 
 ## Install

@@ -476,12 +476,11 @@ additions alone do not create new Discord or web controls.
 
 ## Deployment version
 
-Ubuntu setup, Docker, and Compose default to **Codex CLI 0.177.1**, matching
-the generated schema baseline. Ubuntu setup and the Docker build verify the
-installed executable reports the requested version. An explicit `CODEX_VERSION`
-override selects a different protocol baseline.
+The Linux bootstrap script (`deploy/bootstrap.sh`) defaults to **Codex CLI 0.177.1**, matching
+the generated schema baseline, and verifies that the installed executable reports the
+requested version. An explicit `CODEX_VERSION` override selects a different protocol baseline.
 
 A Shepherd source deploy updates the checkout and its project dependencies.
-On Ubuntu, update the host Codex CLI separately and restart Shepherd so it
-starts a fresh app server with the updated executable. Rebuild and recreate
-container deployments to pick up the new package. See the [deployment guide](../deploy/README.md#updating).
+Update the host Codex CLI separately (for example by rerunning `deploy/bootstrap.sh --no-start`
+or updating `@openai/codex` globally) and restart Shepherd so it starts a fresh app server with
+the updated executable. See the [deployment guide](../deploy/README.md).

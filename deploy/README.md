@@ -1,6 +1,22 @@
 # Shepherd Linux & Chroot Fleet Deployment
 
-Shepherd runs natively on Linux (including rooted Android Ubuntu chroots) and is supervised by `tmux` over a private Tailscale mesh. Docker is not used.
+Shepherd runs natively on Linux (including rooted Android Ubuntu chroots) and is supervised by `tmux` over a private Tailscale mesh.
+
+## How It Works
+
+Everything in `deploy/` is built around a simple two-part flow over your private Tailscale network (no SSH, no extra passwords):
+
+- **`shepherd-host` (your hub)** runs a lightweight Bun provisioning server (`bun run deploy:hub`) whenever you want to onboard or sync a device.
+- **Any new Linux or chrooted Linux device** joins your Tailscale network with an **untagged** personal auth key, fetches `bootstrap.sh` from your hub, and automatically installs dependencies, pulls predefined envs and skills/symlinks, and starts the `tmux` supervisor.
+
+### Security Model
+
+- **No SSH is ever enabled** (`--ssh` is never passed).
+- **Nothing is exposed to the public internet:**
+  - On standard Linux, `deploy/hub/server.ts` binds **only** to `shepherd-host`'s Tailscale IP (`100.x.y.z:8789`).
+  - On **chrooted Linux** (userspace Tailscale where `100.x.y.z` is not a kernel interface), it automatically falls back to `127.0.0.1:8789` and prints the private `./deploy/tailscale.sh cli serve --bg --https=8789 http://127.0.0.1:8789` command.
+- **Tailscale identity is the authentication:** Every request checks the caller's IP (or Tailscale Serve's `x-forwarded-for` header on loopback) against your local Tailscale network map. Only devices owned by **your personal Tailscale user ID** receive `200`; everything else receives `403 Forbidden`.
+- **Strict allowlist:** The hub only ever serves `envs/common.env`, `~/.agents/skills/github/local.env`, `~/.codex/auth.json`, and `~/.config/gh/hosts.yml` (never SSH keys or `~/.local/state/tailscale`). Set `SHEPHERD_PROVISION_SYNC_AUTH=false` to skip syncing auth files altogether.
 
 ## Layout
 
@@ -121,6 +137,13 @@ bun run test
 bun run service:run
 bun run service:status
 ```
+
+### Day-to-Day Usage
+
+- **Stop the hub when you're done onboarding:** Press `Ctrl-C` on `bun run deploy:hub` — it does not need to stay running for Fleet to operate.
+- **Re-sync `envs/common.env` after edits:** Start `bun run deploy:hub` on `shepherd-host` and re-run the same `bootstrap.sh` one-liner on any device. It is idempotent: it updates `envs/common.env`, preserves existing local skills and auth files (unless `--force-auth` is passed), and keeps your running checkout intact.
+- **Headless Claude Code subscription auth:** Run `claude setup-token` once on `shepherd-host` and put `CLAUDE_CODE_OAUTH_TOKEN=...` in `envs/common.env` (with `CLAUDE_AUTH_MODE=subscription`). Every bootstrapped device inherits it automatically.
+- **After a reboot or chroot restart:** Re-enter Linux and run `bun run service:run`. When chroot Tailscale is enabled (`~/.local/state/tailscale/enabled`), `manage.sh` starts `deploy/tailscale.sh` automatically.
 
 ### Hub Provisioning Options
 

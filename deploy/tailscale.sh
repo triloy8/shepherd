@@ -43,8 +43,40 @@ install() (
   fi
   "${BIN_DIR}/tailscale" version
   touch "${STATE_DIR}/enabled"
-  echo "Tailscale enabled for host startup. Run: ${SCRIPT_PATH} login"
+  echo "Tailscale enabled for host startup. Run: ${SCRIPT_PATH} login [--hostname=shepherd-<name>] [--authkey=tskey-auth-...]"
 )
+
+login() {
+  local hostname="${SHEPHERD_TAILSCALE_HOSTNAME:-shepherd-host}"
+  local authkey="${TAILSCALE_AUTHKEY:-}"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --hostname=*) hostname="${1#*=}" ;;
+      --hostname) shift; hostname="${1:-}" ;;
+      --authkey=*) authkey="${1#*=}" ;;
+      --authkey) shift; authkey="${1:-}" ;;
+      *) echo "usage: $0 login [--hostname=shepherd-<name>] [--authkey=tskey-auth-...]" >&2; return 2 ;;
+    esac
+    shift
+  done
+  if [[ ! "${hostname}" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+    echo "invalid Tailscale hostname: ${hostname}" >&2
+    return 2
+  fi
+  [[ -f "${STATE_DIR}/enabled" ]] || { echo "run $0 install first" >&2; return 1; }
+  "${SCRIPT_PATH}" start
+  local ready=false attempt
+  for ((attempt=0; attempt<30; attempt++)); do
+    if cli status --json >/dev/null 2>&1; then ready=true; break; fi
+    sleep 1
+  done
+  [[ "${ready}" = true ]] || { echo "Tailscale did not start; run $0 logs" >&2; return 1; }
+  local -a args=(up "--hostname=${hostname}" --accept-dns=false --accept-routes=false --timeout=60s)
+  if [[ -n "${authkey}" ]]; then
+    args+=("--authkey=${authkey}")
+  fi
+  cli "${args[@]}"
+}
 
 binaries
 case "${1:-status}" in
@@ -80,17 +112,7 @@ case "${1:-status}" in
       sleep 5
     done
     ;;
-  login)
-    [[ -f "${STATE_DIR}/enabled" ]] || { echo "run $0 install first" >&2; exit 1; }
-    "${SCRIPT_PATH}" start
-    ready=false
-    for ((attempt=0; attempt<30; attempt++)); do
-      if cli status --json >/dev/null 2>&1; then ready=true; break; fi
-      sleep 1
-    done
-    [[ "${ready}" = true ]] || { echo "Tailscale did not start; run $0 logs" >&2; exit 1; }
-    cli up --hostname=shepherd-host --accept-dns=false --accept-routes=false --timeout=60s
-    ;;
+  login) shift; login "$@" ;;
   stop)
     if tmux has-session -t "=${SESSION_NAME}" 2>/dev/null; then
       tmux kill-session -t "=${SESSION_NAME}"

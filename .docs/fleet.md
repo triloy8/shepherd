@@ -50,8 +50,8 @@ private Serve once. Substitute the configured `SHEPHERD_WEB_PORT` if needed.
 tailscale serve --bg http://127.0.0.1:8788
 ```
 
-For the repository-managed Ubuntu daemon, replace `tailscale` in these
-commands with `bash deploy/ubuntu/tailscale.sh cli`. The hub uses its own
+For the repository-managed chroot daemon, replace `tailscale` in these
+commands with `bash deploy/tailscale.sh cli`. The hub uses its own
 HTTPS MagicDNS origin automatically. Keep an existing correct mapping.
 
 On WSL, use the Windows Tailscale installation. Verify `tailscale.exe status --json` works from Linux. The runtime checks the standard Windows installation path, then PATH. Elsewhere it uses the repository's managed socket if present or the system CLI. Set `SHEPHERD_TAILSCALE_BIN` to an executable path if needed. No Tailscale API key is required.

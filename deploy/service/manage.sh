@@ -49,7 +49,7 @@ if [[ -z "$pid" ]]; then
   command -v flock >/dev/null || { echo "Shepherd requires flock." >&2; exit 1; }
   # Only start the optional, separately managed userspace daemon when enabled.
   if [[ -f "$HOME/.local/state/tailscale/enabled" ]]; then
-    network="$project/deploy/ubuntu/tailscale.sh"
+    network="$project/deploy/tailscale.sh"
     "$network" start
     for ((i=0; i<30; i++)); do
       if "$network" cli status --json >/dev/null 2>&1; then break; fi

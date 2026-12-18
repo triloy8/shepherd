@@ -11,6 +11,7 @@
     "service:stop": "bash deploy/service/manage.sh stop",
     "service:status": "bash deploy/service/manage.sh status",
     "service:logs": "bash deploy/service/manage.sh logs",
+    "deploy:hub": "bun run deploy/hub/server.ts",
     "fleet": "bun run server/main.ts --fleet",
     "dev": "bun run build && bun run start",
     "build:bin": "bun run build:ui && bun run scripts/build-binary.ts",

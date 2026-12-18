@@ -59,8 +59,8 @@ For remote access, use an already authenticated Tailscale host and client. From
 the host checkout, the managed Tailscale CLI can proxy the loopback API privately:
 
 ```bash
-./deploy/ubuntu/tailscale.sh cli serve --bg http://127.0.0.1:8788
-./deploy/ubuntu/tailscale.sh cli serve status
+./deploy/tailscale.sh cli serve --bg http://127.0.0.1:8788
+./deploy/tailscale.sh cli serve status
 ```
 
 Use the HTTPS URL printed by Serve, and allow access only to the intended tailnet
@@ -68,7 +68,7 @@ members through tailnet policy. No API token is needed. Serve may
 prompt to enable HTTPS for the tailnet. This is an explicit operator step:
 Shepherd startup and `!deploy` do not configure Serve. Check existing Serve
 configuration before assigning its root route. Do not enable Funnel for this API.
-To remove this HTTPS listener, use `./deploy/ubuntu/tailscale.sh cli serve
+To remove this HTTPS listener, use `./deploy/tailscale.sh cli serve
 --https=443 off` after checking status and ensuring no other route depends on it.
 See [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) and
 [CLI syntax](https://tailscale.com/docs/reference/tailscale-cli/serve).

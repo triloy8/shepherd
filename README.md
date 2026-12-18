@@ -40,10 +40,10 @@ Install these on the host:
 - GitHub CLI (`gh`), authenticated when using GitHub projects or deployment.
 - A process supervisor for remote restart/deploy. The supplied launcher uses tmux.
 
-The [Ubuntu setup script](deploy/ubuntu/setup.sh) installs host dependencies and
-pins a Codex CLI version. See the [deployment guide](deploy/README.md) for the
-supplied launcher and boot setup. Docker files are available as
-[`Dockerfile`](Dockerfile) and [`compose.yaml`](compose.yaml) for compatible hosts.
+The [Linux bootstrap script](deploy/bootstrap.sh) and [provisioning hub](deploy/hub/server.ts)
+install host dependencies, pin the Codex CLI version, sync predefined envs and
+shared skills, and launch the tmux supervisor. See the [deployment guide](deploy/README.md)
+for onboarding and chroot Tailscale setup.
 
 ## Fleet
 

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // Explicit bounds also support deployment from an older runner using bare bun test.
-const script = resolve("deploy/ubuntu/tailscale.sh");
+const script = resolve("deploy/tailscale.sh");
 function fixture() {
   const home = mkdtempSync(join(tmpdir(), "shepherd-tailscale-"));
   const bin = join(home, "bin");
@@ -71,6 +71,22 @@ test("explicit login uses the private socket and disables DNS and route acceptan
     expect(f.run("login").exitCode).toBe(0);
     const calls = readFileSync(join(f.home, "cli.calls"), "utf8");
     expect(calls).toContain(`--socket=${f.state}/tailscaled.sock up --hostname=shepherd-host --accept-dns=false --accept-routes=false --timeout=60s`);
+    expect(calls).not.toContain("--ssh");
+  } finally { f.cleanup(); }
+}, 30_000);
+test("login supports custom worker hostname and untagged auth key without enabling ssh", () => {
+  const f = fixture(); try {
+    writeFileSync(join(f.state, "enabled"), "");
+    expect(f.run("login", "--hostname=shepherd-worker1", "--authkey=tskey-auth-test").exitCode).toBe(0);
+    const calls = readFileSync(join(f.home, "cli.calls"), "utf8");
+    expect(calls).toContain(`--socket=${f.state}/tailscaled.sock up --hostname=shepherd-worker1 --accept-dns=false --accept-routes=false --timeout=60s --authkey=tskey-auth-test`);
+    expect(calls).not.toContain("--ssh");
+  } finally { f.cleanup(); }
+}, 30_000);
+test("login rejects invalid hostnames", () => {
+  const f = fixture(); try {
+    writeFileSync(join(f.state, "enabled"), "");
+    expect(f.run("login", "--hostname=BAD_HOST!").exitCode).toBe(2);
   } finally { f.cleanup(); }
 }, 30_000);
 test("supervisor restarts a failed daemon and exits when disabled", () => {

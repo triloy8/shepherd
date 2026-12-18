@@ -91,8 +91,8 @@ export function statusCommand(env: Environment, kernel = release()): string[] {
     const windows = "/mnt/c/Program Files/Tailscale/tailscale.exe";
     return [existsSync(windows) ? windows : "tailscale.exe", ...args];
   }
-  if (existsSync(join(homedir(), ".local/state/tailscale/tailscaled.sock")) && existsSync("deploy/ubuntu/tailscale.sh"))
-    return ["bash", "deploy/ubuntu/tailscale.sh", "cli", ...args];
+  if (existsSync(join(homedir(), ".local/state/tailscale/tailscaled.sock")) && existsSync("deploy/tailscale.sh"))
+    return ["bash", "deploy/tailscale.sh", "cli", ...args];
   return ["tailscale", ...args];
 }
 

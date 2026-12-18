@@ -46,6 +46,22 @@ export function selectBindAddress(addresses: readonly string[]): string {
   throw new Error("No valid Tailscale IP address found for this host.");
 }
 
+export function isLoopbackIp(address: string | null): boolean {
+  return address === "127.0.0.1" || address === "::1";
+}
+
+export function resolveClientIp(request: Request, socketAddress: string | null): { ip: string | null; local: boolean } {
+  const peerIp = normalizeIp(socketAddress);
+  if (!peerIp) return { ip: null, local: false };
+  if (isLoopbackIp(peerIp)) {
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (!forwarded) return { ip: peerIp, local: true };
+    const first = forwarded.split(",")[0]?.trim();
+    return { ip: normalizeIp(first), local: false };
+  }
+  return { ip: peerIp, local: false };
+}
+
 export function isAuthorizedPeerIp(view: FleetView, clientIp: string | null): boolean {
   if (!clientIp) return false;
   if (view.self.addresses.includes(clientIp)) return true;
@@ -125,10 +141,10 @@ export function createProvisionHandler(options: {
       return new Response("Method Not Allowed\n", { status: 405 });
     }
 
-    const clientIp = normalizeIp(clientAddress);
+    const resolved = resolveClientIp(request, clientAddress);
     let view: FleetView | null;
     try {
-      view = await authorize(clientIp);
+      view = resolved.local ? await currentView(false) : await authorize(resolved.ip);
     } catch {
       return new Response("Tailscale discovery unavailable\n", { status: 503 });
     }
@@ -182,10 +198,14 @@ export async function startProvisionHub(options: ProvisionHubOptions = {}) {
   const readView = options.readView ?? (() => readNetwork(process.env));
 
   const initialView = await readView();
-  const bindAddress = selectBindAddress(initialView.self.addresses);
-  const hubUrl = `http://${bindAddress}:${port}`;
+  const tailscaleIp = selectBindAddress(initialView.self.addresses);
+  const directHubUrl = `http://${tailscaleIp}:${port}`;
+  const serveHubUrl = `${initialView.self.origin}:${port}`;
 
-  const handle = createProvisionHandler({
+  let bindAddress = tailscaleIp;
+  let hubUrl = directHubUrl;
+  let userspaceFallback = false;
+  let handle = createProvisionHandler({
     projectDir,
     homeDir,
     hubUrl,
@@ -194,25 +214,60 @@ export async function startProvisionHub(options: ProvisionHubOptions = {}) {
     readView,
   });
 
-  const server = Bun.serve({
-    hostname: bindAddress,
-    port,
-    fetch(request, srv) {
-      const ip = srv.requestIP(request)?.address ?? null;
-      return handle(request, ip);
-    },
-  });
+  let server: ReturnType<typeof Bun.serve>;
+  try {
+    server = Bun.serve({
+      hostname: bindAddress,
+      port,
+      fetch(request, srv) {
+        const ip = srv.requestIP(request)?.address ?? null;
+        return handle(request, ip);
+      },
+    });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code !== "EADDRNOTAVAIL") throw error;
+    // Userspace networking (chroot) has no kernel Tailscale interface; bind loopback for private Tailscale Serve.
+    userspaceFallback = true;
+    bindAddress = "127.0.0.1";
+    hubUrl = serveHubUrl;
+    handle = createProvisionHandler({
+      projectDir,
+      homeDir,
+      hubUrl,
+      skillsRepo,
+      syncAuth,
+      readView,
+    });
+    server = Bun.serve({
+      hostname: bindAddress,
+      port,
+      fetch(request, srv) {
+        const ip = srv.requestIP(request)?.address ?? null;
+        return handle(request, ip);
+      },
+    });
+  }
 
-  return { server, bindAddress, port, hubUrl, hubName: initialView.self.name };
+  return { server, bindAddress, port, hubUrl, hubName: initialView.self.name, userspaceFallback };
 }
 
 if (import.meta.main) {
-  const { bindAddress, port, hubUrl, hubName } = await startProvisionHub();
-  console.log(`Shepherd provisioning hub (${hubName}) listening on ${hubUrl} (Tailscale IP only)`);
-  console.log(`Bind address: ${bindAddress}:${port}`);
-  console.log();
-  console.log("On a new Linux / chroot device already on your tailnet:");
-  console.log(`  curl -fsSL ${hubUrl}/bootstrap.sh | bash -s -- --name <device-name>`);
+  const { bindAddress, port, hubUrl, hubName, userspaceFallback } = await startProvisionHub();
+  if (userspaceFallback) {
+    console.log(`Shepherd provisioning hub (${hubName}) listening on http://${bindAddress}:${port} (userspace Tailscale mode)`);
+    console.log("Expose privately over Tailscale Serve (never Funnel):");
+    console.log(`  ./deploy/tailscale.sh cli serve --bg --https=${port} http://127.0.0.1:${port}`);
+    console.log();
+    console.log("Then on a new Linux / chroot device on your tailnet:");
+    console.log(`  curl -fsSL ${hubUrl}/bootstrap.sh | bash -s -- --name <device-name>`);
+  } else {
+    console.log(`Shepherd provisioning hub (${hubName}) listening on ${hubUrl} (Tailscale IP only)`);
+    console.log(`Bind address: ${bindAddress}:${port}`);
+    console.log();
+    console.log("On a new Linux / chroot device already on your tailnet:");
+    console.log(`  curl -fsSL ${hubUrl}/bootstrap.sh | bash -s -- --name <device-name>`);
+  }
   console.log();
   console.log("Press Ctrl-C to stop.");
 }

@@ -20,7 +20,7 @@ cd ~/shepherd
 bun run deploy:hub
 ```
 
-The server binds **only** to `shepherd-host`'s Tailscale IP (default port `8789`, configurable via `SHEPHERD_PROVISION_PORT`) and verifies every caller against your personal Tailscale user ID. Nothing is exposed to the public internet, and SSH is never enabled.
+The server binds **only** to `shepherd-host`'s Tailscale IP (default port `8789`, configurable via `SHEPHERD_PROVISION_PORT`) and verifies every caller against your personal Tailscale user ID. On chrooted Linux in userspace Tailscale mode (where no kernel Tailscale interface exists), it automatically binds `127.0.0.1:8789` and prints the private `./deploy/tailscale.sh cli serve --bg --https=8789 http://127.0.0.1:8789` command. Nothing is exposed to the public internet, and SSH is never enabled.
 
 ### Step B — Join Tailscale on the new device (no SSH)
 

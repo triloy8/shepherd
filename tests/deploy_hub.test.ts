@@ -9,6 +9,7 @@ import {
   isAuthorizedPeerIp,
   normalizeIp,
   renderBootstrapScript,
+  resolveClientIp,
   selectBindAddress,
 } from "../deploy/hub/server.js";
 
@@ -166,6 +167,25 @@ test("provision handler enforces Tailscale peer identity and refreshes on miss",
     // Non-GET requests are rejected.
     const postRes = await handle(new Request("http://100.64.0.10:8789/bundle", { method: "POST" }), "100.64.0.33");
     expect(postRes.status).toBe(405);
+
+    // Loopback with x-forwarded-for (Tailscale Serve in chroot userspace mode) verifies the forwarded peer IP.
+    const serveOk = await handle(
+      new Request("http://127.0.0.1:8789/health", { headers: { "x-forwarded-for": "100.64.0.33" } }),
+      "127.0.0.1",
+    );
+    expect(serveOk.status).toBe(200);
+
+    const serveDenied = await handle(
+      new Request("http://127.0.0.1:8789/health", { headers: { "x-forwarded-for": "10.0.0.99" } }),
+      "127.0.0.1",
+    );
+    expect(serveDenied.status).toBe(403);
+
+    // Direct loopback without x-forwarded-for is trusted locally.
+    expect(resolveClientIp(new Request("http://127.0.0.1:8789/health"), "127.0.0.1")).toEqual({
+      ip: "127.0.0.1",
+      local: true,
+    });
   } finally {
     ws.cleanup();
   }

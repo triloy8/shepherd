@@ -368,6 +368,60 @@ install_shared_skills() {
   link_antigravity_skills
 }
 
+link_rule_file() {
+  local src="$1"
+  local dest="$2"
+  local src_target
+  src_target="$(realpath -- "${src}")"
+
+  if [[ -L "${dest}" ]]; then
+    local existing_target
+    existing_target="$(realpath -- "${dest}" 2>/dev/null || true)"
+    if [[ "${existing_target}" == "${src_target}" ]]; then
+      return 0
+    fi
+    echo "Warning: ${dest} points elsewhere (${existing_target:-broken}); preserving it." >&2
+    return 0
+  elif [[ -f "${dest}" ]]; then
+    if cmp -s -- "${src_target}" "${dest}"; then
+      rm -f -- "${dest}"
+    else
+      echo "Warning: ${dest} differs from ${src_target}; preserving it." >&2
+      return 0
+    fi
+  elif [[ -e "${dest}" ]]; then
+    echo "Warning: ${dest} exists and is not a regular file; preserving it." >&2
+    return 0
+  fi
+
+  mkdir -p -- "$(dirname -- "${dest}")"
+  ln -sT -- "${src_target}" "${dest}"
+}
+
+link_provider_rules() {
+  local rules_root="${SHEPHERD_PROJECT_DIR}/deploy/rules"
+  if [[ ! -d "${rules_root}" ]]; then
+    return 0
+  fi
+
+  local agy_rules_src="${rules_root}/antigravity"
+  local agy_rules_dest="${HOME}/.gemini/config/rules"
+  if [[ -d "${agy_rules_src}" ]]; then
+    shopt -s nullglob
+    local rule_file
+    for rule_file in "${agy_rules_src}"/*.md; do
+      link_rule_file "${rule_file}" "${agy_rules_dest}/$(basename -- "${rule_file}")"
+    done
+    shopt -u nullglob
+  fi
+
+  local codex_agents_src="${rules_root}/codex/AGENTS.md"
+  local codex_home="${CODEX_HOME:-${HOME}/.codex}"
+  if [[ -f "${codex_agents_src}" ]]; then
+    link_rule_file "${codex_agents_src}" "${codex_home}/AGENTS.md"
+  fi
+}
+
 print_login_checklist() {
   echo
   echo "Provisioning complete."
@@ -397,6 +451,7 @@ prepare_checkout
 setup_tailscale
 sync_from_hub
 install_shared_skills
+link_provider_rules
 
 if [[ "${START_SERVICE}" = true ]]; then
   cd "${SHEPHERD_PROJECT_DIR}"

@@ -98,8 +98,9 @@ provider contract. **Deferred** means the control is unavailable in this release
   requirement to stage changes, commit, push, or open a pull request. Perform
   those actions when the user requests them. Keep agent attribution and
   co-author trailers out of commit messages and pull requests. The local
-  Antigravity setup uses `~/.gemini/config/rules/git-contributions.md` for this
-  rule. Shepherd's existing Swarm workspace isolation uses an owner/repo project.
+  Antigravity setup symlinks `~/.gemini/config/rules/git-contributions.md` from
+  `deploy/rules/antigravity/git-contributions.md` via `deploy/bootstrap.sh`.
+  Shepherd's existing Swarm workspace isolation uses an owner/repo project.
   [Google's rules guide](https://antigravity.google/docs/rules/) ·
   [Shepherd Swarm workspaces](web-teams.md)
 - **Permissions and process exit.** `SHEPHERD_POLICY=bypass` launches

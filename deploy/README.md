@@ -22,6 +22,7 @@ Everything in `deploy/` is built around a simple two-part flow over your private
 
 - `deploy/hub/server.ts` — Provisioning hub (`bun run deploy:hub`) that binds strictly to your hub's Tailscale IP and serves `bootstrap.sh`, predefined `envs/common.env`, and optional synced auth/skills configuration to devices owned by your personal Tailscale account.
 - `deploy/bootstrap.sh` — Single-command installer for any new Linux or chrooted Linux device.
+- `deploy/rules/` — Git-tracked provider rules symlinked by `bootstrap.sh` (`antigravity/*.md` → `~/.gemini/config/rules/`, `codex/AGENTS.md` → `~/.codex/AGENTS.md`).
 - `deploy/tailscale.sh` — Zero-root userspace Tailscale supervisor in `tmux` (for chrooted Linux without systemd/TUN). Never enables `--ssh`.
 - `deploy/service/` — Detached `tmux` supervisor (`bun run service:run | stop | status | logs`) used by both the hub and fleet workers.
 
@@ -66,7 +67,7 @@ curl -fsSL http://100.x.y.z:8789/bootstrap.sh | bash -s -- --name <name>
 1. Installs missing base packages (`curl`, `git`, `gh`, `tmux`, `unzip`, `flock`), `bun`, and pinned `@openai/codex`.
 2. Clones (or updates) `~/shepherd` and runs `bun install --frozen-lockfile`.
 3. Pulls your predefined `envs/common.env` (`chmod 600`) and optional synced auth files (`.codex/auth.json`, `.config/gh/hosts.yml`) from the hub.
-4. Clones `triloy8/shepherd-skills` into `~/.agents/skills`, syncs `github/local.env` (`chmod 600`), and creates the `~/.claude/skills` and `~/.gemini/config/skills` symlinks.
+4. Clones `triloy8/shepherd-skills` into `~/.agents/skills`, syncs `github/local.env` (`chmod 600`), creates the `~/.claude/skills` and `~/.gemini/config/skills` symlinks, and symlinks `deploy/rules/` into `~/.gemini/config/rules/` and `~/.codex/AGENTS.md`.
 5. Starts the detached `tmux` supervisor (`bun run service:run`).
 6. Prints only any remaining manual subscription logins (for example `agy acp --login` if Antigravity is installed).
 

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FleetView } from "../server/ports/fleet.js";
@@ -188,5 +189,54 @@ test("provision handler enforces Tailscale peer identity and refreshes on miss",
     });
   } finally {
     ws.cleanup();
+  }
+});
+
+test("bootstrap link_provider_rules symlinks Antigravity and Codex rules idempotently and preserves custom files", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "shepherd-rules-test-"));
+  const homeDir = path.join(root, "home");
+  const projectDir = path.resolve(import.meta.dir, "..");
+  mkdirSync(path.join(homeDir, ".gemini", "config", "rules"), { recursive: true });
+  mkdirSync(path.join(homeDir, ".codex"), { recursive: true });
+
+  // Pre-seed an identical regular file (should be upgraded to a symlink) and a custom local rule (should be preserved).
+  const gitRuleSrc = path.join(projectDir, "deploy", "rules", "antigravity", "git-contributions.md");
+  const compactionRuleSrc = path.join(projectDir, "deploy", "rules", "antigravity", "skill-compaction.md");
+  const codexAgentsSrc = path.join(projectDir, "deploy", "rules", "codex", "AGENTS.md");
+  writeFileSync(path.join(homeDir, ".gemini", "config", "rules", "git-contributions.md"), readFileSync(gitRuleSrc, "utf8"));
+  writeFileSync(path.join(homeDir, ".codex", "AGENTS.md"), "# Custom local Codex instructions\n");
+
+  const bootstrapSrc = readFileSync(path.join(projectDir, "deploy", "bootstrap.sh"), "utf8");
+  const fnStart = bootstrapSrc.indexOf("link_rule_file() {");
+  const fnEnd = bootstrapSrc.indexOf("print_login_checklist() {");
+  expect(fnStart).toBeGreaterThan(-1);
+  expect(fnEnd).toBeGreaterThan(fnStart);
+  const snippet = `set -euo pipefail\nSHEPHERD_PROJECT_DIR=${JSON.stringify(projectDir)}\n${bootstrapSrc.slice(fnStart, fnEnd)}\nlink_provider_rules\n`;
+
+  try {
+    execFileSync("bash", ["-c", snippet], { env: { ...process.env, HOME: homeDir, CODEX_HOME: path.join(homeDir, ".codex") } });
+    // Second run must be an idempotent no-op.
+    execFileSync("bash", ["-c", snippet], { env: { ...process.env, HOME: homeDir, CODEX_HOME: path.join(homeDir, ".codex") } });
+
+    const gitRuleDest = path.join(homeDir, ".gemini", "config", "rules", "git-contributions.md");
+    const compactionRuleDest = path.join(homeDir, ".gemini", "config", "rules", "skill-compaction.md");
+    const codexAgentsDest = path.join(homeDir, ".codex", "AGENTS.md");
+
+    expect(lstatSync(gitRuleDest).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(gitRuleDest)).toBe(realpathSync(gitRuleSrc));
+    expect(lstatSync(compactionRuleDest).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(compactionRuleDest)).toBe(realpathSync(compactionRuleSrc));
+
+    // Differing existing ~/.codex/AGENTS.md must be preserved.
+    expect(lstatSync(codexAgentsDest).isSymbolicLink()).toBe(false);
+    expect(readFileSync(codexAgentsDest, "utf8")).toBe("# Custom local Codex instructions\n");
+
+    // Removing the custom file and re-running creates the Codex symlink.
+    rmSync(codexAgentsDest);
+    execFileSync("bash", ["-c", snippet], { env: { ...process.env, HOME: homeDir, CODEX_HOME: path.join(homeDir, ".codex") } });
+    expect(lstatSync(codexAgentsDest).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(codexAgentsDest)).toBe(realpathSync(codexAgentsSrc));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

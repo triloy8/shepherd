@@ -104,23 +104,19 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
     };
     const size = () => {
       const style = document.documentElement.style;
-      if (viewport.scale === 1) {
-        // Safari can pan the visual viewport as well as shrink it for the keyboard.
-        // Keep the fixed app inside that visible rectangle instead of moving it twice.
-        write(style, "--app-height", `${viewport.height}px`);
-        write(style, "--app-top", `${viewport.offsetTop}px`);
-        // The keyboard already separates the composer from the home indicator.
-        write(style, "--composer-bottom-gap", viewport.height < window.innerHeight - 100 ? "4px" : null);
-      } else {
-        style.removeProperty("--app-height");
-        style.removeProperty("--app-top");
-        style.removeProperty("--composer-bottom-gap");
-      }
+      // iOS can retain a status-bar offset after rotation. Let 100dvh handle
+      // normal resizes and follow visual viewport panning only for the keyboard.
+      const keyboard = viewport.scale === 1 && viewport.height < window.innerHeight - 100;
+      write(style, "--app-height", keyboard ? `${viewport.height}px` : null);
+      write(style, "--app-top", keyboard ? `${viewport.offsetTop}px` : null);
+      write(style, "--composer-bottom-gap", keyboard ? "4px" : null);
     };
     size();
+    window.addEventListener("resize", size);
     viewport.addEventListener("resize", size);
     viewport.addEventListener("scroll", size);
     return () => {
+      window.removeEventListener("resize", size);
       viewport.removeEventListener("resize", size);
       viewport.removeEventListener("scroll", size);
       document.documentElement.style.removeProperty("--app-height");

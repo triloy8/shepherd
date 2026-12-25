@@ -6,4 +6,5 @@ export type SwarmManagerHandler = (params: DynamicToolCallParams) => Promise<unk
 export type SwarmManagerBridge = {
   connect: (handler: SwarmManagerHandler) => () => void;
   watch: (params: DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) => Promise<DynamicToolCallResponse>;
+  unwatch?: (params: DynamicToolCallParams, group: string, threadIds: string[]) => Promise<DynamicToolCallResponse>;
 };

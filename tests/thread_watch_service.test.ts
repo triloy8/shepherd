@@ -357,4 +357,87 @@ describe("ThreadWatchService", () => {
       releaseIdle(); releaseFirst(); service.dispose(); dispatcher.dispose();
     }
   });
+
+  test("settled mode buffers completions until active wave finishes, but flushes immediately on failure or attention", async () => {
+    const h = harness();
+    expect((await h.call("watch_threads", { ...watchTwo, mode: "settled" })).success).toBe(true);
+
+    // Start child-1 (child-2 is already running with turn-c2)
+    h.emit("child-1", "turn.started", { turnId: "turn-c1" });
+    h.emit("child-1", "turn.completed", { turnId: "turn-c1" });
+    await h.flush();
+    // Buffered because child-2 is still running
+    expect(h.accepted).toHaveLength(0);
+
+    // When child-2 completes, both arrive in a single wake-up signal
+    h.emit("child-2", "turn.completed", { turnId: "turn-c2" });
+    await h.flush();
+    expect(h.accepted).toHaveLength(1);
+    const payload = h.accepted[0]!.envelope.payload as ThreadWatchPayload;
+    expect(payload.changes.map((c) => [c.label, c.state, c.turnId])).toEqual([
+      ["agent-1", "completed", "turn-c1"],
+      ["agent-2", "completed", "turn-c2"],
+    ]);
+
+    // Second wave: failure immediately flushes buffered completion + failure together
+    h.emit("child-1", "turn.started", { turnId: "turn-c1b" });
+    h.emit("child-2", "turn.started", { turnId: "turn-c2b" });
+    h.emit("child-1", "turn.completed", { turnId: "turn-c1b" });
+    await h.flush();
+    expect(h.accepted).toHaveLength(1);
+
+    h.threads.get("child-2")!.activeTurnId = null;
+    h.emit("child-2", "turn.failed", { turnId: "turn-c2b", message: "boom" });
+    await h.flush();
+    expect(h.accepted).toHaveLength(2);
+    const urgent = h.accepted[1]!.envelope.payload as ThreadWatchPayload;
+    expect(urgent.changes.map((c) => [c.label, c.state])).toEqual([
+      ["agent-1", "completed"],
+      ["agent-2", "failed"],
+    ]);
+  });
+
+  test("settled mode flushes buffered completions when the last running thread is archived or unwatched", async () => {
+    const h = harness();
+    expect((await h.call("watch_threads", { ...watchTwo, mode: "settled" })).success).toBe(true);
+    h.emit("child-1", "turn.started", { turnId: "turn-c1" });
+    h.emit("child-1", "turn.completed", { turnId: "turn-c1" });
+    await h.flush();
+    expect(h.accepted).toHaveLength(0);
+
+    // Unwatching child-2 (the only running thread) flushes child-1's buffered completion
+    expect((await h.call("unwatch_threads", { group: "swarm-1", threadIds: ["child-2"] })).success).toBe(true);
+    await h.flush();
+    expect(h.accepted).toHaveLength(1);
+    expect((h.accepted[0]!.envelope.payload as ThreadWatchPayload).changes.map((c) => c.label)).toEqual(["agent-1"]);
+  });
+
+  test("includes compact inline final-reply summaries when readTurnSummary is provided", async () => {
+    const accepted: RegisteredSignal[] = [];
+    const listeners = new Map<string, Listener>();
+    const service = new ThreadWatchService({
+      conversation: {
+        getThreadState: (threadId) => ({ activeTurnId: threadId === "parent" ? "turn-p" : null, sessionId: `s-${threadId}` }),
+        async getThreadCwd() { return "/work"; },
+        getThreadSurface: () => ({ adapter: "web", surfaceId: "h1" }),
+        subscribeToThreadEvents(threadId, listener) { listeners.set(threadId, listener); return () => listeners.delete(threadId); },
+        async readTurnSummary(_threadId, turnId) { return `Posted >>196 for ${turnId}. ${"x".repeat(700)}`; },
+      },
+      dispatcher: { async accept(signal) { accepted.push(signal); return { type: "accepted" }; } },
+    });
+    try {
+      await service.watchThreads({
+        threadId: "parent", turnId: "turn-p", callId: "c", namespace: "shepherd", tool: "watch_threads",
+        arguments: { group: "g", threads: [{ threadId: "child-1", label: "a" }] },
+      });
+      listeners.get("child-1")!({ id: "e1", type: "turn.completed", threadId: "child-1", sessionId: "s", ts: "now", payload: { turnId: "t1" } } as BridgeEvent);
+      await Bun.sleep(10);
+      expect(accepted).toHaveLength(1);
+      const text = accepted[0]!.input[0]?.type === "text" ? accepted[0]!.input[0].text : "";
+      expect(text).toContain("  Summary: Posted >>196 for t1.");
+      expect(text).toContain("…");
+    } finally {
+      service.dispose();
+    }
+  });
 });

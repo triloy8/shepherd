@@ -91,6 +91,19 @@ export class SwarmService {
       return next;
     });
   }
+  async retireMember(id: string, threadId: string) {
+    return this.write(async () => {
+      const group = this.read(id);
+      if (group.lifecycle !== "active") throw new SwarmError("swarm_closed", "Closed swarms cannot retire workers.");
+      const member = group.members.find(m => m.threadId === threadId);
+      if (!member) throw new SwarmError("member_not_found", "Worker is not part of this swarm.");
+      if (member.retiredAt) return group;
+      const now = new Date().toISOString();
+      const next = { ...group, revision: group.revision + 1, updatedAt: now, members: group.members.map(m => m.threadId === threadId ? { ...m, retiredAt: now } : m) };
+      this.store.save(next, group.revision);
+      return next;
+    });
+  }
   async close(id: string, revision: number) {
     return this.write(async () => {
       const group = this.read(id); this.checkRevision(group, revision);

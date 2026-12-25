@@ -957,3 +957,29 @@ test("a pending ordinary open is upgraded to worker instructions before attachme
     expect(h.instructions.get("stored")).toContain("worker delegated");
   } finally { h.dispose(); }
 });
+
+test("retiring an idle worker excludes it from future watches and blocks follow-up sends while preserving reports", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const group = await h.create();
+    h.active.set(group.managerThreadId, "manager-turn");
+    const w1 = await h.manage(group.managerThreadId, "swarm_delegate", { name: "Wave1", assignment: "First", requestId: "r1" }) as { threadId: string };
+    // Active worker cannot be retired
+    await expect(h.manage(group.managerThreadId, "swarm_retire", { threadId: w1.threadId })).rejects.toThrow("Worker is active");
+
+    // Idle worker can be retired
+    h.active.set(w1.threadId, null);
+    expect(await h.manage(group.managerThreadId, "swarm_retire", { threadId: w1.threadId })).toEqual({ threadId: w1.threadId, retired: true });
+    expect(h.api.groups.read(group.id).members[0]?.retiredAt).toBeDefined();
+
+    // Follow-up send is rejected, but swarm_report still works
+    await expect(h.manage(group.managerThreadId, "swarm_send", { threadId: w1.threadId, message: "Again", requestId: "r2" })).rejects.toThrow("retired");
+    const report = await h.manage(group.managerThreadId, "swarm_report", { threadId: w1.threadId }) as { threadId: string };
+    expect(report.threadId).toBe(w1.threadId);
+
+    // Delegating a new worker watches only non-retired workers
+    const w2 = await h.manage(group.managerThreadId, "swarm_delegate", { name: "Wave2", assignment: "Second", requestId: "r3" }) as { threadId: string };
+    const watchCalls = h.calls.filter(c => c.startsWith("watch:"));
+    expect(watchCalls.at(-1)).toBe(`watch:${w2.threadId}`);
+  } finally { h.dispose(); }
+});

@@ -6,6 +6,9 @@ import { SignalRegistry } from "../core/signals/signal_registry.js";
 import { SignalRouteRegistry } from "../core/signals/signal_route_registry.js";
 import { SignalRouteService } from "../core/signals/signal_route_service.js";
 import { ThreadWatchService } from "../core/signals/thread_watch_service.js";
+import { findThreadTurn } from "../core/conversation/thread_history.js";
+import { answerMessages } from "../../shared/protocol/item_stream.js";
+import type { HistoryItem } from "../../shared/protocol/requests.js";
 import { createResearchStateChangedDefinition } from "../signals/research_state_changed.js";
 import type { ShepherdRuntime } from "./shepherd_runtime.js";
 
@@ -47,13 +50,33 @@ export class SignalRuntime {
       ? shepherd.conversation.registerDynamicTool(routeService.registration())
       : () => {};
     // Watches need no listener: Shepherd observes the watched turns itself.
-    this.watches = new ThreadWatchService({ conversation: shepherd.conversation, dispatcher: this.dispatcher });
+    this.watches = new ThreadWatchService({
+      conversation: {
+        getThreadState: (threadId) => shepherd.conversation.getThreadState(threadId),
+        getThreadCwd: (threadId) => shepherd.conversation.getThreadCwd(threadId),
+        getThreadSurface: (threadId) => shepherd.conversation.getThreadSurface(threadId),
+        subscribeToThreadEvents: (threadId, listener, opts) => shepherd.conversation.subscribeToThreadEvents(threadId, listener, opts),
+        readTurnSummary: typeof shepherd.conversation.listThreadTurns === "function" ? async (threadId, turnId) => {
+          const turn = await findThreadTurn(shepherd.conversation.listThreadTurns.bind(shepherd.conversation), threadId, turnId, "summary");
+          const replies = (turn?.items ?? []).filter((item): item is Extract<HistoryItem, { type: "assistant_message" }> => item.type === "assistant_message" && !item.parentItemId);
+          const answers = turn?.status === "completed" ? answerMessages(replies) : replies.filter(item => item.phase === "final");
+          const text = answers.map(answer => answer.text).join("\n\n").trim();
+          return text || null;
+        } : undefined,
+      },
+      dispatcher: this.dispatcher,
+    });
     this.unregisterWatchTools = options.config.threadWatchEnabled ? this.watches.registrations().map((tool) => shepherd.conversation.registerDynamicTool(tool)) : [];
   }
 
   watchSwarm(params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) {
     if (this.stopPromise) throw new Error("Signal runtime is stopping.");
-    return this.watches.watchThreads({ ...params, arguments: { group, threads } });
+    return this.watches.watchThreads({ ...params, arguments: { group, threads, mode: "settled" } });
+  }
+
+  unwatchSwarm(params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threadIds: string[]) {
+    if (this.stopPromise) throw new Error("Signal runtime is stopping.");
+    return this.watches.unwatchThreads({ ...params, arguments: { group, threadIds } });
   }
 
   get url(): string | null {

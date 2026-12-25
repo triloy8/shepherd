@@ -7,7 +7,7 @@ import { createSurfaceRuntime } from "./surface_runtime.js";
 import type { PreparedSurface, SurfaceAdapter, SurfaceHealth } from "../core/surface_api.js";
 
 type SignalPresenter = NonNullable<SurfaceAdapter["presentSignal"]>;
-type HostSignals = Pick<SignalRuntime, "start" | "stop" | "url"> & Partial<Pick<SignalRuntime, "watchSwarm">>;
+type HostSignals = Pick<SignalRuntime, "start" | "stop" | "url"> & Partial<Pick<SignalRuntime, "watchSwarm" | "unwatchSwarm">>;
 
 export type SurfaceHostOptions = {
   config: RuntimeConfig;
@@ -77,6 +77,10 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
             watch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) => {
               if (!signals?.watchSwarm) throw new Error("Worker notification service is unavailable.");
               return signals.watchSwarm(params, group, threads);
+            },
+            unwatch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threadIds: string[]) => {
+              if (!signals?.unwatchSwarm) return Promise.resolve({ success: true, contentItems: [] });
+              return signals.unwatchSwarm(params, group, threadIds);
             },
           } } : {}),
           signal: abort.signal,

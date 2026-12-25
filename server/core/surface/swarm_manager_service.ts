@@ -44,10 +44,11 @@ export class SwarmManagerService {
   private readonly groups: SwarmService;
   constructor(private readonly options: Options) { this.groups = options.groups; }
   private async watch(params: DynamicToolCallParams, group: SwarmGroup) {
-    if (!group.members.length) return;
+    const active = group.members.map((m, i) => ({ m, i })).filter(({ m }) => !m.retiredAt);
+    if (!active.length) return;
     if (!this.options.bridge) throw new Error("Worker notifications are unavailable.");
-    for (const member of group.members) await this.options.open(member.threadId);
-    const result = await this.options.bridge.watch(params, group.id, group.members.map((m, i) => ({ threadId: m.threadId, label: `worker-${m.name.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 45) || "worker"}-${i + 1}` })));
+    for (const { m } of active) await this.options.open(m.threadId);
+    const result = await this.options.bridge.watch(params, group.id, active.map(({ m, i }) => ({ threadId: m.threadId, label: `worker-${m.name.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 45) || "worker"}-${i + 1}` })));
     if (!result.success) throw new Error(result.contentItems.filter(c => c.type === "text").map(c => c.text).join(" "));
   }
   private assertActive(params: DynamicToolCallParams, group?: SwarmGroup) {
@@ -70,7 +71,7 @@ export class SwarmManagerService {
     try {
       const data = params.arguments;
       if (!data || typeof data !== "object" || Array.isArray(data) || JSON.stringify(data).length > 16_384) throw new Error("Invalid swarm tool arguments.");
-      const fields: Record<string, string[]> = { swarm_status: [], swarm_delegate: ["name", "assignment", "requestId", "provider", "model"], swarm_send: ["threadId", "message", "requestId"], swarm_report: ["threadId", "cursor", "turnId"], swarm_interrupt: ["threadId"], swarm_rename: ["name"], swarm_decide: ["threadId", "approvalId", "decision", "answers"] };
+      const fields: Record<string, string[]> = { swarm_status: [], swarm_delegate: ["name", "assignment", "requestId", "provider", "model"], swarm_send: ["threadId", "message", "requestId"], swarm_report: ["threadId", "cursor", "turnId"], swarm_interrupt: ["threadId"], swarm_retire: ["threadId"], swarm_rename: ["name"], swarm_decide: ["threadId", "approvalId", "decision", "answers"] };
       if (!fields[params.tool] || Object.keys(data).some(k => !fields[params.tool]!.includes(k))) throw new Error("Unexpected swarm tool arguments.");
       if (params.tool === "swarm_delegate") {
         const name = text(data, "name", 80), assignment = text(data, "assignment", 4096), key = text(data, "requestId", 128);
@@ -139,7 +140,17 @@ export class SwarmManagerService {
       const member = group.members.find(m => m.threadId === threadId);
       if (!member) throw new Error("Worker is not in this manager's team.");
       await this.options.open(threadId);
-      if (params.tool === "swarm_send") return await this.sendAssignment(params, group, member, text(data, "requestId", 128), text(data, "message", 4096));
+      if (params.tool === "swarm_send") {
+        if (member.retiredAt) throw new Error("Worker is retired. Delegate a new worker instead.");
+        return await this.sendAssignment(params, group, member, text(data, "requestId", 128), text(data, "message", 4096));
+      }
+      if (params.tool === "swarm_retire") {
+        this.assertActive(params, group);
+        if (this.options.ingress.getThreadState(threadId).activeTurnId) throw new Error("Worker is active. Interrupt or wait for its turn to finish before retiring.");
+        group = await this.groups.retireMember(group.id, threadId);
+        if (this.options.bridge?.unwatch) await this.options.bridge.unwatch(params, group.id, [threadId]);
+        return { threadId, retired: true };
+      }
       if (params.tool === "swarm_report") {
         const turnId = text(data, "turnId", 256, true);
         const cursor = text(data, "cursor", 4096, true) || undefined;

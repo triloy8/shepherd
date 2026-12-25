@@ -20,7 +20,12 @@ function presentItem(item: HistoryItem, turnId: string, images: WebImages): WebH
         return allowed ? { type: "image", url: part.url } : { type: "image" };
       }) };
     }
-    case "assistant_message": return { id: item.id, type: item.type, text: item.text, ...(item.phase ? { phase: item.phase } : {}) };
+    case "assistant_message": return {
+      id: item.id, type: item.type, text: item.text,
+      ...(item.phase ? { phase: item.phase } : {}),
+      ...(item.delivery ? { delivery: item.delivery } : {}),
+      ...(item.questions ? { questions: item.questions } : {}),
+    };
     case "plan": return { id: item.id, type: item.type, text: item.text };
     case "reasoning": return { id: item.id, type: item.type, form: item.form, parts: item.parts };
     case "image": return { id: item.id, type: item.type, webImage: images.present(item.image.turnId ?? turnId, item.image.itemId, item.image.path, item.image.prompt ?? null, item.image.kind) };

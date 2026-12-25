@@ -1,14 +1,14 @@
 import { imageDataParts, WEB_IMAGE_MAX_COUNT } from "../../shared/protocol/image_input";
 import { describeActivity, reasoningTitle } from "../../shared/protocol/activity";
 import type { WebBridgeEvent, WebHistoryItem, WebHistoryTurn, WebImage } from "../../shared/protocol/web";
-import type { HistoryItem, HistoryTurn } from "../../shared/protocol/requests";
+import type { AsyncQuestion, HistoryItem, HistoryTurn, MessageDelivery } from "../../shared/protocol/requests";
 import type { MessageSource } from "../../shared/protocol/message_source";
 import { appendOutput, streamedItem, type StreamedItem } from "../../shared/protocol/item_stream";
 
 /** A progress row: a tool call, or a plan or reasoning shown like one. */
 export type ActivityStep = Pick<Extract<HistoryItem, { type: "activity" }>, "status" | "activity">;
 
-export type ChatMessage = { optimistic?: boolean; anonymous?: boolean; anonymousBaseline?: string[]; localBaseline?: string[]; id: string; turnId: string; role: "user" | "assistant"; text: string; complete: boolean; attachments?: string[]; image?: WebImage; activity?: ActivityStep; phase?: "interim" | "final";
+export type ChatMessage = { optimistic?: boolean; anonymous?: boolean; anonymousBaseline?: string[]; localBaseline?: string[]; id: string; turnId: string; role: "user" | "assistant"; text: string; complete: boolean; attachments?: string[]; image?: WebImage; activity?: ActivityStep; phase?: "interim" | "final"; delivery?: MessageDelivery; questions?: AsyncQuestion[];
   /** The delegation step whose subagent produced this row; such rows render inside that step. */
   parentId?: string; streamText?: string; snapshotText?: string; source?: MessageSource;
   /** A plan or reasoning item as streamed so far, until its canonical item completes. */
@@ -46,7 +46,7 @@ function ownItemMessage(item: WebHistoryItem, turnId: string, stage: "started" |
       const content = item.content.map((part) => part.type === "text" ? part.text : part.type === "image" ? (attachments.includes(text(part.url)) ? "" : "[Image attachment unavailable]") : part.type === "image_file" ? "[Image attachment]" : part.type === "audio" || part.type === "audio_file" ? "[Audio attachment]" : part.type === "skill" ? `[Skill: ${part.name}]` : part.type === "attachment" ? `[Attachment: ${part.name || part.path || "unavailable"}]` : "").filter(Boolean).join("\n");
       return { id: item.id, turnId, role: "user", text: content, attachments, complete: true, ...(item.source ? { source: item.source } : {}) };
     }
-    case "assistant_message": return { id: item.id, turnId, role: "assistant", text: item.text, attachments: [], phase: phase(item.phase), complete };
+    case "assistant_message": return { id: item.id, turnId, role: "assistant", text: item.text, attachments: [], phase: phase(item.phase), ...(item.delivery ? { delivery: item.delivery } : {}), ...(item.questions ? { questions: item.questions } : {}), complete };
     case "plan": case "reasoning": {
       if (item.type === "reasoning" && !item.parts.some(part => part.trim())) return null;
       return { id: item.id, turnId, role: "assistant", text: "", complete, activity: {
@@ -117,6 +117,8 @@ export function mergeHistory(state: ChatState, turns: WebHistoryTurn[], older = 
   for (const message of incoming) {
     const previous = existing.get(messageKey(message));
     message.phase ??= previous?.phase;
+    message.delivery ??= previous?.delivery;
+    message.questions ??= previous?.questions;
     if (previous?.source) message.source ??= previous.source;
     // A snapshot begun before a lifecycle event must not regress a finished
     // tool to Running or replace an already delivered image with its activity.
@@ -245,6 +247,8 @@ export function reduceBridge(state: ChatState, event: WebBridgeEvent): ChatState
     anonymous: !reportedId && (previous?.anonymous ?? true),
     anonymousBaseline: previous?.anonymousBaseline ?? (!reportedId ? state.messages.filter(message => message.turnId === turnId && !message.anonymous).map(messageKey) : undefined),
     id, turnId, role: "assistant", phase: reportedPhase ?? previous?.phase,
+    delivery: assistant?.delivery ?? previous?.delivery,
+    questions: assistant?.questions ?? previous?.questions,
     text: assistant ? assistant.text : reconcileText(previous?.snapshotText ?? "", (previous?.streamText ?? "") + delta!.delta),
     streamText: delta ? (previous?.streamText ?? "") + delta.delta : undefined,
     snapshotText: previous?.snapshotText,

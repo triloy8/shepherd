@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { acceptUserMessage, emptyChat, mergeHistory, reduceBridge } from "../ui/src/chat-state";
 import { timelineGroups } from "../ui/src/timeline";
 import { Timeline } from "../ui/src/components/Timeline";
+import { formatAsyncQuestionReply } from "../ui/src/components/AsyncMessageCard";
+import { historyItem } from "../server/providers/codex/history";
 import type { HistoryTurn } from "../shared/protocol/requests";
 import type { BridgeEvent } from "../shared/protocol/events";
 import { presentHistoryItem } from "../server/adapters/shared/browser_history";
@@ -306,4 +308,70 @@ test("web history labels audio without sending its bytes or URL to the browser",
   expect(presented).toEqual({ id: "user", type: "user_message", content: [
     { type: "audio" }, { type: "audio_file", path: "/tmp/a.wav" }, { type: "skill", name: "review", path: "/skills/review/SKILL.md" },
   ] });
+});
+
+test("Codex async questions and updates survive history presentation and render as interactive cards until answered", () => {
+  const images = new WebImages("conversation");
+  const questionItem = historyItem({
+    id: "async-q",
+    type: "agentMessage",
+    phase: "final_answer",
+    delivery: "async",
+    text: "How should we split workers?\n- Mixed pairs\n- Split by layer",
+    questions: [{ title: "How should we split workers?", options: ["Mixed pairs", "Split by layer"] }],
+  }, "turn", "completed");
+  const updateItem = historyItem({
+    id: "async-u",
+    type: "agentMessage",
+    phase: "final_answer",
+    delivery: "async",
+    text: "Found a blocker in the build.",
+  }, "turn", "completed");
+  const presentedQuestion = presentHistoryItem(questionItem, "turn", images);
+  const presentedUpdate = presentHistoryItem(updateItem, "turn", images);
+  expect(presentedQuestion).toEqual({
+    id: "async-q",
+    type: "assistant_message",
+    phase: "final",
+    delivery: "async",
+    text: "How should we split workers?\n- Mixed pairs\n- Split by layer",
+    questions: [{ title: "How should we split workers?", options: ["Mixed pairs", "Split by layer"] }],
+  });
+  expect(presentedUpdate).toEqual({
+    id: "async-u",
+    type: "assistant_message",
+    phase: "final",
+    delivery: "async",
+    text: "Found a blocker in the build.",
+  });
+
+  const activeTurn: HistoryTurn = {
+    id: "turn", status: "in_progress", itemsView: "full", error: null, startedAt: null, completedAt: null, durationMs: null,
+    items: [
+      { id: "user-1", type: "user_message", content: [{ type: "text", text: "Start M3" }] },
+      presentedQuestion,
+      { id: "cmd-1", type: "activity", status: "started", activity: { kind: "command", command: "ls", cwd: null } },
+      presentedUpdate,
+    ],
+  };
+  const live = { ...mergeHistory(emptyChat(), [activeTurn]), activeTurnId: "turn" };
+  const activeHtml = renderToStaticMarkup(createElement(Timeline, { chat: live, replyDisabled: false, onReply: async () => true }));
+  expect(activeHtml).toContain("Shepherd has a question");
+  expect(activeHtml).toContain("You can answer while Shepherd continues working.");
+  expect(activeHtml).toContain("How should we split workers?");
+  expect(activeHtml).toContain("Mixed pairs");
+  expect(activeHtml).toContain("Split by layer");
+  expect(activeHtml).toContain("Write another answer");
+  expect(activeHtml).toContain("Send reply");
+  expect(activeHtml).toContain("Update while working");
+  expect(activeHtml).toContain("Found a blocker in the build.");
+
+  const answered = acceptUserMessage(live, { id: "user-2", turnId: "turn", role: "user", text: "Mixed pairs", complete: true }, live.messages);
+  const answeredHtml = renderToStaticMarkup(createElement(Timeline, { chat: answered, replyDisabled: false, onReply: async () => true }));
+  expect(answeredHtml).toContain("Question asked while working");
+  expect(answeredHtml).toContain("Answered");
+  expect(answeredHtml).not.toContain("Send reply");
+
+  expect(formatAsyncQuestionReply([{ title: "Split?", options: ["A", "B"] }], ["A"])).toBe("A");
+  expect(formatAsyncQuestionReply([{ title: "Split?" }, { title: "Effort?" }], ["Mixed pairs", "Medium"])).toBe("Split?\nMixed pairs\n\nEffort?\nMedium");
 });

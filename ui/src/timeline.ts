@@ -26,8 +26,9 @@ export function timelineGroups(chat: ChatState): TimelineGroup[] {
   for (const message of own) {
     const previous = groups.at(-1);
     const finalTexts = explicitFinals.get(message.turnId) ?? implicitFinals.get(message.turnId);
-    const followsFinal = !!previous?.messages.at(-1) && !!finalTexts?.has(previous.messages.at(-1)!.id);
-    const output = (message.image && message.image.kind !== "viewed") || !!finalTexts?.has(message.id);
+    const previousLast = previous?.messages.at(-1);
+    const followsFinal = !!previousLast && (previousLast.delivery === "async" || !!finalTexts?.has(previousLast.id));
+    const output = (message.image && message.image.kind !== "viewed") || message.delivery === "async" || !!finalTexts?.has(message.id);
     if (message.role === "assistant" && previous?.messages[0]?.role === "assistant" &&
       message.turnId && previous.messages[0].turnId === message.turnId && (!followsFinal || output)) previous.messages.push(message);
     else groups.push({ id: message.id, messages: [message], settled: false, finalIds: [], label: "Progress" });
@@ -43,7 +44,7 @@ export function timelineGroups(chat: ChatState): TimelineGroup[] {
     // While the turn runs, text after its last step reads as the answer; a later step folds it back.
     const trailing = active && !!implicitFinals.get(first.turnId)?.has(lastIds.get(first.turnId)!);
     const finalTextIds = explicitFinals.get(first.turnId) ?? (group.settled || trailing ? implicitFinals.get(first.turnId) : undefined);
-    group.finalIds = group.messages.filter((message) => (message.image && message.image.kind !== "viewed") || !!finalTextIds?.has(message.id)).map((message) => message.id);
+    group.finalIds = group.messages.filter((message) => (message.image && message.image.kind !== "viewed") || message.delivery === "async" || !!finalTextIds?.has(message.id)).map((message) => message.id);
     group.label = active ? "Working…" : turn?.status === "interrupted" ? "Interrupted work" : turn?.status === "failed" ? "Failed work" : group.settled ?
       (turn.durationMs != null ? `Worked for ${Math.max(1, Math.round(turn.durationMs / 1000))}s` : "Work completed") : "Progress";
   }

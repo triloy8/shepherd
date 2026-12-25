@@ -44,13 +44,13 @@ export function SwarmPanel({ conversation }: { conversation: SurfaceConversation
           : member.assignment || "No assignment recorded.";
         return <li key={member.threadId}>
           <button className="swarm-worker" disabled={busy} onClick={() => void inspect(member)}>
-            <strong>{member.name}</strong><span>{label}</span>
+            <strong>{member.name}{member.role === "manager" ? " · Manager" : ""}</strong><span>{label}</span>
             {task && <p>{task}</p>}
             {Boolean(observed?.pendingApprovals) && state !== "needs-attention" && <small>Worker needs a decision</small>}
           </button>
         </li>;
       })}</ul>
     </SwarmDialog>}
-    {open && worker && <WorkerInspector {...worker} close={() => setWorker(null)} />}
+    {open && worker && <WorkerInspector {...worker} close={() => setWorker(null)} subSwarm={worker.member.role === "manager" ? <SwarmPanel conversation={worker.conversation} /> : undefined} />}
   </>;
 }

@@ -983,3 +983,74 @@ test("retiring an idle worker excludes it from future watches and blocks follow-
     expect(watchCalls.at(-1)).toBe(`watch:${w2.threadId}`);
   } finally { h.dispose(); }
 });
+
+test("top-level director can delegate a sub-manager that delegates leaf workers, but sub-managers cannot nest managers", async () => {
+  const store = memoryStore();
+  const h = harness(store, true);
+  try {
+    const director = await (await h.request("/conversations", "POST", { project: "triloy8/chrome" })).json();
+    h.active.set(director.threadId, "manager-turn");
+
+    // Invalid role is rejected
+    await expect(h.manage(director.threadId, "swarm_delegate", {
+      name: "Bad", assignment: "Nope", requestId: "bad-role", role: "director",
+    })).rejects.toThrow("Invalid role");
+
+    // Director delegates a role="manager" sub-manager
+    const sub = await h.manage(director.threadId, "swarm_delegate", {
+      name: "M35", assignment: "Own M3.5", requestId: "m35-1", role: "manager",
+    }) as { threadId: string; turnId: string };
+
+    // Sub-manager gets sub-manager instructions, is hidden from top-level list, and persists role="manager"
+    expect(h.instructions.get(sub.threadId)).toContain("delegated manager");
+    expect((await (await h.request("/conversations")).json()).conversations.map((c: { threadId: string }) => c.threadId)).not.toContain(sub.threadId);
+    const parentGroup = h.api.groups.list().find(g => g.managerThreadId === director.threadId)!;
+    expect(parentGroup.members[0]?.role).toBe("manager");
+
+    // Retrying with a different role is rejected
+    await expect(h.manage(director.threadId, "swarm_delegate", {
+      name: "M35", assignment: "Own M3.5", requestId: "m35-2", role: "worker",
+    })).rejects.toThrow("different role");
+
+    // Sub-manager delegates leaf workers during its active turn
+    h.active.set(sub.threadId, "manager-turn");
+    const leaf = await h.manage(sub.threadId, "swarm_delegate", {
+      name: "Impl", assignment: "Implement op", requestId: "leaf-1",
+    }) as { threadId: string; turnId: string };
+    expect(h.instructions.get(leaf.threadId)).toContain("worker delegated");
+    const childGroup = h.api.groups.list().find(g => g.managerThreadId === sub.threadId)!;
+    expect(childGroup.members).toHaveLength(1);
+    expect(childGroup.members[0]?.role).toBeUndefined();
+
+    // Sub-manager cannot delegate another role="manager"
+    await expect(h.manage(sub.threadId, "swarm_delegate", {
+      name: "Nested", assignment: "Not allowed", requestId: "nested-1", role: "manager",
+    })).rejects.toThrow("Only top-level conversations can delegate managers");
+
+    // Leaf worker still cannot delegate or manage teams
+    h.active.set(leaf.threadId, "manager-turn");
+    await expect(h.manage(leaf.threadId, "swarm_delegate", {
+      name: "Grandchild", assignment: "No", requestId: "gc-1",
+    })).rejects.toThrow("active manager turn");
+
+    // Director cannot retire sub-manager while its leaf worker is still active
+    h.active.set(sub.threadId, null);
+    await expect(h.manage(director.threadId, "swarm_retire", { threadId: sub.threadId }))
+      .rejects.toThrow("Manager still has active workers");
+
+    // Once leaf worker is idle, retiring sub-manager retires its child workers and closes its child group
+    h.active.set(leaf.threadId, null);
+    expect(await h.manage(director.threadId, "swarm_retire", { threadId: sub.threadId }))
+      .toEqual({ threadId: sub.threadId, retired: true });
+    const closedChild = h.api.groups.read(childGroup.id);
+    expect(closedChild.lifecycle).toBe("closed");
+    expect(closedChild.members[0]?.retiredAt).toBeDefined();
+    expect(h.api.groups.read(parentGroup.id).members[0]?.retiredAt).toBeDefined();
+
+    // Retired sub-manager can no longer manage teams
+    h.active.set(sub.threadId, "manager-turn");
+    await expect(h.manage(sub.threadId, "swarm_delegate", {
+      name: "LateLeaf", assignment: "Too late", requestId: "late-1",
+    })).rejects.toThrow("active manager turn");
+  } finally { h.dispose(); }
+});

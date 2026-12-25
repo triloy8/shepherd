@@ -7,7 +7,7 @@ import { HostControls } from "./components/HostControls";
 import { HostBattery } from "./components/HostBattery";
 import { ConversationControls } from "./components/ConversationControls";
 import { ConversationMenu } from "./components/ConversationMenu";
-import { useMemo, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import type { StoredThreadSummary } from "../../shared/protocol/requests";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import { ApiContext, apiFor, useApi, explainError } from "./api";
@@ -132,6 +132,20 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
     return () => observer.disconnect();
   }, [selected?.id]);
   const follow = useRef(true);
+  const lastScrollTop = useRef(0);
+  function scrollToLatest(element: HTMLElement) {
+    element.scrollTop = element.scrollHeight;
+    lastScrollTop.current = element.scrollTop;
+  }
+  function handleScroll(element: HTMLElement) {
+    // History and images can grow before a programmatic scroll event arrives.
+    // Only upward movement should take a reader out of follow mode.
+    const top = element.scrollTop;
+    const nearBottom = element.scrollHeight - top - element.clientHeight < 120;
+    follow.current = nearBottom || (follow.current && top >= lastScrollTop.current);
+    lastScrollTop.current = top;
+    setShowLatest(!follow.current);
+  }
   const initialSelection = useRef(!initial);
   const controller = useConversation(selected);
   const thread = currentPage?.threads.find((item) => item.threadId === selected?.threadId);
@@ -154,17 +168,20 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   }, [dialog]);
   useEffect(() => {
     if (selected) { try { localStorage.setItem(selectionKey, JSON.stringify(selected)); } catch { /* Browser storage may be disabled. */ } }
-    follow.current = true;
-    setShowLatest(false);
   }, [selected]);
+  useLayoutEffect(() => {
+    follow.current = true;
+    lastScrollTop.current = 0;
+    setShowLatest(false);
+  }, [selected?.id]);
   useEffect(() => {
-    if (follow.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    if (follow.current && scrollRef.current) scrollToLatest(scrollRef.current);
   }, [controller.chat.messages, controller.approvals, controller.chat.activity, composerSpace]);
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
     const observer = new ResizeObserver(() => {
-      if (follow.current) element.scrollTop = element.scrollHeight;
+      if (follow.current) scrollToLatest(element);
       setShowLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 120);
     });
     observer.observe(element);
@@ -382,10 +399,10 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
         <button className="button-primary" disabled={creating} onClick={startConversation}><Icon name="plus" />Start a conversation</button>
         {saved && <button className="mt-5 text-sm text-muted underline decoration-line underline-offset-4" onClick={() => openThread(saved.threadId)}>Resume your last conversation</button>}
       </section> : <section className={`conversation-stage${showLatest ? " reading-history" : ""}`} style={{ "--composer-space": `${composerSpace}px` } as CSSProperties}>
-        <div className="chat-scroll" tabIndex={-1} ref={scrollRef} onScroll={() => { const el = scrollRef.current; if (el) { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; setShowLatest(!follow.current); } }}>
+        <div key={selected.id} className="chat-scroll" tabIndex={-1} ref={scrollRef} onScroll={event => handleScroll(event.currentTarget)}>
           <div className="chat-width chat-content pt-4 sm:pt-6">
             {controller.historyCursor && <button className="mb-6 w-full text-xs text-muted hover:text-ink" disabled={controller.loadingHistory} onClick={() => { follow.current = false; void controller.loadOlder(); }}>{controller.loadingHistory ? "Loading…" : "Load earlier messages"}</button>}
-            <Timeline key={selected.id} chat={controller.chat} waitingForAnswer={waitingForAnswer} revertDisabled={!controller.capabilities?.revert || controller.connection !== "online" || controller.busy || detaching || active || controller.approvals.length > 0} replyDisabled={controller.connection !== "online" || controller.busy || (active && controller.capabilities?.steer !== true)} onReply={controller.send} onRevert={controller.revert} onReload={controller.recoverHistory} />
+            <Timeline chat={controller.chat} waitingForAnswer={waitingForAnswer} revertDisabled={!controller.capabilities?.revert || controller.connection !== "online" || controller.busy || detaching || active || controller.approvals.length > 0} replyDisabled={controller.connection !== "online" || controller.busy || (active && controller.capabilities?.steer !== true)} onReply={controller.send} onRevert={controller.revert} onReload={controller.recoverHistory} />
             {active && !waitingForAnswer && <div role="status" className="mt-7 flex items-center gap-2 text-xs text-muted"><span className="working-dot" />{controller.chat.activity || "Working"}</div>}
             {controller.chat.error && <p role="alert" className="notice mt-5">{controller.chat.error}</p>}
             <div className="mt-6"><Approvals approvals={controller.approvals} busy={controller.busy || controller.connection !== "online"} decide={(id, choice, answers) => controller.decide(id, choice, answers)} /></div>
@@ -393,7 +410,7 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
         </div>
         {showLatest && <div className="latest-dock"><button className="latest-button" aria-label="Go to latest message" title="Go to latest message" onClick={() => {
           follow.current = true;
-          if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+          if (scrollRef.current) scrollToLatest(scrollRef.current);
           setShowLatest(false);
           scrollRef.current?.focus({ preventScroll: true });
         }}><Icon name="down" className="size-5!" /></button></div>}

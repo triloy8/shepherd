@@ -1,8 +1,8 @@
 import type { SurfaceAdapterContext } from "../../core/surface_api.js";
 import { randomUUID } from "node:crypto";
-import { findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "../../core/surface_api.js";
+import { findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "../../core/surface_api.js";
 import type { SwarmStore } from "../../ports/swarm_store.js";
-import type { SwarmDispatchObservation, SwarmGroup, SwarmMember, SwarmObservation, SwarmSnapshot, SwarmEventData } from "../../../shared/protocol/swarm.js";
+import type { SwarmDispatchObservation, SwarmGroup, SwarmMember, SwarmMemberRole, SwarmObservation, SwarmSnapshot, SwarmEventData } from "../../../shared/protocol/swarm.js";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation.js";
 import type { TurnStatus } from "../../../shared/protocol/requests.js";
 import type { WebConfig } from "../shared/browser_config.js";
@@ -30,7 +30,7 @@ function revision(data: Record<string, unknown>): number {
   return Number(data.revision);
 }
 const json = (status: number, value: unknown) => Response.json(value, { status });
-const errorStatuses: Record<string, number> = { swarm_not_found: 404, member_not_found: 404, swarm_limit: 429, worker_limit: 429 };
+const errorStatuses: Record<string, number> = { swarm_not_found: 404, member_not_found: 404, nested_manager_forbidden: 403, worker_is_not_manager: 403, swarm_limit: 429, worker_limit: 429 };
 type DispatchHistory = { task: string | null; status: TurnStatus };
 type RecentTurn = { at: number; turnId: string | null; status: SwarmObservation["state"] };
 
@@ -48,13 +48,13 @@ export class WebChatApi {
   private readonly unregisterManager: () => void;
   private readonly opening = new Map<string, Promise<SurfaceConversation>>();
   /** Reservations remain read-only and hidden until the roster write succeeds. */
-  private readonly pendingWorkers = new Map<string, string>();
+  private readonly pendingWorkers = new Map<string, { token: string; role?: SwarmMemberRole }>();
   constructor(private readonly context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore) {
     this.browser = new WebSurfaceApi(context, config, {
       maxConversations: 96,
-      instructions: threadId => this.isWorker(threadId) ? SWARM_WORKER_INSTRUCTIONS : SWARM_MANAGER_INSTRUCTIONS,
-      mutationAllowed: threadId => !this.isWorker(threadId),
-      visible: threadId => !this.isWorker(threadId), route: request => this.route(request),
+      instructions: threadId => this.instructionsFor(threadId),
+      mutationAllowed: threadId => !this.isManagedChild(threadId),
+      visible: threadId => !this.isManagedChild(threadId), route: request => this.route(request),
       onEvent: (threadId, event) => {
         const observed = this.recent.has(threadId) || this.dispatchHistory.has(threadId);
         const historyChanged = event.type === "turn.started" || event.type === "turn.completed" ||
@@ -81,15 +81,16 @@ export class WebChatApi {
     });
     this.groups = new SwarmService(store, this.browser.application.conversation);
     const manager = new SwarmManagerService({
-      groups: this.groups, managerConversation: threadId => this.isWorker(threadId) ? undefined : this.browser.listConversations().find(c => c.threadId === threadId), conversation: this.browser.application.conversation,
+      groups: this.groups, managerConversation: threadId => this.canManageTeam(threadId) ? this.browser.listConversations().find(c => c.threadId === threadId) : undefined, conversation: this.browser.application.conversation,
       ingress: context.ingress, approvals: context.approvals, bridge: context.swarmManager,
       interrupt: (threadId, turnId) => this.browser.application.conversation.interruptTurn(threadId, turnId),
       isAvailable: () => !context.isQuiescing() && !context.signal.aborted,
       open: threadId => this.open(threadId),
-      createWorker: async (project, provider) => {
-        const worker = await this.browser.create(project, undefined, undefined, undefined, provider, SWARM_WORKER_INSTRUCTIONS);
+      createWorker: async (project, provider, role) => {
+        const instructions = role === "manager" ? SWARM_SUBMANAGER_INSTRUCTIONS : SWARM_WORKER_INSTRUCTIONS;
+        const worker = await this.browser.create(project, undefined, undefined, undefined, provider, instructions);
         try {
-          this.reserveWorker(worker.threadId);
+          this.reserveWorker(worker.threadId, role);
           return worker;
         } catch (error) {
           this.detachWorker(worker.id);
@@ -104,26 +105,52 @@ export class WebChatApi {
     });
     this.unregisterManager = context.swarmManager?.connect(params => manager.manage(params)) ?? (() => {});
   }
-  private isWorker(threadId?: string) {
+  private memberOf(threadId?: string): { group: SwarmGroup; member: SwarmMember } | undefined {
+    if (!threadId) return undefined;
+    for (const group of this.groups.list()) {
+      const member = group.members.find(m => m.threadId === threadId);
+      if (member) return { group, member };
+    }
+    return undefined;
+  }
+  private isManagedChild(threadId?: string) {
     this.reconcileReservations();
-    return Boolean(threadId && (this.pendingWorkers.has(threadId) || this.groups.list().some(g => g.members.some(m => m.threadId === threadId))));
+    return Boolean(threadId && (this.pendingWorkers.has(threadId) || this.memberOf(threadId)));
+  }
+  private canManageTeam(threadId?: string) {
+    this.reconcileReservations();
+    if (!threadId) return false;
+    const pending = this.pendingWorkers.get(threadId);
+    if (pending) return false;
+    const found = this.memberOf(threadId);
+    if (!found) return true;
+    return found.member.role === "manager" && !found.member.retiredAt && found.group.lifecycle === "active";
+  }
+  private instructionsFor(threadId?: string) {
+    this.reconcileReservations();
+    if (!threadId) return SWARM_MANAGER_INSTRUCTIONS;
+    const pending = this.pendingWorkers.get(threadId);
+    if (pending) return pending.role === "manager" ? SWARM_SUBMANAGER_INSTRUCTIONS : SWARM_WORKER_INSTRUCTIONS;
+    const found = this.memberOf(threadId);
+    if (!found) return SWARM_MANAGER_INSTRUCTIONS;
+    return found.member.role === "manager" ? SWARM_SUBMANAGER_INSTRUCTIONS : SWARM_WORKER_INSTRUCTIONS;
   }
   private reconcileReservations(): void {
     const owned = new Set(this.groups.list().flatMap(group => [group.managerThreadId, ...group.members.map(member => member.threadId)]));
     for (const threadId of this.pendingWorkers.keys()) if (owned.has(threadId)) this.pendingWorkers.delete(threadId);
   }
-  private reserveWorker(threadId: string): string {
+  private reserveWorker(threadId: string, role?: SwarmMemberRole): string {
     this.reconcileReservations();
     if (this.pendingWorkers.has(threadId)) throw new WebRequestError(409, "worker_attach_in_progress", "This conversation is already being attached as a worker.");
     if (this.groups.list().some(group => group.managerThreadId === threadId || group.members.some(member => member.threadId === threadId))) {
       throw new SwarmError("thread_in_swarm", "This conversation already belongs to a team.");
     }
     const token = randomUUID();
-    this.pendingWorkers.set(threadId, token);
+    this.pendingWorkers.set(threadId, { token, role });
     return token;
   }
   private releaseWorker(threadId: string, token: string): void {
-    if (this.pendingWorkers.get(threadId) === token) this.pendingWorkers.delete(threadId);
+    if (this.pendingWorkers.get(threadId)?.token === token) this.pendingWorkers.delete(threadId);
   }
   private detachWorker(id: string): void {
     const worker = this.browser.listConversations().find(conversation => conversation.id === id);
@@ -146,7 +173,7 @@ export class WebChatApi {
       if (instructions === SWARM_WORKER_INSTRUCTIONS) await this.browser.updateInstructions(conversation.id, instructions);
       return conversation;
     }
-    const operation = this.browser.create(undefined, threadId, undefined, undefined, undefined, instructions ?? (this.isWorker(threadId) ? SWARM_WORKER_INSTRUCTIONS : SWARM_MANAGER_INSTRUCTIONS), true).finally(() => this.opening.delete(threadId));
+    const operation = this.browser.create(undefined, threadId, undefined, undefined, undefined, instructions ?? this.instructionsFor(threadId), true).finally(() => this.opening.delete(threadId));
     this.opening.set(threadId, operation);
     return operation;
   }
@@ -218,13 +245,13 @@ export class WebChatApi {
     const mutation = /^\/api\/conversations\/([^/]+)/.exec(path);
     if (mutation && request.method !== "GET") {
       const conversation = this.browser.listConversations().find(c => c.id === mutation[1]);
-      if (conversation && this.isWorker(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker conversations are read-only. Ask their manager to act.");
+      if (conversation && this.isManagedChild(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker conversations are read-only. Ask their manager to act.");
     }
     if (path === "/api/conversations" && request.method === "POST") {
       // Inspect a clone so the shared API still owns request validation.
       let data: unknown;
       try { data = await readBoundedJson(request.clone(), 16 * 1024); } catch { return null; }
-      if (data && typeof data === "object" && "threadId" in data && typeof data.threadId === "string" && this.isWorker(data.threadId)) throw new WebRequestError(403, "worker_read_only", "Open workers through their parent conversation's Swarm panel.");
+      if (data && typeof data === "object" && "threadId" in data && typeof data.threadId === "string" && this.isManagedChild(data.threadId)) throw new WebRequestError(403, "worker_read_only", "Open workers through their parent conversation's Swarm panel.");
     }
     if (!/^\/api\/swarms(?:\/|$)/.test(path)) return null;
     try {
@@ -239,8 +266,8 @@ export class WebChatApi {
           const provider = text(data, "provider", 64, true);
           if (provider && !this.browser.application.conversation.listProviders().some(p => p.id === provider)) throw new WebRequestError(400, "invalid_request", "Choose an available provider.");
           if (provider && threadId) throw new WebRequestError(400, "invalid_request", "An existing manager determines its provider.");
-          if (this.isWorker(threadId)) throw new WebRequestError(403, "worker_read_only", "Workers cannot manage teams.");
-          const manager = threadId ? await this.open(threadId, SWARM_MANAGER_INSTRUCTIONS) : await this.browser.create(project, undefined, undefined, undefined, provider || undefined, SWARM_MANAGER_INSTRUCTIONS);
+          if (threadId && !this.canManageTeam(threadId)) throw new WebRequestError(403, "worker_read_only", "Workers cannot manage teams.");
+          const manager = threadId ? await this.open(threadId, this.instructionsFor(threadId)) : await this.browser.create(project, undefined, undefined, undefined, provider || undefined, SWARM_MANAGER_INSTRUCTIONS);
           try {
             const group = await this.groups.create({ name, project: manager.project, managerThreadId: manager.threadId, strategy });
             this.feed.publish("swarm", { groupId: group.id });

@@ -3,7 +3,7 @@ import { toTextUserInput } from "../../../shared/protocol/user_input.js";
 import { validateUserQuestionAnswers } from "../../../shared/protocol/user_questions.js";
 import { answerMessages } from "../../../shared/protocol/item_stream.js";
 import type { HistoryItem } from "../../../shared/protocol/requests.js";
-import type { SwarmGroup, SwarmObservation, SwarmSnapshot } from "../../../shared/protocol/swarm.js";
+import type { SwarmGroup, SwarmMemberRole, SwarmObservation, SwarmSnapshot } from "../../../shared/protocol/swarm.js";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation.js";
 import type { ApplicationConversation, ApprovalConversation } from "./conversation_ports.js";
 import type { TurnRoutingConversation } from "./turn_routing_service.js";
@@ -24,7 +24,7 @@ type Options = {
   interrupt: (threadId: string, turnId: string) => Promise<void>;
   bridge?: SwarmManagerBridge; isAvailable: () => boolean;
   open: (threadId: string) => Promise<Pick<SurfaceConversation, "id" | "threadId">>;
-  createWorker: (project: string, provider?: string) => Promise<Pick<SurfaceConversation, "id" | "threadId">>;
+  createWorker: (project: string, provider?: string, role?: SwarmMemberRole) => Promise<Pick<SurfaceConversation, "id" | "threadId">>;
   detach: (id: string) => void;
   observe: (threadId: string) => Promise<SwarmObservation>;
   snapshot: (group: SwarmGroup) => Promise<SwarmSnapshot>;
@@ -48,7 +48,7 @@ export class SwarmManagerService {
     if (!active.length) return;
     if (!this.options.bridge) throw new Error("Worker notifications are unavailable.");
     for (const { m } of active) await this.options.open(m.threadId);
-    const result = await this.options.bridge.watch(params, group.id, active.map(({ m, i }) => ({ threadId: m.threadId, label: `worker-${m.name.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 45) || "worker"}-${i + 1}` })));
+    const result = await this.options.bridge.watch(params, group.id, active.map(({ m, i }) => ({ threadId: m.threadId, label: `${m.role === "manager" ? "manager" : "worker"}-${m.name.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 45) || "worker"}-${i + 1}` })));
     if (!result.success) throw new Error(result.contentItems.filter(c => c.type === "text").map(c => c.text).join(" "));
   }
   private assertActive(params: DynamicToolCallParams, group?: SwarmGroup) {
@@ -71,12 +71,18 @@ export class SwarmManagerService {
     try {
       const data = params.arguments;
       if (!data || typeof data !== "object" || Array.isArray(data) || JSON.stringify(data).length > 16_384) throw new Error("Invalid swarm tool arguments.");
-      const fields: Record<string, string[]> = { swarm_status: [], swarm_delegate: ["name", "assignment", "requestId", "provider", "model"], swarm_send: ["threadId", "message", "requestId"], swarm_report: ["threadId", "cursor", "turnId"], swarm_interrupt: ["threadId"], swarm_retire: ["threadId"], swarm_rename: ["name"], swarm_decide: ["threadId", "approvalId", "decision", "answers"] };
+      const fields: Record<string, string[]> = { swarm_status: [], swarm_delegate: ["name", "assignment", "requestId", "provider", "model", "role"], swarm_send: ["threadId", "message", "requestId"], swarm_report: ["threadId", "cursor", "turnId"], swarm_interrupt: ["threadId"], swarm_retire: ["threadId"], swarm_rename: ["name"], swarm_decide: ["threadId", "approvalId", "decision", "answers"] };
       if (!fields[params.tool] || Object.keys(data).some(k => !fields[params.tool]!.includes(k))) throw new Error("Unexpected swarm tool arguments.");
       if (params.tool === "swarm_delegate") {
         const name = text(data, "name", 80), assignment = text(data, "assignment", 4096), key = text(data, "requestId", 128);
         const provider = text(data, "provider", 64, true) || undefined;
         const model = text(data, "model", 256, true) || undefined;
+        const roleRaw = text(data, "role", 16, true);
+        if (roleRaw && roleRaw !== "worker" && roleRaw !== "manager") throw new Error('Invalid role. Choose "worker" or "manager".');
+        const role: SwarmMemberRole | undefined = roleRaw === "manager" ? "manager" : undefined;
+        if (role === "manager" && this.groups.list().some(g => g.members.some(m => m.threadId === params.threadId))) {
+          throw new Error("Only top-level conversations can delegate managers.");
+        }
         const providers = provider || model ? this.options.conversation.listProviders() : [];
         const selectedProvider = provider ? providers.find(p => p.id === provider) : providers.find(p => p.isDefault);
         if (provider && !selectedProvider) throw new Error("Choose an available provider.");
@@ -88,6 +94,7 @@ export class SwarmManagerService {
           const member = group.members.find(m => m.name.toLocaleLowerCase() === name.toLocaleLowerCase());
           if (member) {
             if (member.assignment !== assignment) throw new Error("Worker already exists with a different assignment. Use swarm_send for follow-ups.");
+            if ((member.role ?? "worker") !== (role ?? "worker")) throw new Error("Worker already exists with a different role.");
             if (model && !keyOwner) {
               if (member.dispatches?.length) throw new Error("Choose a model when sending a worker's first Swarm assignment.");
               await this.options.open(member.threadId);
@@ -107,7 +114,7 @@ export class SwarmManagerService {
           await this.validateModel(model, selectedProvider.id, selectedProvider.capabilities);
         }
         this.assertActive(params, group);
-        const worker = await this.options.createWorker(project, selectedProvider?.id ?? provider);
+        const worker = await this.options.createWorker(project, selectedProvider?.id ?? provider, role);
         try {
           this.assertActive(params, group);
           if (model && selectedProvider?.capabilities.modelCatalogScope !== "provider") {
@@ -117,7 +124,7 @@ export class SwarmManagerService {
           }
           group ??= await this.groups.create({ managerThreadId: params.threadId, project, name: "Team", strategy: "" });
           this.assertActive(params, group);
-          group = await this.groups.addMember(group.id, group.revision, { name, assignment, threadId: worker.threadId });
+          group = await this.groups.addMember(group.id, group.revision, { name, assignment, threadId: worker.threadId, ...(role ? { role } : {}) });
         } catch (error) { this.options.detach(worker.id); throw error; }
         const member = group.members.find(m => m.threadId === worker.threadId)!;
         return await this.sendAssignment(params, group, member, key, assignment, model);
@@ -147,6 +154,21 @@ export class SwarmManagerService {
       if (params.tool === "swarm_retire") {
         this.assertActive(params, group);
         if (this.options.ingress.getThreadState(threadId).activeTurnId) throw new Error("Worker is active. Interrupt or wait for its turn to finish before retiring.");
+        if (member.role === "manager") {
+          let childGroup = this.groups.list().find(g => g.managerThreadId === threadId && g.lifecycle === "active");
+          if (childGroup) {
+            for (const child of childGroup.members.filter(m => !m.retiredAt)) {
+              let childActive: string | null = null;
+              try { childActive = this.options.ingress.getThreadState(child.threadId).activeTurnId; } catch { /* Detached worker is not active. */ }
+              if (childActive) throw new Error("Manager still has active workers. Interrupt or wait for its workers to finish before retiring.");
+            }
+            for (const child of childGroup.members.filter(m => !m.retiredAt)) {
+              childGroup = await this.groups.retireMember(childGroup.id, child.threadId);
+            }
+            childGroup = await this.groups.close(childGroup.id, childGroup.revision);
+            this.options.onChange(childGroup.id);
+          }
+        }
         group = await this.groups.retireMember(group.id, threadId);
         if (this.options.bridge?.unwatch) await this.options.bridge.unwatch(params, group.id, [threadId]);
         return { threadId, retired: true };

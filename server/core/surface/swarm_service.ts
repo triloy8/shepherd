@@ -33,8 +33,16 @@ export class SwarmService {
   async create(input: { name: string; project: string; managerThreadId: string; strategy: string }): Promise<SwarmGroup> {
     return this.write(async () => {
       if (this.list().length >= 128) throw new SwarmError("swarm_limit", "Swarm storage is at capacity.");
-      if (this.list().some(g => g.members.some(m => m.threadId === input.managerThreadId))) throw new SwarmError("worker_is_not_manager", "Workers cannot manage teams.");
-      this.exclusive(input.managerThreadId);
+      const groups = this.list();
+      const parentGroup = groups.find(g => g.members.some(m => m.threadId === input.managerThreadId));
+      if (parentGroup) {
+        const membership = parentGroup.members.find(m => m.threadId === input.managerThreadId)!;
+        if (membership.role !== "manager") throw new SwarmError("worker_is_not_manager", "Workers cannot manage teams.");
+        if (parentGroup.lifecycle !== "active" || membership.retiredAt) throw new SwarmError("worker_is_not_manager", "Retired or closed managers cannot manage teams.");
+      }
+      if (groups.some(g => g.lifecycle === "active" && g.managerThreadId === input.managerThreadId)) {
+        throw new SwarmError("thread_in_swarm", "This conversation already belongs to an active swarm.");
+      }
       await this.conversation.readThread(input.managerThreadId, { includeTurns: false });
       const now = new Date().toISOString();
       const group: SwarmGroup = { ...input, version: 1, id: randomUUID(), revision: 1, lifecycle: "active", createdAt: now, updatedAt: now, members: [] };
@@ -42,17 +50,25 @@ export class SwarmService {
       return group;
     });
   }
-  async addMember(id: string, revision: number, input: Pick<SwarmMember, "threadId" | "name" | "assignment">) {
+  async addMember(id: string, revision: number, input: Pick<SwarmMember, "threadId" | "name" | "assignment" | "role">) {
     return this.write(async () => {
       const group = this.read(id); this.checkRevision(group, revision);
       if (group.lifecycle !== "active") throw new SwarmError("swarm_closed", "Closed swarms cannot add workers.");
       if (group.members.length >= 64) throw new SwarmError("worker_limit", "A swarm supports at most 64 workers.");
+      if (input.role === "manager" && this.list().some(g => g.members.some(m => m.threadId === group.managerThreadId))) {
+        throw new SwarmError("nested_manager_forbidden", "Only top-level conversations can delegate managers.");
+      }
       if ([group.managerThreadId, ...group.members.map(m => m.threadId)].includes(input.threadId)) throw new SwarmError("duplicate_member", "This conversation already belongs to the swarm.");
       if (group.members.some(m => m.name.toLocaleLowerCase() === input.name.toLocaleLowerCase())) throw new SwarmError("duplicate_name", "Choose a distinct worker name.");
       if (this.list().some(g => g.managerThreadId === input.threadId || g.members.some(m => m.threadId === input.threadId))) throw new SwarmError("thread_in_swarm", "This conversation already belongs to a team.");
       this.exclusive(input.threadId, group.id);
       await this.conversation.readThread(input.threadId, { includeTurns: false });
-      const next = { ...group, revision: group.revision + 1, updatedAt: new Date().toISOString(), members: [...group.members, { ...input, iconSeed: input.threadId, joinedAt: new Date().toISOString() }] };
+      const member: SwarmMember = {
+        threadId: input.threadId, name: input.name, assignment: input.assignment,
+        ...(input.role === "manager" ? { role: "manager" as const } : {}),
+        iconSeed: input.threadId, joinedAt: new Date().toISOString(),
+      };
+      const next = { ...group, revision: group.revision + 1, updatedAt: new Date().toISOString(), members: [...group.members, member] };
       this.store.save(next, group.revision);
       return next;
     });

@@ -1,7 +1,8 @@
 import type { SurfaceConversation } from "./conversation.js";
 
 /** Durable membership; turn completion never closes a group or verifies its work. */
-export type SwarmMember = { threadId: string; name: string; assignment: string; iconSeed: string; joinedAt: string; retiredAt?: string; dispatches?: Array<{ key: string; status: "pending" | "sent"; turnId: string | null }> };
+export type SwarmMemberRole = "worker" | "manager";
+export type SwarmMember = { threadId: string; name: string; assignment: string; role?: SwarmMemberRole; iconSeed: string; joinedAt: string; retiredAt?: string; dispatches?: Array<{ key: string; status: "pending" | "sent"; turnId: string | null }> };
 export type SwarmGroup = {
   version: 1; id: string; revision: number; name: string; project: string;
   managerThreadId: string; strategy: string; lifecycle: "active" | "closed";
@@ -38,6 +39,7 @@ export function isSwarmGroup(value: unknown): value is SwarmGroup {
     && Array.isArray(g.members) && g.members.length <= 64 && g.members.every(m => m && text(m.threadId, 256) && text(m.name, 80)
       && (m.dispatches === undefined || (Array.isArray(m.dispatches) && m.dispatches.length <= 64 && m.dispatches.every(d => d && text(d.key, 128) && ["pending", "sent"].includes(d.status) && (d.turnId === null || text(d.turnId, 256))) && new Set(m.dispatches.map(d => d.key)).size === m.dispatches.length))
       && typeof m.assignment === "string" && m.assignment.length <= 4096 && text(m.iconSeed, 256) && typeof m.joinedAt === "string" && Number.isFinite(Date.parse(m.joinedAt))
+      && (m.role === undefined || m.role === "worker" || m.role === "manager")
       && (m.retiredAt === undefined || (typeof m.retiredAt === "string" && Number.isFinite(Date.parse(m.retiredAt)))))
     && new Set([g.managerThreadId, ...g.members.map(m => m.threadId)]).size === g.members.length + 1
     && new Set(g.members.map(m => m.name.toLocaleLowerCase())).size === g.members.length;

@@ -356,9 +356,15 @@ export type HistoryItem = HistoryItemBody & {
   parentItemId?: string;
 };
 
+export type MessageDelivery = "async";
+export interface AsyncQuestion {
+  title: string;
+  options?: string[];
+}
+
 type HistoryItemBody =
   | { id: string; type: "user_message"; content: HistoryContentPart[]; source?: MessageSource }
-  | { id: string; type: "assistant_message"; text: string; phase?: import("./events.js").MessagePhase }
+  | { id: string; type: "assistant_message"; text: string; phase?: import("./events.js").MessagePhase; delivery?: MessageDelivery; questions?: AsyncQuestion[] }
   | { id: string; type: "plan"; text: string }
   | { id: string; type: "reasoning"; form: ReasoningForm; parts: string[] }
   | { id: string; type: "activity"; status: import("./activity.js").ActivityStatus; activity: import("./activity.js").Activity }

@@ -5,16 +5,21 @@ import { RevertDialog } from "./RevertDialog";
 import { messageKey, type ActivityStep as Step, type ChatMessage, type ChatState } from "../chat-state";
 import { timelineGroups, type TimelineGroup } from "../timeline";
 import { ImageArtifact } from "./ImageArtifact";
+import { AsyncMessageCard } from "./AsyncMessageCard";
 import { Message } from "./Message";
 import { describeActivity } from "../../../shared/protocol/activity";
 
 /** Groups a conversation opens with: enough to fill the screen at once. */
 const FIRST_GROUPS = 6;
 
-export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true, onRevert, onReload }: { chat: ChatState; waitingForAnswer?: boolean; revertDisabled?: boolean; onRevert?: (turnId: string) => Promise<void>; onReload?: () => Promise<void> }) {
+export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true, replyDisabled = true, onReply, onRevert, onReload }: { chat: ChatState; waitingForAnswer?: boolean; revertDisabled?: boolean; replyDisabled?: boolean; onReply?: (text: string) => Promise<boolean>; onRevert?: (turnId: string) => Promise<void>; onReload?: () => Promise<void> }) {
   const [target, setTarget] = useState<ChatMessage | null>(null);
   const images = useMemo(() => chat.messages.flatMap((message) => message.image ? [message.image] : []), [chat.messages]);
   const groups = useMemo(() => timelineGroups(chat), [chat.messages, chat.turns, chat.activeTurnId]);
+  const lastUserGroupIndex = useMemo(() => {
+    for (let index = groups.length - 1; index >= 0; index--) if (groups[index]!.messages[0]!.role === "user") return index;
+    return -1;
+  }, [groups]);
   // Each group gets only its own steps' subagent rows, so a subagent update re-renders one group.
   const subagentRows = useMemo(() => {
     const rows = new Map<string, ChatMessage[]>();
@@ -77,16 +82,18 @@ export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true
   }, []);
   return <><div ref={list} className="space-y-8">{groups.map((group, index) => index < first ? null : <TimelineGroupView key={messageKey(group.messages[0]!)} group={group} subagentRows={subagentRows[index]!} images={images}
     waiting={waitingForAnswer && group.messages[0]!.turnId === chat.activeTurnId} turnStatus={chat.turns[group.messages[0]!.turnId]?.status}
-    trigger={groups[index - 1]?.messages[0]?.turnId === group.messages[0]!.turnId ? undefined : chat.turns[group.messages[0]!.turnId]?.trigger} revertDisabled={revertDisabled} canRevert={!!onRevert} setTarget={setTarget} />)}</div>{onRevert && onReload && <RevertDialog target={target} disabled={revertDisabled}
+    trigger={groups[index - 1]?.messages[0]?.turnId === group.messages[0]!.turnId ? undefined : chat.turns[group.messages[0]!.turnId]?.trigger} revertDisabled={revertDisabled} canRevert={!!onRevert} setTarget={setTarget}
+    answered={index < lastUserGroupIndex} replyDisabled={replyDisabled} onReply={onReply} />)}</div>{onRevert && onReload && <RevertDialog target={target} disabled={revertDisabled}
     available={!!target && chat.messages.some((message) => message.id === target.id && message.turnId === target.turnId)}
     onClose={() => setTarget(null)} revert={onRevert} reload={onReload} />}</>;
 }
 
-const TimelineGroupView = memo(function TimelineGroupView({ group, subagentRows, images, waiting, turnStatus, trigger, revertDisabled, canRevert, setTarget }: {
+const TimelineGroupView = memo(function TimelineGroupView({ group, subagentRows, images, waiting, turnStatus, trigger, revertDisabled, canRevert, setTarget, answered, replyDisabled, onReply }: {
   group: TimelineGroup; subagentRows: readonly ChatMessage[]; images: readonly WebImage[]; waiting: boolean; turnStatus?: string;
   /** What started this turn when it was not a person's message; shown on the turn's first group. */
   trigger?: TurnTrigger; revertDisabled: boolean; canRevert: boolean;
   setTarget: Dispatch<SetStateAction<ChatMessage | null>>;
+  answered: boolean; replyDisabled: boolean; onReply?: (text: string) => Promise<boolean>;
 }) {
     if (group.messages[0]!.role === "user") return <Message message={group.messages[0]!} revertDisabled={revertDisabled} onRevert={canRevert ? () => setTarget(group.messages[0]!) : undefined} />;
     const finalIds = new Set(group.finalIds);
@@ -107,10 +114,15 @@ const TimelineGroupView = memo(function TimelineGroupView({ group, subagentRows,
         <div><p className="mb-3 text-xs text-muted">{waiting ? "Waiting for your answer…" : group.label}</p>{updates}</div>)}
       {finals.length > 0 && <div className="assistant-response space-y-5">
         {hasGeneratedImage && <div className="text-xs font-medium text-muted">Shepherd</div>}
-        {finals.map((message) => message.image ? <ImageArtifact key={message.id} image={message.image} collapsePrompt /> : <Message key={message.id} message={message} images={images} writingPaused={waiting} showAuthor={!hasGeneratedImage} showCopy={group.settled} />)}
+        {finals.map((message) => message.image
+          ? <ImageArtifact key={message.id} image={message.image} collapsePrompt />
+          : message.delivery === "async"
+            ? <AsyncMessageCard key={message.id} message={message} images={images} answered={answered} settled={group.settled} replyDisabled={replyDisabled} onReply={onReply} />
+            : <Message key={message.id} message={message} images={images} writingPaused={waiting} showAuthor={!hasGeneratedImage} showCopy={group.settled} />)}
       </div>}
     </section>;
 }, (previous, next) => previous.waiting === next.waiting && previous.turnStatus === next.turnStatus && previous.trigger === next.trigger && previous.revertDisabled === next.revertDisabled && previous.canRevert === next.canRevert &&
+  previous.answered === next.answered && previous.replyDisabled === next.replyDisabled && previous.onReply === next.onReply &&
   previous.group.settled === next.group.settled && previous.group.label === next.group.label &&
   previous.group.finalIds.length === next.group.finalIds.length && previous.group.finalIds.every((id, index) => id === next.group.finalIds[index]) &&
   previous.group.messages.length === next.group.messages.length && previous.group.messages.every((message, index) => message === next.group.messages[index]) &&

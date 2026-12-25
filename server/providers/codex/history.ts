@@ -1,4 +1,4 @@
-import type { HistoryContentPart, HistoryItem, HistoryItemsView, HistoryTurn, TurnStatus } from "../../../shared/protocol/requests.js";
+import type { AsyncQuestion, HistoryContentPart, HistoryItem, HistoryItemsView, HistoryTurn, TurnStatus } from "../../../shared/protocol/requests.js";
 import type { MessagePhase } from "../../../shared/protocol/events.js";
 import { codexMessageSource } from "./message_source.js";
 import { activityStatus, codexActivity, extractGeneratedImageArtifact, extractViewedImageArtifact } from "./history_presentation.js";
@@ -28,6 +28,21 @@ function contentPart(raw: unknown): HistoryContentPart {
   return { type: "attachment", name: optionalString(part.name), path: optionalString(part.path) };
 }
 
+function asyncQuestions(value: unknown): AsyncQuestion[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const questions: AsyncQuestion[] = [];
+  for (const entry of value) {
+    const item = record(entry);
+    const title = optionalString(item.title)?.trim();
+    if (!title) continue;
+    const options = Array.isArray(item.options)
+      ? item.options.filter((option): option is string => typeof option === "string" && option.trim().length > 0)
+      : [];
+    questions.push(options.length > 0 ? { title, options } : { title });
+  }
+  return questions.length > 0 ? questions : undefined;
+}
+
 /** Decode a native Codex thread item before it crosses the provider boundary. History and
  * live notifications share this decoder; a live notification states its own lifecycle. */
 export function historyItem(value: unknown, turnId: string, lifecycle?: "started" | "completed"): HistoryItem {
@@ -38,7 +53,9 @@ export function historyItem(value: unknown, turnId: string, lifecycle?: "started
   }
   if (item.type === "agentMessage") {
     const phase = codexPhase(item.phase);
-    return { id, type: "assistant_message", text: String(item.text ?? ""), ...(phase ? { phase } : {}) };
+    const delivery = item.delivery === "async" ? "async" as const : undefined;
+    const questions = asyncQuestions(item.questions);
+    return { id, type: "assistant_message", text: String(item.text ?? ""), ...(phase ? { phase } : {}), ...(delivery ? { delivery } : {}), ...(questions ? { questions } : {}) };
   }
   if (item.type === "plan") return { id, type: "plan", text: String(item.text ?? "") };
   // Codex keeps its raw reasoning private; only the summaries it writes reach history.

@@ -60,7 +60,7 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
   const refreshingThreads = pending === "refresh";
   const loadingThreads = pending === "more";
   const [destination, setDestination] = useState(deviceId);
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [names, setNames] = useState(() => new Map<string, string>());
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
   const restoreLock = useRef(false);
@@ -145,7 +145,11 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
   const initialSelection = useRef(!initial);
   const controller = useConversation(selected);
   const thread = currentPage?.threads.find((item) => item.threadId === selected?.threadId);
-  const title = thread ? label(thread) : selected ? names[selected.threadId] ?? "New conversation" : "Your workspace, in conversation";
+  function handleLabel(handle: SurfaceConversation, owner: string) {
+    return (owner === deviceId && names.get(handle.threadId)) || handle.name || "New conversation";
+  }
+  const activeHandle = currentPage?.handles.find(h => h.id === selected?.id) ?? selected;
+  const title = thread ? label(thread) : activeHandle ? handleLabel(activeHandle, deviceId) : "Your workspace, in conversation";
 
   useEffect(() => {
     if (!currentPage || archived || !initialSelection.current || selectionVersion.current) return;
@@ -163,7 +167,7 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
     else if (!dialog && dialogRef.current?.open) dialogRef.current.close();
   }, [dialog]);
   useEffect(() => {
-    if (selected) { try { localStorage.setItem(selectionKey, JSON.stringify(selected)); } catch { /* Browser storage may be disabled. */ } }
+    if (selected) { try { localStorage.setItem(selectionKey, JSON.stringify({ ...selected, name: undefined })); } catch { /* Browser storage may be disabled. */ } }
   }, [selected]);
   useLayoutEffect(() => {
     follow.current = true;
@@ -257,7 +261,8 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
     resumes.current.set(key, pending);
     try {
       const conversation = await pending;
-      if (version === selectionVersion.current) { select(conversation, owner); void refreshList(); }
+      fleet.attached(owner, conversation);
+      if (version === selectionVersion.current) select(conversation, owner);
     } catch (error) { if (version === selectionVersion.current) setError(explainError(error)); }
     finally {
       if (resumes.current.get(key) === pending) resumes.current.delete(key);
@@ -315,7 +320,6 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
     const stored = new Set(threads.map(thread => thread.threadId));
     return handles.filter(handle => !stored.has(handle.threadId)).map(handle => ({ device, handle }));
   }), [archived, pages]);
-  const showDevices = devices.length > 1 || !!deviceId;
   const currentName = devices.find(d => d.id === deviceId)?.name ?? "Device offline";
   function startConversation() {
     setDestination(deviceId); setError(null); setDialog({ title: "New conversation" }); setProject("~"); setDrawer(false);
@@ -339,20 +343,20 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
         {visibleHandles.map(({ device, handle }) => <button key={threadKey(device.id, handle.threadId)}
           className={`thread-button ${device.id === deviceId && selected?.id === handle.id ? "thread-selected" : ""}`}
           onClick={() => select(handle, device.id)}>
-          <Icon name="chat" /><span className="min-w-0 truncate">New conversation
-            {showDevices && <small className="block truncate text-muted">{device.name}</small>}
+          <Icon name="chat" /><span className="min-w-0 truncate">{handleLabel(handle, device.id)}
+            <small className="block truncate text-muted">{device.name}{handle.provider && ` · ${handle.provider}`}</small>
           </span><span className="status-dot ml-auto" />
         </button>)}
         {rows.map(({ key, device, thread, handle }) => {
           const caption = <span className="min-w-0 flex-1 truncate text-left" title={label(thread)}>{label(thread)}
-            {showDevices && <small className="block truncate text-muted">{device.name} · {thread.provider}</small>}
+            <small className="block truncate text-muted">{device.name}{thread.provider && ` · ${thread.provider}`}</small>
           </span>;
           return archived ? <div key={key} className="mb-2 flex items-center gap-2 px-3 py-2 text-sm text-muted">
             {caption}
             <button className="button-secondary" aria-label={`Restore ${label(thread)} on ${device.name}`}
               disabled={restoring !== null || !thread.canUnarchive} title={!thread.canUnarchive ? "Restore is unavailable for this agent" : undefined}
               onClick={() => void restore(device.id, thread.threadId)}>{restoring === key ? "Restoring…" : "Restore"}</button>
-          </div> : <button key={key} title={label(thread)}
+          </div> : <button key={key} title={label(thread)} aria-label={label(thread)} aria-description={device.name + (thread.provider ? " · " + thread.provider : "")}
             className={`thread-button ${device.id === deviceId && selected?.threadId === thread.threadId ? "thread-selected" : ""}`}
             onClick={() => openThread(thread.threadId, device.id)}>
             <Icon name="chat" />{caption}{handle && <span className="status-dot ml-auto" />}
@@ -386,7 +390,7 @@ function Workspace({ initial, fleet, switchTo, draftFor }: {
         {!selected && <><div className="min-w-0 flex-1"><h1 className="truncate text-sm font-medium">Workspace</h1></div>{!deviceId && <HostBattery />}</>}
         {selected && <ConversationMenu capabilities={controller.capabilities} key={selected.id} conversation={selected} title={title} status={status} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} detaching={detaching || controller.busy} onDetach={() => void detach()}
           onHistoryChange={controller.refresh}
-          onRename={(name) => { setNames((current) => ({ ...current, [selected.threadId]: name })); void refreshList(); }}
+          onRename={(name) => { setNames(current => new Map(current).set(selected.threadId, name)); void refreshList(); }}
           onArchive={() => { setSelected(null); setSaved(null); try { localStorage.removeItem(selectionKey); } catch {} void refreshList(); }}
           onFork={(conversation) => { select(conversation); changeView(false); }}
         />}

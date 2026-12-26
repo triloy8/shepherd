@@ -82,6 +82,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       break;
     case "session/prompt": {
       update({ sessionUpdate: "session_info_update", title: "Original ACP title" });
+      update({ sessionUpdate: "session_info_update", title: null });
+      update({ sessionUpdate: "session_info_update", title: " " });
       if (params.prompt[0]?.text === "exit process") process.exit(1);
       if (params.prompt[0]?.text === "call shepherd tool") {
         active = id;

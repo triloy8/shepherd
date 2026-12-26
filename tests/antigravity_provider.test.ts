@@ -99,6 +99,7 @@ test("Antigravity uses the normal provider boundary for approvals, streaming, mo
     expect(page.threads.map(thread => thread.threadId)).toEqual([threadId]);
     expect(page.threads[0]?.name).toBe("Saved probe");
     await app.resumeThread(threadId, { cwd: workspace, instructions: "resumed guidance" });
+    expect(app.getLoadedThreadName(threadId)).toBe("Saved probe");
     // Resuming restores saved model and effort even when ACP resets to its native defaults on reconnect.
     expect(app.getThreadModel(threadId).currentModel).toBe("gemini-4-neon");
     expect((await app.getThreadEffort(threadId)).currentEffort).toBe("medium");

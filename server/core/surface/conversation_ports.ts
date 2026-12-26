@@ -3,7 +3,7 @@ import type { ConversationService } from "../conversation/conversation_service.j
 
 const readMethods = [
   "getThreadState", "listProviders", "readAccount", "resetAccount",
-  "getThreadProvider", "getThreadModel", "listStoredThreads", "listLoadedThreads",
+  "getThreadProvider", "getLoadedThreadName", "getThreadModel", "listStoredThreads", "listLoadedThreads",
   "listModels", "listSkills", "listThreadTurns", "listThreadItems",
 ] as const;
 const controlMethods = [

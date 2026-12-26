@@ -106,6 +106,7 @@ export class ConversationService {
     return this.dynamicTools.register(registration);
   }
 
+  getLoadedThreadName(threadId: string) { return this.manager.getLoadedThreadName(threadId); }
   getThreadProvider(threadId: string) { return this.manager.getThreadProvider(threadId); }
 
   getRuntimeActivity(): RuntimeActivity {
@@ -238,8 +239,8 @@ export class ConversationService {
     return this.manager.forkThread(threadId, request);
   }
 
-  listStoredThreads(request: ListStoredThreadsRequest): Promise<ListStoredThreadsResponse> {
-    return this.manager.listStoredThreads(request);
+  listStoredThreads(request: ListStoredThreadsRequest, visible?: (id: string) => boolean): Promise<ListStoredThreadsResponse> {
+    return this.manager.listStoredThreads(request, visible);
   }
 
   listLoadedThreads(request: ListLoadedThreadsRequest): Promise<ListLoadedThreadsResponse> {

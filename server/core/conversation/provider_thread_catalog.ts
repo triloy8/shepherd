@@ -20,7 +20,7 @@ export function threadSummary(thread: ThreadRecord, archived: boolean) {
 }
 
 /** Merge sorted provider pages. Refill a depleted source before selecting the next row. */
-export async function listProviderThreads(sources: Sources, request: ListStoredThreadsRequest): Promise<ListStoredThreadsResponse> {
+export async function listProviderThreads(sources: Sources, request: ListStoredThreadsRequest, visible?: (id: string) => boolean): Promise<ListStoredThreadsResponse> {
   const limit = request.limit ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid provider thread page size.");
   const query = JSON.stringify({ providers: [...sources.providers].sort(), archived: request.archived ?? false, sortKey: request.sortKey ?? "updated_at", sortDirection: request.sortDirection ?? "desc", searchTerm: request.searchTerm ?? null, cwd: request.cwd ? (Array.isArray(request.cwd) ? [...request.cwd].sort() : [request.cwd]) : null });
@@ -77,7 +77,11 @@ export async function listProviderThreads(sources: Sources, request: ListStoredT
     if (!candidates.length) break;
     candidates.sort((a, b) => (request.sortDirection === "asc" ? 1 : -1) * ((a.thread[key] ?? 0) - (b.thread[key] ?? 0)) || a.provider.localeCompare(b.provider) || a.thread.id.localeCompare(b.thread.id));
     const { provider, thread } = candidates[0]!;
-    sources.directory.bind(thread.id, provider); selected.push({ ...threadSummary(thread, request.archived === true), provider, canUnarchive: sources.canUnarchive?.(provider) ?? false }); positions[provider].skip++;
+    // Advance past hidden workers without charging them against the visible page size.
+    positions[provider].skip++;
+    if (visible && !visible(thread.id)) continue;
+    sources.directory.bind(thread.id, provider);
+    selected.push({ ...threadSummary(thread, request.archived === true), provider, canUnarchive: sources.canUnarchive?.(provider) ?? false });
   }
   // Normalize consumed pages without fetching a page the caller has not requested.
   for (const [provider, page] of pages) {

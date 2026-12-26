@@ -239,14 +239,14 @@ export class SessionManager {
     };
   }
 
-  async listStoredThreads(request: ListStoredThreadsRequest): Promise<ListStoredThreadsResponse> {
+  async listStoredThreads(request: ListStoredThreadsRequest, visible?: (id: string) => boolean): Promise<ListStoredThreadsResponse> {
     this.assertRunning();
     const result = await listProviderThreads({
       providers: this.providers, directory: this.providerDirectory,
       hasStoredThreads: this.providerHasStoredThreads,
       canUnarchive: provider => this.providerCapabilities.get(provider)?.unarchive ?? false,
       listPage: (provider, page) => this.provider(provider).listStoredThreads(page),
-    }, request);
+    }, request, visible);
     this.assertRunning();
     return result;
   }
@@ -813,6 +813,7 @@ export class SessionManager {
     for (const approval of this.approvals.listByThread(threadId)) if (approval.status === "pending") this.approvals.markExpired(threadId, approval.approvalId);
   }
 
+  getLoadedThreadName(threadId: string) { return this.sessionsByThread.get(threadId)?.session.threadName; }
   getThreadProvider(threadId: string): AgentProvider { return this.threadProvider(threadId); }
 
   private threadProvider(threadId: string, requested?: AgentProvider): AgentProvider {

@@ -34,12 +34,24 @@ export function rowsFor(pages: Catalog[]) {
 
 export async function fetchCatalog(device: Device, archived: boolean, signal: AbortSignal, previous?: Catalog): Promise<Catalog> {
   const client = apiFor(device.id);
+  const threads = new Map(previous?.threads.map(t => [t.threadId, t]));
+  const seen = new Set<string | undefined>();
+  // Older hosts can return filtered pages with a cursor but no new rows.
+  async function loadThreads() {
+    let cursor = previous?.cursor ?? undefined;
+    do {
+      if (seen.has(cursor)) throw new Error("Repeated conversation cursor");
+      seen.add(cursor);
+      const page = await client.threads(cursor, signal, archived);
+      for (const thread of page.threads) threads.set(thread.threadId, thread);
+      if (!page.nextCursor || threads.size > (previous?.threads.length ?? 0) || page.unavailableProviders?.length) return page;
+      cursor = page.nextCursor;
+    } while (true);
+  }
   const [stored, handles] = await Promise.all([
-    client.threads(previous?.cursor ?? undefined, signal, archived),
+    loadThreads(),
     previous || archived ? Promise.resolve({ conversations: previous?.handles ?? [] }) : client.conversations(signal),
   ]);
-  const threads = new Map(previous?.threads.map(t => [t.threadId, t]));
-  for (const thread of stored.threads) threads.set(thread.threadId, thread);
   return { device, threads: [...threads.values()], handles: handles.conversations, cursor: stored.nextCursor,
     unavailableProviders: stored.unavailableProviders,
     error: stored.unavailableProviders?.length ? "Unavailable agents: " + stored.unavailableProviders.join(", ") : undefined };
@@ -182,10 +194,18 @@ export function useFleet() {
       };
     });
   }, [recent, refresh, devices]);
+  // Attaching a stored thread changes its handle, not the catalog or its cursor.
+  function attached(deviceId: string, handle: SurfaceConversation) {
+    if (archived) return;
+    setPages(current => current.map(page => {
+      if (page.device.id !== deviceId || !page.threads.some(t => !t.archived && t.threadId === handle.threadId)) return page;
+      return { ...page, handles: [...page.handles.filter(h => h.threadId !== handle.threadId), handle] };
+    }));
+  }
   function changeView(next: boolean) {
     if (archived === next) { void refresh(); return; }
     running.current?.abort();
     setPages([]); setArchived(next);
   }
-  return { devices, pages, archived, changeView, recent, refresh, pending, rosterError };
+  return { devices, pages, archived, changeView, recent, refresh, attached, pending, rosterError };
 }

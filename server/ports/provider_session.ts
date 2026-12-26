@@ -94,6 +94,8 @@ export interface Provider extends ProviderHistory {
 
 /** One running thread: execution, events, approvals, and operations on that conversation. */
 export interface ThreadSession extends ProviderExecution {
+  /** Saved title available without fetching provider history. */
+  readonly threadName?: string | null;
   compactThread?(threadId: string): Promise<void>;
   revertThread?(threadId: string, beforeTurnId: string): Promise<Protocol.RevertThreadResponse>;
   /** The conversation's model catalog (`modelCatalogScope: "conversation"`). */

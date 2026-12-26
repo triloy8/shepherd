@@ -9,8 +9,8 @@ import { WorkerInspector } from "./WorkerInspector";
 
 export function SwarmPanel({ conversation }: { conversation: SurfaceConversation }) {
   const swarms = useSwarmApi();
-  const team = useSwarms(conversation.threadId);
   const [open, setOpen] = useState(false);
+  const team = useSwarms(conversation.threadId, open);
   const [worker, setWorker] = useState<{ member: SwarmMember; conversation: SurfaceConversation } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -26,9 +26,9 @@ export function SwarmPanel({ conversation }: { conversation: SurfaceConversation
     finally { if (alive.current) setBusy(false); }
   }
   const count = team.snapshot?.group.members.length ?? 0;
-  const countLabel = team.loading ? "…" : team.error ? "?" : count;
+  const countLabel = team.countError ? "?" : team.count ?? "…";
   return <>
-    <button className="icon-button w-auto min-w-11 border border-line bg-raised px-1 text-xs font-medium whitespace-nowrap tabular-nums text-ink hover:border-accent/50 sm:px-2" aria-haspopup="dialog" aria-expanded={open} onClick={() => { setOpen(true); void team.refresh(); }}>Swarm · {countLabel}</button>
+    <button className="icon-button w-auto min-w-11 border border-line bg-raised px-1 text-xs font-medium whitespace-nowrap tabular-nums text-ink hover:border-accent/50 sm:px-2" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Swarm · {countLabel}</button>
     {open && <SwarmDialog title="Swarm" close={() => { setOpen(false); setWorker(null); }}>
       {(error || team.error) && <p role="alert" className="notice">{error || team.error}<button className="button-secondary" onClick={() => void team.refresh()}>Retry</button></p>}
       {!team.online && <p role="status" className="mb-4 text-xs text-muted">Reconnecting to team updates…</p>}

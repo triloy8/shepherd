@@ -1,6 +1,11 @@
 // Firefox, against UI_TEST_PORT=19087 bun tests/fixtures/web-ui-host.ts.
 async page => {
   const errors = [];
+  let detailReads = 0;
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path.startsWith('/api/swarms/') && path !== '/api/swarms/events') detailReads++;
+  });
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('http://127.0.0.1:19087');
@@ -21,6 +26,7 @@ async page => {
   await composer.fill('Yes, use that team.');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await page.getByRole('button', { name: 'Swarm · 3', exact: true }).waitFor();
+  if (detailReads) throw Error('Closed panel fetched worker observations for the count');
   await composer.fill('Keep my manager draft');
   for (const width of [320, 390, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
@@ -37,8 +43,11 @@ async page => {
     await team.waitFor({ state: 'hidden' });
     if (await composer.inputValue() !== 'Keep my manager draft') throw Error('Manager draft lost during inspection');
   }
+  if (!detailReads) throw Error('Opening the panel never fetched observations');
+  detailReads = 0;
   await page.reload();
   await page.getByRole('button', { name: 'Swarm · 3', exact: true }).waitFor();
+  if (detailReads) throw Error('Reloading the count fetched worker observations');
   const visible = await page.evaluate(async () => {
     const [{ groups }, { conversations }] = await Promise.all(['/api/swarms', '/api/conversations'].map(async p => (await fetch(p)).json()));
     return conversations.some(c => groups.some(g => g.members.some(m => m.threadId === c.threadId)));

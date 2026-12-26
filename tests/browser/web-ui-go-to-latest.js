@@ -52,9 +52,32 @@ async page => {
   await latest.click();
   await latest.waitFor({state:'hidden'});
   await page.setViewportSize({width:1280,height:900});
+  await page.unroute('**/api/conversations/*/turns?*');
   await page.getByRole('button',{name:'Paginated history',exact:true}).click();
   await page.getByRole('status',{name:'Connected',exact:true}).waitFor();
   await page.waitForFunction(() => { const el = document.querySelector('.chat-scroll'); return el.scrollHeight - el.scrollTop - el.clientHeight < 120; });
   if (await latest.count()) throw Error('Conversation switch retained the latest button');
+  // Return to a long conversation. Simulate a late image expanding the last
+  // message between the initial jump to the bottom and its queued scroll event.
+  await page.getByText('History turn 33', { exact:true }).waitFor();
+  await page.getByRole('button', {name:'Attachment history', exact:true}).click();
+  await page.getByText('[Attachment: recording.wav]', { exact:true }).first().waitFor();
+  await page.evaluate(() => {
+    document.addEventListener('scroll', function expand(event) {
+      const el = event.target;
+      if (!el.matches?.('.chat-scroll') || el.scrollTop <= 0) return;
+      document.removeEventListener('scroll', expand, true);
+      const block = document.createElement('div');
+      block.id = 'late-content';
+      block.style.height = '350px';
+      el.querySelector('.chat-content').append(block);
+    }, true);
+  });
+  await page.getByRole('button', {name:'Paginated history', exact:true}).click();
+  await page.locator('#late-content').waitFor();
+  await page.getByText('History turn 29', { exact:true }).waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const gap = await scroll.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  if (gap >= 2 || await latest.count()) throw Error(`Returning to the thread left a ${gap}px gap`);
   return 'Latest visibility, draft preservation, focus, 320/390/768/1280 placement, keyboard, reader position and conversation switch passed';
 }

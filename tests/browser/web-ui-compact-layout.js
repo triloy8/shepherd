@@ -142,6 +142,20 @@ async page => {
   await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 0);
   await page.screenshot({ path: '/tmp/shepherd-layout-mobile.png' });
 
+  // Simulate a stale status-bar offset when returning to portrait on iOS.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport, 'offsetTop', { configurable:true, value:59 });
+    window.visualViewport.dispatchEvent(new Event('resize'));
+  });
+  const portrait = await page.locator('.app-shell').boundingBox();
+  if (portrait.y !== 0 || portrait.height !== 844) throw Error(`Rotation shifted app to ${JSON.stringify(portrait)}`);
+  await page.evaluate(() => {
+    delete window.visualViewport.offsetTop;
+    window.visualViewport.dispatchEvent(new Event('scroll'));
+  });
+
   // A reduced visual viewport (keyboard) keeps the floating composer in view.
   await page.evaluate(() => {
     Object.defineProperty(window.visualViewport, 'height', { configurable:true, value:430 });

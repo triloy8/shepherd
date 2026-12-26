@@ -54,7 +54,8 @@ export class WebChatApi {
       maxConversations: 96,
       instructions: threadId => this.instructionsFor(threadId),
       mutationAllowed: threadId => !this.isManagedChild(threadId),
-      visible: threadId => !this.isManagedChild(threadId), route: request => this.route(request),
+      hiddenThreadIds: () => this.reconcileReservations(),
+      route: request => this.route(request),
       onEvent: (threadId, event) => {
         const observed = this.recent.has(threadId) || this.dispatchHistory.has(threadId);
         const historyChanged = event.type === "turn.started" || event.type === "turn.completed" ||
@@ -114,8 +115,8 @@ export class WebChatApi {
     return undefined;
   }
   private isManagedChild(threadId?: string) {
-    this.reconcileReservations();
-    return Boolean(threadId && (this.pendingWorkers.has(threadId) || this.memberOf(threadId)));
+    const children = this.reconcileReservations();
+    return Boolean(threadId && children.has(threadId));
   }
   private canManageTeam(threadId?: string) {
     this.reconcileReservations();
@@ -135,9 +136,20 @@ export class WebChatApi {
     if (!found) return SWARM_MANAGER_INSTRUCTIONS;
     return found.member.role === "manager" ? SWARM_SUBMANAGER_INSTRUCTIONS : SWARM_WORKER_INSTRUCTIONS;
   }
-  private reconcileReservations(): void {
-    const owned = new Set(this.groups.list().flatMap(group => [group.managerThreadId, ...group.members.map(member => member.threadId)]));
-    for (const threadId of this.pendingWorkers.keys()) if (owned.has(threadId)) this.pendingWorkers.delete(threadId);
+  /** Reconcile pending ownership and return the currently hidden thread IDs. */
+  private reconcileReservations(): ReadonlySet<string> {
+    const children = new Set<string>();
+    for (const group of this.groups.list()) {
+      // Durable ownership supersedes reservations. Keep all members hidden,
+      // including retired workers and members of closed teams.
+      this.pendingWorkers.delete(group.managerThreadId);
+      for (const member of group.members) {
+        this.pendingWorkers.delete(member.threadId);
+        children.add(member.threadId);
+      }
+    }
+    for (const threadId of this.pendingWorkers.keys()) children.add(threadId);
+    return children;
   }
   private reserveWorker(threadId: string, role?: SwarmMemberRole): string {
     this.reconcileReservations();

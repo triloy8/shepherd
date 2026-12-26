@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { WebContextResponse, WebSettingsResponse } from "../../../shared/protocol/web";
 import type { ProviderCapabilities } from "../../../shared/protocol/provider_capabilities";
 import { useApi, explainError } from "../api";
+import { LocalErrorBoundary } from "./LocalErrorBoundary";
 import { Icon } from "./Icon";
 import { MessageMarkdown } from "./Message";
 import { ContextUsage } from "./Usage";
@@ -19,7 +20,7 @@ export function ConversationControls({ conversation, capabilities, activeTurnId,
   const [panel, setPanel] = useState<"model" | "context" | "compact" | "preview" | null>(null);
   const [settings, setSettings] = useState<WebSettingsResponse | null>(null);
   const [context, setContext] = useState<WebContextResponse | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [contextError, setContextError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const previewId = useId();
   const previewDialog = useRef<HTMLDialogElement>(null);
@@ -28,16 +29,27 @@ export function ConversationControls({ conversation, capabilities, activeTurnId,
   const returnFocus = useRef<HTMLElement | null>(null);
   const modelTrigger = useRef<HTMLButtonElement>(null);
   const contextTrigger = useRef<HTMLButtonElement>(null);
+  // The controller and the open settings panel both publish their fresh reads.
+  useEffect(() => api.observeSettings(conversation.id, setSettings), [api, conversation.id]);
+  const contextLoaded = useRef<string | null>(null);
   useEffect(() => {
+    const key = JSON.stringify([conversation.id, activeTurnId, revision]);
+    if (contextLoaded.current === key) return;
+    contextLoaded.current = null;
     if (disabled) return;
     const abort = new AbortController();
-    setErrors({});
-    if (capabilities?.modelCatalog || capabilities?.modelSelection || capabilities?.effortSelection) void api.settings(conversation.id, abort.signal).then(value => { if (!abort.signal.aborted) setSettings(value); })
-      .catch(error => { if (!abort.signal.aborted) { setSettings(null); setErrors(current => ({ ...current, settings: explainError(error) })); } });
-    void api.context(conversation.id, abort.signal).then(value => { if (!abort.signal.aborted) setContext(value); })
-      .catch(error => { if (!abort.signal.aborted) { setContext(null); setErrors(current => ({ ...current, context: explainError(error) })); } });
+    setContextError(null);
+    void api.context(conversation.id, abort.signal).then(value => {
+      if (abort.signal.aborted) return;
+      contextLoaded.current = key;
+      setContext(value);
+    }).catch(error => {
+      if (abort.signal.aborted) return;
+      setContext(null);
+      setContextError(explainError(error));
+    });
     return () => abort.abort();
-  }, [conversation.id, activeTurnId, disabled, revision, capabilities?.modelCatalog, capabilities?.modelSelection, capabilities?.effortSelection]);
+  }, [api, conversation.id, activeTurnId, disabled, revision]);
   useEffect(() => {
     if (panel === "context") contextDialog.current?.showModal(); else contextDialog.current?.close();
     if (panel === "preview") previewDialog.current?.showModal(); else previewDialog.current?.close();
@@ -45,10 +57,10 @@ export function ConversationControls({ conversation, capabilities, activeTurnId,
   }, [panel]);
   function show(next: "model" | "context") {
     returnFocus.current = next === "model" ? modelTrigger.current : contextTrigger.current;
-    setRevision(value => value + 1);
+    if (next === "context") setRevision(value => value + 1);
     setPanel(next);
   }
-  function close() { if (panel !== "preview") setRevision(value => value + 1); setPanel(null); }
+  function close() { setPanel(null); }
   const model = settings?.model.pendingModel ?? settings?.model.currentModel ?? settings?.effort.model;
   const effort = settings?.effort.pendingEffort ?? settings?.effort.currentEffort ?? settings?.effort.defaultEffort;
   const usage = context?.tokenUsage;
@@ -68,13 +80,17 @@ export function ConversationControls({ conversation, capabilities, activeTurnId,
       {panel === "preview" && <MessageMarkdown text={draft} images={noImages} prefix={`preview-${previewId}-`} complete={false} />}
       <button className="button-secondary mt-5" onClick={() => { returnFocus.current = modelTrigger.current?.closest(".composer-dock")?.querySelector<HTMLTextAreaElement>("textarea") ?? previewTrigger.current; close(); }}>Back to editing</button>
     </dialog>
-    {panel === "model" && <Suspense fallback={null}><ConversationSettings modelCatalogAuthoritative={capabilities?.modelCatalogAuthoritative !== false} modelCatalog={capabilities?.modelCatalog === true} modelSelection={capabilities?.modelSelection === true} effortSelection={capabilities?.effortSelection === true} id={conversation.id} activeTurnId={activeTurnId} disabled={disabled} open onOpenChange={value => { if (!value) close(); }} onSaved={() => { setRevision(value => value + 1); void onHistoryChange(); }} /></Suspense>}
+    {panel === "model" && <LocalErrorBoundary key={conversation.id} label="Model and effort" onClose={close}>
+      <Suspense fallback={null}><ConversationSettings modelCatalogAuthoritative={capabilities?.modelCatalogAuthoritative !== false} modelCatalog={capabilities?.modelCatalog === true} modelSelection={capabilities?.modelSelection === true} effortSelection={capabilities?.effortSelection === true} id={conversation.id} activeTurnId={activeTurnId} disabled={disabled} open onOpenChange={value => { if (!value) close(); }} onSaved={() => { setRevision(value => value + 1); void onHistoryChange(); }} /></Suspense>
+    </LocalErrorBoundary>}
     <dialog ref={contextDialog} className="project-dialog settings-dialog" aria-labelledby="context-title" onCancel={close} onClose={() => { if (panel === "context") close(); }}>
       <div className="mb-5 flex items-center justify-between"><h2 id="context-title" className="text-lg font-medium">Conversation context</h2><button className="icon-button" aria-label="Close context" onClick={close}><Icon name="close" /></button></div>
-      {errors.context ? <p role="alert" className="notice">{errors.context}</p> : context ? <ContextUsage usage={context.tokenUsage} /> : <p className="text-xs text-muted">Loading context…</p>}
+      {contextError ? <p role="alert" className="notice">{contextError}</p> : context ? <ContextUsage usage={context.tokenUsage} /> : <p className="text-xs text-muted">Loading context…</p>}
       <div className="mt-5 flex flex-wrap gap-2"><button className="button-secondary" disabled={disabled || active || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => setPanel("compact")}>Compact conversation</button><button className="button-secondary" disabled={disabled} onClick={() => setRevision(value => value + 1)}>Refresh context</button></div>
       {active && capabilities?.compact && <p className="mt-3 text-xs text-muted">Compaction is available after the current turn and approvals finish.</p>}
     </dialog>
-    {panel === "compact" && <Suspense fallback={null}><ConversationActions action="compact" conversation={conversation} title="" disabled={disabled} active={active} onOpenChange={value => { if (!value) close(); }} onHistoryChange={onHistoryChange} onRename={() => {}} onArchive={() => {}} /></Suspense>}
+    {panel === "compact" && <LocalErrorBoundary key={conversation.id} label="Compact conversation" onClose={close}>
+      <Suspense fallback={null}><ConversationActions action="compact" conversation={conversation} title="" disabled={disabled} active={active} onOpenChange={value => { if (!value) close(); }} onHistoryChange={() => { setRevision(value => value + 1); return onHistoryChange(); }} onRename={() => {}} onArchive={() => {}} /></Suspense>
+    </LocalErrorBoundary>}
   </>;
 }

@@ -85,6 +85,19 @@ export function acceptUserMessage(state: ChatState, message: ChatMessage, before
   return { ...state, messages: received ? state.messages : [...state.messages, { ...message, optimistic: true, localBaseline: baseline }] };
 }
 
+// Rows are plain protocol data. Compare after reconciliation, including stream bookkeeping
+// and nested metadata, so reusing a row cannot hide a change from the memoized timeline.
+function sameData(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
+  if (Array.isArray(left)) return Array.isArray(right) && left.length === right.length &&
+    left.every((value, index) => sameData(value, right[index]));
+  if (Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key =>
+    Object.hasOwn(right, key) && sameData(record(left)[key], record(right)[key]));
+}
+
 export function mergeHistory(state: ChatState, turns: WebHistoryTurn[], older = false): ChatState {
   const incoming = historyMessages(turns);
   const claimed = new Set<string>();
@@ -115,27 +128,27 @@ export function mergeHistory(state: ChatState, turns: WebHistoryTurn[], older = 
   }
   const existing = new Map(retained.map((message) => [messageKey(message), message]));
   for (const message of incoming) {
-    const previous = existing.get(messageKey(message));
-    message.phase ??= previous?.phase;
-    message.delivery ??= previous?.delivery;
-    message.questions ??= previous?.questions;
+    const key = messageKey(message);
+    const previous = existing.get(key);
+    if (previous?.phase) message.phase ??= previous.phase;
+    if (previous?.delivery) message.delivery ??= previous.delivery;
+    if (previous?.questions) message.questions ??= previous.questions;
     if (previous?.source) message.source ??= previous.source;
     // A snapshot begun before a lifecycle event must not regress a finished
     // tool to Running or replace an already delivered image with its activity.
-    if (previous?.image && message.activity) { existing.set(messageKey(message), previous); continue; }
-    if (previous?.activity && previous.activity.status !== "started" && message.activity?.status === "started") {
-      existing.set(messageKey(message), previous); continue;
-    }
+    if (previous?.image && message.activity) continue;
+    if (previous?.activity && previous.activity.status !== "started" && message.activity?.status === "started") continue;
     // A running step keeps what streamed live: a snapshot has no output and may trail the stream.
-    if (message.activity?.status === "started" && (previous?.streamed || previous?.output)) { existing.set(messageKey(message), previous); continue; }
+    if (message.activity?.status === "started" && (previous?.streamed || previous?.output)) continue;
     // History may be ahead of a queued delta. Keep its text separate from the
     // accumulated stream so reconnect replay cannot append the same text twice.
-    existing.set(messageKey(message), message.complete ? message : {
+    const merged = message.complete ? message : {
       ...message, complete: previous?.complete ?? message.complete,
       streamText: previous?.streamText,
       snapshotText: message.text,
       text: previous?.complete ? previous.text : reconcileText(message.text, previous?.streamText ?? ""),
-    });
+    };
+    if (!sameData(previous, merged)) existing.set(key, merged);
   }
   const incomingIds = new Set(incoming.map(messageKey));
   const overlap = retained.findIndex((message) => incomingIds.has(messageKey(message)));
@@ -148,11 +161,24 @@ export function mergeHistory(state: ChatState, turns: WebHistoryTurn[], older = 
   const extras = retained.filter((message) => !incomingIds.has(messageKey(message)) && !prefixIds.has(messageKey(message)));
   const historyTurns = new Set(incoming.map((message) => message.turnId));
   const byTurn = new Map<string, ChatMessage[]>();
-  for (const message of extras) if (historyTurns.has(message.turnId)) byTurn.set(message.turnId, [...byTurn.get(message.turnId) ?? [], message]);
+  for (const message of extras) {
+    if (!historyTurns.has(message.turnId)) continue;
+    const rows = byTurn.get(message.turnId);
+    if (rows) rows.push(message);
+    else byTurn.set(message.turnId, [message]);
+  }
   const placed = incoming.flatMap((message, index) => incoming[index + 1]?.turnId === message.turnId ? [message] : [message, ...byTurn.get(message.turnId) ?? []]);
   const order = [...prefix, ...placed, ...extras.filter((message) => !historyTurns.has(message.turnId))];
   const ids = [...new Set(order.map(messageKey))];
-  return { ...state, turns: { ...state.turns, ...Object.fromEntries(turns.map((turn) => [turn.id, { status: turn.status, durationMs: turn.durationMs, ...(turn.trigger ? { trigger: turn.trigger } : {}) }])) }, messages: ids.map((id) => existing.get(id)!) };
+  const messages = ids.map((id) => existing.get(id)!);
+  const unchanged = messages.length === state.messages.length && messages.every((row, index) => row === state.messages[index]);
+  const updates = turns.map(({ id, status, durationMs, trigger }) =>
+    [id, { status, durationMs, ...(trigger ? { trigger } : {}) }] as const
+  );
+  const changedTurns = updates.some(([id, summary]) => !sameData(state.turns[id], summary));
+  if (unchanged && !changedTurns) return state;
+  return { ...state, turns: changedTurns ? { ...state.turns, ...Object.fromEntries(updates) } : state.turns,
+    messages: unchanged ? state.messages : messages };
 }
 
 function reconcileText(snapshot: string, stream: string): string {
@@ -183,7 +209,7 @@ export function reduceBridge(state: ChatState, event: WebBridgeEvent): ChatState
   if (event.type === "turn.started") return { ...next, endedTurns: state.activeTurnId && state.activeTurnId !== turnId ? [...new Set([...state.endedTurns, state.activeTurnId])] : state.endedTurns, turns: { ...state.turns, ...(turnId ? { [turnId]: { status: "in_progress", durationMs: null, ...(event.payload.trigger ? { trigger: event.payload.trigger } : {}) } } : {}) }, activeTurnId: turnId || state.activeTurnId, activity: "Thinking", error: null };
   // An interrupted turn is labelled as such at once, before history confirms it.
   const interrupted = event.type === "turn.completed" && event.payload.interrupted === true && turnId ? { turns: { ...state.turns, [turnId]: { status: "interrupted" as const, durationMs: state.turns[turnId]?.durationMs ?? null } } } : {};
-  if (["turn.completed", "turn.failed"].includes(event.type)) return { ...next, ...interrupted, endedTurns: turnId ? [...new Set([...state.endedTurns, turnId])] : state.endedTurns, messages: next.messages.map((message) => message.turnId === turnId ? { ...message, complete: true } : message), activeTurnId: null, activity: null, error: event.type === "turn.failed" ? text(payload.message) || "The turn failed." : state.error };
+  if (["turn.completed", "turn.failed"].includes(event.type)) return { ...next, ...interrupted, endedTurns: turnId ? [...new Set([...state.endedTurns, turnId])] : state.endedTurns, messages: next.messages.map((message) => message.turnId === turnId && !message.complete ? { ...message, complete: true } : message), activeTurnId: null, activity: null, error: event.type === "turn.failed" ? text(payload.message) || "The turn failed." : state.error };
   if (event.type === "session.error" || event.type === "session.limit.context") return { ...next, error: text(payload.message) || "The session needs attention." };
   // Human messages reconcile through submission and history. Automated inputs can render on arrival.
   if (!subagent && automatedInput) {

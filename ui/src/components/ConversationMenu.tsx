@@ -1,6 +1,7 @@
 import type { ProviderCapabilities } from "../../../shared/protocol/provider_capabilities";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
+import { LocalErrorBoundary } from "./LocalErrorBoundary";
 import { Icon } from "./Icon";
 import { HostBattery } from "./HostBattery";
 import { SwarmPanel } from "../swarm/SwarmPanel";
@@ -38,7 +39,7 @@ export function ConversationMenu({ conversation, title, status, disabled, active
     if (panel === "details") details.current?.showModal(); else details.current?.close();
     if (panel === "skills") skills.current?.showModal(); else skills.current?.close();
     if (panel === null) { returnFocus.current?.focus(); returnFocus.current = null; }
-  }, [panel]);
+  }, [panel, conversation.id]);
   useEffect(() => {
     if (!open) return;
     const items = [...menu.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -93,10 +94,15 @@ export function ConversationMenu({ conversation, title, status, disabled, active
       <p className="mb-5 break-words text-sm font-medium">{title}</p>
       <dl className="space-y-4 text-sm"><div><dt className="mb-1 text-xs text-dim">Connection</dt><dd>{panel === "details" ? status : null}</dd></div><div><dt className="mb-1 text-xs text-dim">Project</dt><dd className="break-all">{conversation.project}</dd></div><div><dt className="mb-1 text-xs text-dim">Conversation ID</dt><dd className="break-all font-mono text-xs">{conversation.threadId}</dd></div></dl>
     </dialog>
-    {(panel === "rename" || panel === "archive" || panel === "compact") && <Suspense fallback={null}><ConversationActions action={panel} conversation={conversation} title={title} disabled={disabled} active={active} onOpenChange={(value) => { if (!value) closePanel(); }} onHistoryChange={onHistoryChange} onRename={onRename} onArchive={onArchive} /></Suspense>}
-    <dialog ref={skills} className="project-dialog settings-dialog" aria-labelledby="skills-title" onCancel={closePanel} onClose={() => { if (panel === "skills") closePanel(); }}>
-      <div className="mb-5 flex items-center justify-between"><h2 id="skills-title" className="text-lg font-medium">Skills</h2><button className="icon-button" aria-label="Close skills" onClick={closePanel}><Icon name="close" /></button></div>
-      {panel === "skills" && <Suspense fallback={<p className="text-xs text-muted">Loading skills…</p>}><ConversationSkills configSupported={capabilities?.skillConfig === true} id={conversation.id} disabled={disabled || forking} /></Suspense>}
-    </dialog>
+    {(panel === "rename" || panel === "archive" || panel === "compact") &&
+      <LocalErrorBoundary key={`${conversation.id}:${panel}`} label="Conversation actions" onClose={closePanel}>
+        <Suspense fallback={null}><ConversationActions action={panel} conversation={conversation} title={title} disabled={disabled} active={active} onOpenChange={(value) => { if (!value) closePanel(); }} onHistoryChange={onHistoryChange} onRename={onRename} onArchive={onArchive} /></Suspense>
+      </LocalErrorBoundary>}
+    {panel === "skills" && <LocalErrorBoundary key={conversation.id} label="Skills" onClose={closePanel}>
+      <dialog ref={skills} className="project-dialog settings-dialog" aria-labelledby="skills-title" onCancel={closePanel} onClose={() => { if (panel === "skills") closePanel(); }}>
+        <div className="mb-5 flex items-center justify-between"><h2 id="skills-title" className="text-lg font-medium">Skills</h2><button className="icon-button" aria-label="Close skills" onClick={closePanel}><Icon name="close" /></button></div>
+        <Suspense fallback={<p className="text-xs text-muted">Loading skills…</p>}><ConversationSkills configSupported={capabilities?.skillConfig === true} id={conversation.id} disabled={disabled || forking} /></Suspense>
+      </dialog>
+    </LocalErrorBoundary>}
   </>;
 }

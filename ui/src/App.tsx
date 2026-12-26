@@ -2,18 +2,19 @@ import { DevicePicker } from "./components/DevicePicker";
 import { initialDevice, selectionKeyFor, threadKey } from "./device";
 import { rowsFor, useFleet } from "./fleet";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
-import { useImageDrafts } from "./use-image-drafts";
+import { createDraftStore, type ThreadDraft } from "./drafts";
 import { HostControls } from "./components/HostControls";
 import { HostBattery } from "./components/HostBattery";
 import { ConversationControls } from "./components/ConversationControls";
 import { ConversationMenu } from "./components/ConversationMenu";
-import { useMemo, useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type TouchEvent } from "react";
 import type { StoredThreadSummary } from "../../shared/protocol/requests";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import { ApiContext, apiFor, useApi, explainError } from "./api";
 import { useConversation } from "./use-conversation";
 import { Icon } from "./components/Icon";
 import { Timeline } from "./components/Timeline";
+import { LocalErrorBoundary } from "./components/LocalErrorBoundary";
 import { UsageLimits } from "./components/UsageLimits";
 import { Composer } from "./components/Composer";
 import { Approvals } from "./components/Approvals";
@@ -26,15 +27,9 @@ const readSelection = (selectionKey: string): SurfaceConversation | null => {
   } catch { return null; }
 };
 
-function useDrafts() {
-  const imageDrafts = useImageDrafts();
-  const [drafts, setDrafts] = useState<Record<string, { text: string; revision: number }>>({});
-  return { imageDrafts, drafts, setDrafts };
-}
-
 export default function App() {
   const fleet = useFleet();
-  const drafts = useDrafts();
+  const [draftFor] = useState(createDraftStore);
   const [target, setTarget] = useState<{ id: string; handle?: SurfaceConversation }>({ id: initialDevice });
   const client = useMemo(() => apiFor(target.id), [target.id]);
   function switchTo(id: string, handle: SurfaceConversation) {
@@ -45,14 +40,14 @@ export default function App() {
     setTarget({ id, handle });
   }
   return <ApiContext.Provider value={client}>
-    <Workspace key={target.id} initial={target.handle} fleet={fleet} switchTo={switchTo} draftsState={drafts} />
+    <Workspace key={target.id} initial={target.handle} fleet={fleet} switchTo={switchTo} draftFor={draftFor} />
   </ApiContext.Provider>;
 }
 
 // Remount device-bound effects and streams together. Drafts and pagination live above this boundary.
-function Workspace({ initial, fleet, switchTo, draftsState }: {
+function Workspace({ initial, fleet, switchTo, draftFor }: {
   initial?: SurfaceConversation; fleet: ReturnType<typeof useFleet>;
-  switchTo: (id: string, handle: SurfaceConversation) => void; draftsState: ReturnType<typeof useDrafts>;
+  switchTo: (id: string, handle: SurfaceConversation) => void; draftFor: ReturnType<typeof createDraftStore>;
 }) {
   const api = useApi();
   const { deviceId } = api;
@@ -64,7 +59,6 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   const loading = !!pending && !pages.length;
   const refreshingThreads = pending === "refresh";
   const loadingThreads = pending === "more";
-  const { drafts, setDrafts, imageDrafts } = draftsState;
   const [destination, setDestination] = useState(deviceId);
   const [names, setNames] = useState<Record<string, string>>({});
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -74,7 +68,6 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   const selectionVersion = useRef(0);
   const [resuming, setResuming] = useState(false);
   const [selected, setSelected] = useState<SurfaceConversation | null>(initial ?? null);
-  const draftKey = threadKey(deviceId, selected?.threadId ?? "");
   const [saved, setSaved] = useState<SurfaceConversation | null>(savedSelection);
   const [drawer, setDrawer] = useState(false);
   const drawerSwipe = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -91,7 +84,6 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   const sidebarRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
-  const [composerSpace, setComposerSpace] = useState(150);
   const [showLatest, setShowLatest] = useState(false);
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -104,23 +96,19 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
     };
     const size = () => {
       const style = document.documentElement.style;
-      if (viewport.scale === 1) {
-        // Safari can pan the visual viewport as well as shrink it for the keyboard.
-        // Keep the fixed app inside that visible rectangle instead of moving it twice.
-        write(style, "--app-height", `${viewport.height}px`);
-        write(style, "--app-top", `${viewport.offsetTop}px`);
-        // The keyboard already separates the composer from the home indicator.
-        write(style, "--composer-bottom-gap", viewport.height < window.innerHeight - 100 ? "4px" : null);
-      } else {
-        style.removeProperty("--app-height");
-        style.removeProperty("--app-top");
-        style.removeProperty("--composer-bottom-gap");
-      }
+      // iOS can retain a status-bar offset after rotation. Let 100dvh handle
+      // normal resizes and follow visual viewport panning only for the keyboard.
+      const keyboard = viewport.scale === 1 && viewport.height < window.innerHeight - 100;
+      write(style, "--app-height", keyboard ? `${viewport.height}px` : null);
+      write(style, "--app-top", keyboard ? `${viewport.offsetTop}px` : null);
+      write(style, "--composer-bottom-gap", keyboard ? "4px" : null);
     };
     size();
+    window.addEventListener("resize", size);
     viewport.addEventListener("resize", size);
     viewport.addEventListener("scroll", size);
     return () => {
+      window.removeEventListener("resize", size);
       viewport.removeEventListener("resize", size);
       viewport.removeEventListener("scroll", size);
       document.documentElement.style.removeProperty("--app-height");
@@ -131,11 +119,29 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   useEffect(() => {
     const element = composerRef.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => setComposerSpace(Math.ceil(element.getBoundingClientRect().height) + 20));
-    observer.observe(element);
+    const stage = element.parentElement!;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? element.getBoundingClientRect().height;
+      stage.style.setProperty("--composer-space", `${Math.ceil(height) + 20}px`);
+    });
+    observer.observe(element, { box: "border-box" });
     return () => observer.disconnect();
   }, [selected?.id]);
   const follow = useRef(true);
+  const lastScrollTop = useRef(0);
+  function scrollToLatest(element: HTMLElement) {
+    element.scrollTop = element.scrollHeight;
+    lastScrollTop.current = element.scrollTop;
+  }
+  function handleScroll(element: HTMLElement) {
+    // History and images can grow before a programmatic scroll event arrives.
+    // Only upward movement should take a reader out of follow mode.
+    const top = element.scrollTop;
+    const nearBottom = element.scrollHeight - top - element.clientHeight < 120;
+    follow.current = nearBottom || (follow.current && top >= lastScrollTop.current);
+    lastScrollTop.current = top;
+    setShowLatest(!follow.current);
+  }
   const initialSelection = useRef(!initial);
   const controller = useConversation(selected);
   const thread = currentPage?.threads.find((item) => item.threadId === selected?.threadId);
@@ -158,22 +164,26 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   }, [dialog]);
   useEffect(() => {
     if (selected) { try { localStorage.setItem(selectionKey, JSON.stringify(selected)); } catch { /* Browser storage may be disabled. */ } }
-    follow.current = true;
-    setShowLatest(false);
   }, [selected]);
+  useLayoutEffect(() => {
+    follow.current = true;
+    lastScrollTop.current = 0;
+    setShowLatest(false);
+  }, [selected?.id]);
   useEffect(() => {
-    if (follow.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [controller.chat.messages, controller.approvals, controller.chat.activity, composerSpace]);
+    if (follow.current && scrollRef.current) scrollToLatest(scrollRef.current);
+  }, [controller.chat.messages, controller.approvals, controller.chat.activity]);
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
     const observer = new ResizeObserver(() => {
-      if (follow.current) element.scrollTop = element.scrollHeight;
+      if (follow.current) scrollToLatest(element);
       setShowLatest(element.scrollHeight - element.scrollTop - element.clientHeight >= 120);
     });
     observer.observe(element);
     const content = element.querySelector(".chat-content");
-    if (content) observer.observe(content);
+    // Include the bottom padding reserved for the composer as its draft grows or shrinks.
+    if (content) observer.observe(content, { box: "border-box" });
     return () => observer.disconnect();
   }, [selected?.id]);
   useEffect(() => {
@@ -301,8 +311,10 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
   const active = Boolean(controller.chat.activeTurnId);
   const waitingForAnswer = controller.approvals.some(a => a.userInput?.isBlocking);
   const status = controller.connection === "online" ? waitingForAnswer ? "Waiting for your answer" : active ? "Working" : "Connected" : controller.connection === "detached" ? "Needs attention" : controller.connection === "reconnecting" ? "Reconnecting" : "Connecting";
-  const visibleHandles = archived ? [] : pages.flatMap(({ handles, threads, device }) =>
-    handles.filter(h => !threads.some(t => t.threadId === h.threadId)).map(handle => ({ device, handle })));
+  const visibleHandles = useMemo(() => archived ? [] : pages.flatMap(({ handles, threads, device }) => {
+    const stored = new Set(threads.map(thread => thread.threadId));
+    return handles.filter(handle => !stored.has(handle.threadId)).map(handle => ({ device, handle }));
+  }), [archived, pages]);
   const showDevices = devices.length > 1 || !!deviceId;
   const currentName = devices.find(d => d.id === deviceId)?.name ?? "Device offline";
   function startConversation() {
@@ -385,11 +397,13 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
       {!selected ? <section className="empty-screen">
         <button className="button-primary" disabled={creating} onClick={startConversation}><Icon name="plus" />Start a conversation</button>
         {saved && <button className="mt-5 text-sm text-muted underline decoration-line underline-offset-4" onClick={() => openThread(saved.threadId)}>Resume your last conversation</button>}
-      </section> : <section className={`conversation-stage${showLatest ? " reading-history" : ""}`} style={{ "--composer-space": `${composerSpace}px` } as CSSProperties}>
-        <div className="chat-scroll" tabIndex={-1} ref={scrollRef} onScroll={() => { const el = scrollRef.current; if (el) { follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120; setShowLatest(!follow.current); } }}>
+      </section> : <section className={`conversation-stage${showLatest ? " reading-history" : ""}`}>
+        <div key={selected.id} className="chat-scroll" tabIndex={-1} ref={scrollRef} onScroll={event => handleScroll(event.currentTarget)}>
           <div className="chat-width chat-content pt-4 sm:pt-6">
             {controller.historyCursor && <button className="mb-6 w-full text-xs text-muted hover:text-ink" disabled={controller.loadingHistory} onClick={() => { follow.current = false; void controller.loadOlder(); }}>{controller.loadingHistory ? "Loading…" : "Load earlier messages"}</button>}
-            <Timeline key={selected.id} chat={controller.chat} waitingForAnswer={waitingForAnswer} revertDisabled={!controller.capabilities?.revert || controller.connection !== "online" || controller.busy || detaching || active || controller.approvals.length > 0} replyDisabled={controller.connection !== "online" || controller.busy || (active && controller.capabilities?.steer !== true)} onReply={controller.send} onRevert={controller.revert} onReload={controller.recoverHistory} />
+            <LocalErrorBoundary label="Conversation timeline">
+              <Timeline chat={controller.chat} waitingForAnswer={waitingForAnswer} revertDisabled={!controller.capabilities?.revert || controller.connection !== "online" || controller.busy || detaching || active || controller.approvals.length > 0} replyDisabled={controller.connection !== "online" || controller.busy || (active && controller.capabilities?.steer !== true)} onReply={controller.send} onRevert={controller.revert} onReload={controller.recoverHistory} />
+            </LocalErrorBoundary>
             {active && !waitingForAnswer && <div role="status" className="mt-7 flex items-center gap-2 text-xs text-muted"><span className="working-dot" />{controller.chat.activity || "Working"}</div>}
             {controller.chat.error && <p role="alert" className="notice mt-5">{controller.chat.error}</p>}
             <div className="mt-6"><Approvals approvals={controller.approvals} busy={controller.busy || controller.connection !== "online"} decide={(id, choice, answers) => controller.decide(id, choice, answers)} /></div>
@@ -397,25 +411,15 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
         </div>
         {showLatest && <div className="latest-dock"><button className="latest-button" aria-label="Go to latest message" title="Go to latest message" onClick={() => {
           follow.current = true;
-          if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+          if (scrollRef.current) scrollToLatest(scrollRef.current);
           setShowLatest(false);
           scrollRef.current?.focus({ preventScroll: true });
         }}><Icon name="down" className="size-5!" /></button></div>}
         <div ref={composerRef} className="composer-area"><div className="composer-dock">
           {controller.error && <div role="alert" className="notice mb-3">{controller.error}</div>}
           {controller.connection === "detached" && <button className="button-secondary mb-3" onClick={() => { void openThread(selected.threadId, deviceId, true); }}>Resume conversation</button>}
-          <Composer steerSupported={controller.capabilities?.steer === true} interruptSupported={controller.capabilities?.interrupt === true} imageSupported={controller.capabilities?.inputKinds.includes("image") === true && (controller.modelCapabilities?.inputModalities == null || controller.modelCapabilities.inputModalities.includes("image"))} key={selected.id} images={imageDrafts.images[draftKey] ?? []} onImages={(update) => imageDrafts.update(draftKey, update)}
-            reading={imageDrafts.reading[draftKey] ?? false} imageError={imageDrafts.errors[draftKey] ?? null}
-            addFiles={(files) => imageDrafts.addFiles(draftKey, files)} clearImageError={() => imageDrafts.clearError(draftKey)}
-            draft={drafts[draftKey]?.text ?? ""} draftRevision={drafts[draftKey]?.revision ?? 0}
-            onDraft={(text) => setDrafts((all) => ({ ...all, [draftKey]: { text, revision: (all[draftKey]?.revision ?? 0) + 1 } }))}
-            clearDraft={(revision) => setDrafts((all) => {
-              const current = all[draftKey];
-              if ((current?.revision ?? 0) !== revision) return all;
-              return { ...all, [draftKey]: { text: "", revision: revision + 1 } };
-            })}
-            send={controller.send} disabled={controller.connection !== "online"} busy={controller.busy} active={active} interrupt={() => { void controller.interrupt(); }} />
-          <ConversationControls key={`controls:${selected.id}`} conversation={selected} capabilities={controller.capabilities} draft={drafts[draftKey]?.text ?? ""} activeTurnId={controller.chat.activeTurnId} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} onHistoryChange={controller.refresh} />
+          <DraftEditor key={selected.id} store={draftFor(threadKey(deviceId, selected.threadId))}
+            selected={selected} controller={controller} active={active} detaching={detaching} />
         </div></div>
       </section>}
     </main>
@@ -437,4 +441,25 @@ function Workspace({ initial, fleet, switchTo, draftsState }: {
       </form>
     </dialog>
   </div>;
+}
+
+function DraftEditor({ store, selected, controller, active, detaching }: {
+  store: ThreadDraft;
+  selected: SurfaceConversation;
+  controller: ReturnType<typeof useConversation>;
+  active: boolean;
+  detaching: boolean;
+}) {
+  const draft = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { capabilities, modelCapabilities, connection, busy, chat } = controller;
+  return <>
+    <Composer steerSupported={capabilities?.steer === true} interruptSupported={capabilities?.interrupt === true}
+      imageSupported={capabilities?.inputKinds.includes("image") === true && (modelCapabilities?.inputModalities == null || modelCapabilities.inputModalities.includes("image"))}
+      images={draft.images} removeImage={store.removeImage} reading={draft.reading} imageError={draft.imageError}
+      addFiles={store.addFiles} draft={draft.text} draftRevision={draft.revision} onDraft={store.edit} onAccepted={store.accepted}
+      send={controller.send} disabled={connection !== "online"} busy={busy} active={active} interrupt={() => { void controller.interrupt(); }} />
+    <ConversationControls conversation={selected} capabilities={capabilities} draft={draft.text}
+      activeTurnId={chat.activeTurnId} disabled={connection !== "online" || busy || detaching}
+      active={active || controller.approvals.length > 0} onHistoryChange={controller.refresh} />
+  </>;
 }

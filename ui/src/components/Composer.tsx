@@ -1,37 +1,49 @@
 import type { DraftImage } from "../image-input";
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ClipboardEvent } from "react";
 import { Icon } from "./Icon";
 
-export function Composer({ draft, draftRevision, onDraft, clearDraft, images, onImages, reading, imageError, addFiles: readFiles, clearImageError, send, disabled, busy, active, interrupt, imageSupported = true, steerSupported = true, interruptSupported = true, placeholder, sendIcon = "arrow" }: {
+export function Composer({ draft, draftRevision, onDraft, onAccepted, images, removeImage, reading, imageError, addFiles: readFiles, send, disabled, busy, active, interrupt, imageSupported = true, steerSupported = true, interruptSupported = true, placeholder, sendIcon = "arrow" }: {
   placeholder?: string; sendIcon?: "arrow" | "arrowRight";
-  draft: string; draftRevision: number; onDraft: (value: string) => void; clearDraft: (revision: number) => void;
-  images: DraftImage[]; onImages: (update: (current: DraftImage[]) => DraftImage[]) => void; send: (text: string, images: string[]) => Promise<boolean>;
-  reading: boolean; imageError: string | null; addFiles: (files: File[]) => Promise<void>; clearImageError: () => void;
+  draft: string; draftRevision: number; onDraft: (value: string) => void; onAccepted: (revision: number, images: DraftImage[]) => void;
+  images: DraftImage[]; removeImage: (id: string) => void; send: (text: string, images: string[]) => Promise<boolean>;
+  reading: boolean; imageError: string | null; addFiles: (files: File[]) => Promise<void>;
   imageSupported?: boolean; steerSupported?: boolean; interruptSupported?: boolean;
   disabled: boolean; busy: boolean; active: boolean; interrupt: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const resize = () => {
+  const hasExtras = Boolean(images.length || imageError || reading);
+  const resize = useEffectEvent(() => {
     const element = textarea.current;
     if (!element) return;
-    // Measure wrapping at the compact row width so expanding cannot oscillate.
-    element.style.width = `${Math.max(1, element.parentElement!.clientWidth - 120)}px`;
-    element.style.height = "0px";
-    setExpanded(element.scrollHeight > 44);
-    element.style.width = "";
-    element.style.height = `${element.scrollHeight}px`;
-  };
-  useLayoutEffect(resize, [draft, expanded, images.length]);
+    // At the minimum height scrollHeight already reflects wrapping. Leave the common
+    // single-line case alone and only reset taller rows so they can shrink.
+    if (element.style.height) element.style.height = "";
+    const height = element.scrollHeight;
+    if (height > 44) element.style.height = `${height}px`;
+    if (hasExtras) return;
+    let wraps = height > 44;
+    if (expanded && !wraps) {
+      // Probe the compact width only when one line fits at full width. The two
+      // column gaps and expanded textarea padding cancel, leaving two 44px buttons.
+      element.style.width = "calc(100% - 88px)";
+      wraps = element.scrollHeight > 44;
+      element.style.width = "";
+    }
+    if (wraps !== expanded) setExpanded(wraps);
+  });
+  useLayoutEffect(() => { resize(); }, [draft, expanded, hasExtras]);
   useEffect(() => {
-    const element = textarea.current;
-    if (!element) return;
-    let width = element.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth !== width) { width = element.clientWidth; resize(); }
+    const row = textarea.current?.parentElement;
+    if (!row) return;
+    let width: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.contentRect.width;
+      if (width !== undefined && next !== width) resize();
+      width = next;
     });
-    observer.observe(element);
+    observer.observe(row);
     return () => observer.disconnect();
   }, []);
   const mounted = useRef(true);
@@ -64,9 +76,7 @@ export function Composer({ draft, draftRevision, onDraft, clearDraft, images, on
     sendingRef.current = true; setSending(true);
     try {
       if (await send(value, images.map((image) => image.url))) {
-        clearDraft(revision);
-        onImages((current) => current.filter((image) => !images.some((sent) => sent.id === image.id)));
-        clearImageError();
+        onAccepted(revision, images);
       }
     } finally { sendingRef.current = false; if (mounted.current) setSending(false); }
   }
@@ -74,11 +84,11 @@ export function Composer({ draft, draftRevision, onDraft, clearDraft, images, on
   const actionLabel = stop ? "Interrupt response" : active ? "Send follow-up" : "Send message";
   return <form className="composer" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => { const files = Array.from(event.dataTransfer.files); if (files.length) { event.preventDefault(); void addFiles(files); } }} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <input ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Choose images" className="sr-only" disabled={!imageSupported || sending || reading} onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-    {images.length > 0 && <div className="flex flex-wrap gap-3 p-3" aria-label="Attached images">{images.map((image) => <figure key={image.id} className="w-24"><img src={image.url} alt={image.name} className="h-20 w-24 rounded-lg border border-line object-contain" /><figcaption className="truncate text-xs text-muted">{image.name}</figcaption><button type="button" className="text-xs underline" aria-label={`Remove ${image.name}`} disabled={sending || reading} onClick={() => onImages((current) => current.filter((item) => item.id !== image.id))}>Remove</button></figure>)}</div>}
+    {images.length > 0 && <div className="flex flex-wrap gap-3 p-3" aria-label="Attached images">{images.map((image) => <figure key={image.id} className="w-24"><img src={image.url} alt={image.name} className="h-20 w-24 rounded-lg border border-line object-contain" /><figcaption className="truncate text-xs text-muted">{image.name}</figcaption><button type="button" className="text-xs underline" aria-label={`Remove ${image.name}`} disabled={sending || reading} onClick={() => removeImage(image.id)}>Remove</button></figure>)}</div>}
     {images.length > 0 && !imageSupported && <p role="alert" className="notice m-3">The selected model cannot accept these images. Remove them or choose a model that supports images.</p>}
     {imageError && <p role="alert" className="notice m-3">{imageError}</p>}
     {reading && <p role="status" className="px-3 text-xs text-muted">Reading images…</p>}
-    <div className={`composer-input${expanded || images.length || imageError || reading ? " composer-expanded" : ""}`}>
+    <div className={`composer-input${expanded || hasExtras ? " composer-expanded" : ""}`}>
       <button type="button" className="icon-button attach-button" aria-label="Attach images" title={imageSupported ? "Attach images (PNG, JPEG, GIF, WebP)" : "Image messages are unavailable for this agent"} disabled={!imageSupported || sending || reading || images.length >= 4} onClick={() => picker.current?.click()}><Icon name="plus" className="size-6!" /></button>
       <textarea ref={textarea} aria-label="Message Shepherd" aria-describedby="composer-help" placeholder={placeholder ?? (active ? "Add a follow-up…" : "Message Shepherd…")}
         onPaste={pasteImages}

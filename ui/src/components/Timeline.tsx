@@ -1,4 +1,4 @@
-import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { WebImage } from "../../../shared/protocol/web";
 import type { TurnTrigger } from "../../../shared/protocol/requests";
 import { RevertDialog } from "./RevertDialog";
@@ -11,6 +11,7 @@ import { describeActivity } from "../../../shared/protocol/activity";
 
 /** Groups a conversation opens with: enough to fill the screen at once. */
 const FIRST_GROUPS = 6;
+const NO_ROWS: readonly ChatMessage[] = [];
 
 export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true, replyDisabled = true, onReply, onRevert, onReload }: { chat: ChatState; waitingForAnswer?: boolean; revertDisabled?: boolean; replyDisabled?: boolean; onReply?: (text: string) => Promise<boolean>; onRevert?: (turnId: string) => Promise<void>; onReload?: () => Promise<void> }) {
   const [target, setTarget] = useState<ChatMessage | null>(null);
@@ -25,7 +26,14 @@ export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true
     const rows = new Map<string, ChatMessage[]>();
     // Item IDs are unique within a turn, so a parent is its turn and ID together.
     const key = (turnId: string, id: string) => JSON.stringify([turnId, id]);
-    for (const message of chat.messages) if (message.parentId) rows.set(key(message.turnId, message.parentId), [...rows.get(key(message.turnId, message.parentId)) ?? [], message]);
+    for (const message of chat.messages) {
+      if (!message.parentId) continue;
+      const parent = key(message.turnId, message.parentId);
+      const children = rows.get(parent);
+      if (children) children.push(message);
+      else rows.set(parent, [message]);
+    }
+    if (!rows.size) return null;
     return groups.map((group) => group.messages.flatMap((message) => rows.get(key(message.turnId, message.id)) ?? []));
   }, [chat.messages, groups]);
   // A conversation opens on its newest turns, then renders the older ones as a transition React
@@ -46,8 +54,7 @@ export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true
   // placeholder, so scrolling itself never moves them: correcting mid-flick would stop iOS momentum.
   const list = useRef<HTMLDivElement>(null);
   const place = useRef<{ element: Element; top: number } | null>(null);
-  const keepPlace = useRef<(restore: boolean) => void>(() => {});
-  keepPlace.current = (restore) => {
+  const keepPlace = useCallback((restore: boolean) => {
     const container = list.current;
     const scroller = container?.closest(".chat-scroll");
     if (!container || !scroller) return;
@@ -67,22 +74,26 @@ export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true
     }
     const anchor = entries[low];
     place.current = anchor ? { element: anchor, top: offset(anchor) } : null;
-  };
-  useLayoutEffect(() => keepPlace.current(true));
+  }, []);
+  // Parent renders (e.g. draft edits) do not move entries. Restore synchronously for
+  // timeline changes, including prepends and changes that leave total height unchanged.
+  const canRevert = !!onRevert;
+  const canReply = !!onReply;
+  useLayoutEffect(() => keepPlace(true), [keepPlace, groups, first, waitingForAnswer, canRevert, canReply, revertDisabled, replyDisabled]);
   useEffect(() => {
     const container = list.current;
     const scroller = container?.closest(".chat-scroll");
     if (!container || !scroller) return;
     // Reading moves the place; a resize keeps it.
-    const remember = () => keepPlace.current(false);
-    const resized = new ResizeObserver(() => keepPlace.current(true));
+    const remember = () => keepPlace(false);
+    const resized = new ResizeObserver(() => keepPlace(true));
     resized.observe(container);
     scroller.addEventListener("scroll", remember, { passive: true });
     return () => { resized.disconnect(); scroller.removeEventListener("scroll", remember); };
-  }, []);
-  return <><div ref={list} className="space-y-8">{groups.map((group, index) => index < first ? null : <TimelineGroupView key={messageKey(group.messages[0]!)} group={group} subagentRows={subagentRows[index]!} images={images}
+  }, [keepPlace]);
+  return <><div ref={list} className="space-y-8">{groups.map((group, index) => index < first ? null : <TimelineGroupView key={messageKey(group.messages[0]!)} group={group} subagentRows={subagentRows?.[index] ?? NO_ROWS} images={images}
     waiting={waitingForAnswer && group.messages[0]!.turnId === chat.activeTurnId} turnStatus={chat.turns[group.messages[0]!.turnId]?.status}
-    trigger={groups[index - 1]?.messages[0]?.turnId === group.messages[0]!.turnId ? undefined : chat.turns[group.messages[0]!.turnId]?.trigger} revertDisabled={revertDisabled} canRevert={!!onRevert} setTarget={setTarget}
+    trigger={groups[index - 1]?.messages[0]?.turnId === group.messages[0]!.turnId ? undefined : chat.turns[group.messages[0]!.turnId]?.trigger} revertDisabled={revertDisabled} canRevert={canRevert} setTarget={setTarget}
     answered={index < lastUserGroupIndex} replyDisabled={replyDisabled} onReply={onReply} />)}</div>{onRevert && onReload && <RevertDialog target={target} disabled={revertDisabled}
     available={!!target && chat.messages.some((message) => message.id === target.id && message.turnId === target.turnId)}
     onClose={() => setTarget(null)} revert={onRevert} reload={onReload} />}</>;

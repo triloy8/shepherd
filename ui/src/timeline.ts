@@ -13,7 +13,10 @@ export function timelineGroups(chat: ChatState): TimelineGroup[] {
   const lastIds = new Map<string, string>();
   for (const message of own) {
     lastIds.set(message.turnId, message.id);
-    if (message.role === "assistant" && !message.activity && !message.image) texts.set(message.turnId, [...texts.get(message.turnId) ?? [], message]);
+    if (message.role !== "assistant" || message.activity || message.image) continue;
+    const rows = texts.get(message.turnId);
+    if (rows) rows.push(message);
+    else texts.set(message.turnId, [message]);
   }
   // Messages marked final answer their turn. Without phase metadata the last text is the answer,
   // which is known once the turn has settled; until then, provisionally, text after its last step.
@@ -44,7 +47,9 @@ export function timelineGroups(chat: ChatState): TimelineGroup[] {
     // While the turn runs, text after its last step reads as the answer; a later step folds it back.
     const trailing = active && !!implicitFinals.get(first.turnId)?.has(lastIds.get(first.turnId)!);
     const finalTextIds = explicitFinals.get(first.turnId) ?? (group.settled || trailing ? implicitFinals.get(first.turnId) : undefined);
-    group.finalIds = group.messages.filter((message) => (message.image && message.image.kind !== "viewed") || message.delivery === "async" || !!finalTextIds?.has(message.id)).map((message) => message.id);
+    for (const message of group.messages) {
+      if ((message.image && message.image.kind !== "viewed") || message.delivery === "async" || finalTextIds?.has(message.id)) group.finalIds.push(message.id);
+    }
     group.label = active ? "Working…" : turn?.status === "interrupted" ? "Interrupted work" : turn?.status === "failed" ? "Failed work" : group.settled ?
       (turn.durationMs != null ? `Worked for ${Math.max(1, Math.round(turn.durationMs / 1000))}s` : "Work completed") : "Progress";
   }

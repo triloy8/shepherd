@@ -96,6 +96,7 @@ export class WebSurfaceApi {
       adapter?: string;
       instructions?: (threadId?: string) => string;
       visible?: (threadId: string) => boolean;
+      hiddenThreadIds?: () => ReadonlySet<string>;
       mutationAllowed?: (threadId: string) => boolean;
       maxConversations?: number;
       route?: (request: Request, api: WebSurfaceApi) => Promise<Response | null>;
@@ -184,10 +185,14 @@ export class WebSurfaceApi {
         const archived = url.searchParams.get("archived");
         if (archived !== null && archived !== "true" && archived !== "false") throw new WebRequestError(400, "invalid_query", "archived must be true or false.");
         const page = await this.application.conversation.listStoredThreads({ ...pagination(url, ["archived"]), archived: archived === "true", sortKey: "updated_at", sortDirection: "desc" });
-        return json(200, { ...page, threads: page.threads.filter(t => this.options.visible?.(t.threadId) !== false) });
+        const visible = this.listVisibility();
+        return json(200, { ...page, threads: page.threads.filter(t => visible(t.threadId)) });
       }
       if (url.pathname === `${WEB_API_PREFIX}/conversations`) {
-        if (request.method === "GET") return json(200, { conversations: [...this.entries.values()].filter((e) => e.threadId && this.options.visible?.(e.threadId) !== false).map((e) => this.summary(e)) });
+        if (request.method === "GET") {
+          const visible = this.listVisibility();
+          return json(200, { conversations: [...this.entries.values()].filter(e => e.threadId && visible(e.threadId)).map(e => this.summary(e)) });
+        }
         if (request.method === "POST") {
           const data = await body(request, ["project", "threadId", "provider"]);
           if (data.provider !== undefined && (typeof data.provider !== "string" || !this.application.conversation.listProviders().some(entry => entry.id === data.provider))) throw new WebRequestError(400, "invalid_request", "Choose an available provider.");
@@ -386,6 +391,14 @@ export class WebSurfaceApi {
     if (failures.length) throw new AggregateError(failures, "Web conversation cleanup failed.");
   }
 
+  private listVisibility() {
+    // Defer the snapshot until the first row and never reuse it for mutations.
+    let hidden: ReadonlySet<string> | undefined;
+    return (threadId: string) => {
+      hidden ??= this.options.hiddenThreadIds?.();
+      return !hidden?.has(threadId) && this.options.visible?.(threadId) !== false;
+    };
+  }
   listConversations(): SurfaceConversation[] { return [...this.entries.values()].filter(entry => entry.threadId).map(entry => this.summary(entry)); }
 
   detachConversation(id: string): void {

@@ -21,8 +21,7 @@ async page => {
   await stored.click();
   await page.getByText('Resuming conversation…', { exact: true }).waitFor({ state: 'hidden' });
   const receipt = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/conversations'));
-  const refreshed = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/conversations'));
-  release(); await receipt; await refreshed;
+  release(); await receipt; await other.locator(".status-dot").waitFor();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   if (requests !== 1) throw Error('Repeated resume clicks created duplicate requests');
   if (await page.locator('.main-header h1').textContent() !== 'A new home for Shepherd') throw Error('Stale resume receipt stole the newer selection');

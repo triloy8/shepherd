@@ -65,3 +65,16 @@ test("actions and streams stay bound to the owning device even if it goes offlin
     expect(threadKey("a", "b.c")).not.toBe(threadKey("a.b", "c"));
   } finally { globalThis.fetch = original; }
 });
+
+test("a host returning a repeated empty page fails without an endless history request", async () => {
+  const original = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      if (++calls > 2) throw Error("Too many requests");
+      return Response.json({ threads: [], nextCursor: "loop" });
+    }) as typeof fetch;
+    await expect(fetchCatalog(host, true, new AbortController().signal)).rejects.toThrow("Repeated conversation cursor");
+    expect(calls).toBe(2);
+  } finally { globalThis.fetch = original; }
+});

@@ -54,3 +54,20 @@ test("provider merge handles empty intermediate pages and rejects cursor loops",
   expect((await listProviderThreads(sources, {})).threads.map(thread => thread.threadId)).toEqual(["opaque"]);
   await expect(listProviderThreads({ ...sources, listPage: async () => ({ data: [], nextCursor: "loop" }) }, {})).rejects.toThrow("repeated thread cursor");
 });
+
+test("hidden workers consume provider offsets without consuming visible history slots", async () => {
+  const ids = ["w1", "w2", "w3", "w4", "first", "w5", "second", "third"];
+  const sources = {
+    providers: ["codex"] as const, directory: memoryProviderDirectory(), hasStoredThreads: () => true,
+    listPage: async (_provider: AgentProvider, { cursor }: { cursor?: string }) => {
+      const offset = Number(cursor ?? 0);
+      return { data: ids.slice(offset, offset + 2).map(id => ({ id })), nextCursor: offset + 2 < ids.length ? String(offset + 2) : null };
+    },
+  };
+  const visible = (id: string) => !id.startsWith("w");
+  const first = await listProviderThreads(sources, { limit: 2 }, visible);
+  expect(first.threads.map(t => t.threadId)).toEqual(["first", "second"]);
+  const next = await listProviderThreads(sources, { limit: 2, cursor: first.nextCursor! }, visible);
+  expect(next.threads.map(t => t.threadId)).toEqual(["third"]);
+  expect(next.nextCursor).toBeNull();
+});

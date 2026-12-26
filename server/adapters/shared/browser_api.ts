@@ -184,8 +184,8 @@ export class WebSurfaceApi {
       if (request.method === "GET" && url.pathname === `${WEB_API_PREFIX}/threads`) {
         const archived = url.searchParams.get("archived");
         if (archived !== null && archived !== "true" && archived !== "false") throw new WebRequestError(400, "invalid_query", "archived must be true or false.");
-        const page = await this.application.conversation.listStoredThreads({ ...pagination(url, ["archived"]), archived: archived === "true", sortKey: "updated_at", sortDirection: "desc" });
         const visible = this.listVisibility();
+        const page = await this.application.conversation.listStoredThreads({ ...pagination(url, ["archived"]), archived: archived === "true", sortKey: "updated_at", sortDirection: "desc" }, visible);
         return json(200, { ...page, threads: page.threads.filter(t => visible(t.threadId)) });
       }
       if (url.pathname === `${WEB_API_PREFIX}/conversations`) {
@@ -418,7 +418,10 @@ export class WebSurfaceApi {
   }
 
   private summary(entry: Entry): SurfaceConversation {
-    return { id: entry.id, threadId: entry.threadId!, project: entry.project, ...(this.application.conversation.getThreadProvider ? { provider: this.application.conversation.getThreadProvider(entry.threadId!) } : {}) };
+    const threadId = entry.threadId!;
+    const provider = this.application.conversation.getThreadProvider?.(threadId);
+    const name = this.application.conversation.getLoadedThreadName?.(threadId);
+    return { id: entry.id, threadId, project: entry.project, ...(provider && { provider }), ...(name && { name }) };
   }
   private available(): void {
     if (this.stopping || this.context.isQuiescing()) throw new WebRequestError(503, "unavailable", "Shepherd is stopping.");

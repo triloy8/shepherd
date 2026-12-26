@@ -41,6 +41,7 @@ Object.assign(h.application.conversation, {
     { id: "fixture-text-only", displayName: "Text agent", isDefault: false, capabilities: { steer: true, interrupt: true, rename: true, archive: true, unarchive: true, workspaceChange: true, modelCatalog: true, modelCatalogAuthoritative: true, modelSelection: true, effortSelection: true, skillConfig: false, questions: false, skills: false, compact: false, revert: false, fork: false, policyProfiles: [], inputKinds: ["text"], imageDetail: false, accountReset: false } },
   ],
   getThreadProvider: (threadId: string) => threadProviders.get(threadId) ?? "codex",
+  getLoadedThreadName: (threadId: string) => names.get(threadId),
   async readAccount(provider: string) {
     return { provider, account: { plan: provider === "claude" ? "Max" : "Pro", authentication: "subscription", signedIn: true }, availability: "available", source: "provider", checkedAt: Date.now() / 1000, stale: false, ordinaryUsageAllowed: true,
       windows: [{ id: "session", groupId: null, label: "Session allowance", subtitle: "Five-hour window", durationMinutes: 300, usedPercent: provider === "claude" ? 37 : 25, resetsAt: 2000000000, status: "available", observedAt: Date.now() / 1000, stale: false }],

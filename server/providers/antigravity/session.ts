@@ -52,6 +52,7 @@ export class AntigravitySession implements ThreadSession {
     private readonly onPlan?: (plan: string | null) => void,
   ) {}
 
+  get threadName() { return this.thread?.name ?? null; }
   get activeHistory() { return this.active?.record; }
 
   applyName(name: string): void {
@@ -465,7 +466,7 @@ export class AntigravitySession implements ThreadSession {
     } else if (update.sessionUpdate === "session_info_update") {
       // Older records lack provenance, so preserve existing names that may be manual.
       if (this.thread.name != null && this.thread.nameSource !== "antigravity") return;
-      if (typeof update.title !== "string" && update.title !== null) return;
+      if (typeof update.title !== "string" || !update.title.trim()) return;
       this.thread.name = update.title;
       this.thread.nameSource = "antigravity";
       this.history.write(this.thread);

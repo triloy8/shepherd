@@ -42,16 +42,21 @@ for await (const line of createInterface({ input: process.stdin })) {
     case "session/new":
     case "session/resume":
     case "session/fork":
-      if (params._meta.antigravity.systemPrompt.append === "require auth") {
+      const append: string = params._meta.antigravity.systemPrompt.append;
+      if (append.startsWith("require auth")) {
         send({ id, error: { code: -32000, message: "Authentication required" } });
         break;
       }
+      const expectedBase = method === "session/new" ? "manager guidance" : method === "session/fork" ? "forked guidance" : "resumed guidance";
       if (params.mcpServers?.length) {
         assert.equal(process.argv.includes("--process-per-session"), true);
         mcpUrl = params.mcpServers[0].url;
+        assert.equal(append.startsWith(`${expectedBase}\n`), true);
+        assert.equal(append.includes('ServerName="shepherd"'), true);
+        assert.equal(append.includes("shepherd__<tool>"), true);
+      } else {
+        assert.equal(append, expectedBase);
       }
-      assert.equal(params._meta.antigravity.systemPrompt.append,
-        method === "session/new" ? "manager guidance" : method === "session/fork" ? "forked guidance" : "resumed guidance");
       respond({
         sessionId: method === "session/fork" ? "fixture-forked-thread" : sessionId,
         configOptions: options,

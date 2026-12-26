@@ -18,6 +18,8 @@ import { AcpTurn } from "./turn.js";
 
 type Approval = { id: RpcId; replies: Map<string, unknown>; turnId: string };
 
+const MCP_TOOL_HINT = 'Shepherd tools are exposed via the "shepherd" MCP server with wire names "shepherd__<tool>" (for example, call_mcp_tool with ServerName="shepherd" and ToolName="shepherd__swarm_delegate").';
+
 export class AntigravitySession implements ThreadSession {
   readonly capabilities = antigravityCapabilities;
   readonly sessionId = randomUUID();
@@ -347,8 +349,9 @@ export class AntigravitySession implements ThreadSession {
 
   private setup(cwd: string, instructions: string, id?: string): Fields {
     const mcpServers = this.mcp ? [{ type: "http", name: "shepherd", url: this.mcp.url, headers: [] }] : [];
+    const append = this.mcp ? (instructions ? `${instructions}\n${MCP_TOOL_HINT}` : MCP_TOOL_HINT) : instructions;
     return { cwd, mcpServers, ...(id ? { sessionId: id } : {}),
-      _meta: { antigravity: { systemPrompt: { append: instructions }, ...(this.mcp ? { eagerMcpServers: true } : {}) } } };
+      _meta: { antigravity: { systemPrompt: { append }, ...(this.mcp ? { eagerMcpServers: true } : {}) } } };
   }
 
   private async initializeMcp(): Promise<void> {

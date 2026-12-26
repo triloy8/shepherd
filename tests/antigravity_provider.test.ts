@@ -150,6 +150,10 @@ test("Antigravity supports AGY_MODEL/AGY_EFFORT overrides, MCP tools, inline ima
   const root = mkdtempSync(join(tmpdir(), "shepherd-antigravity-extra-"));
   const home = join(root, "home"), workspace = join(root, "workspace"), executable = join(root, "agy");
   mkdirSync(workspace);
+  mkdirSync(join(home, ".agents", "skills", "message-board"), { recursive: true });
+  writeFileSync(join(home, ".agents", "skills", "message-board", "SKILL.md"), "---\nname: message-board\ndescription: Shared board API\n---\n");
+  mkdirSync(join(home, ".gemini", "config", "rules"), { recursive: true });
+  writeFileSync(join(home, ".gemini", "config", "rules", "git.md"), "---\ntrigger: always_on\n---\nKeep agent attribution out of commits.\n");
   const fixture = join(import.meta.dir, "fixtures", "antigravity_acp.ts");
   writeFileSync(executable, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o700 });
   const config = { ...antigravityConfig({ AGY_EXECUTABLE: executable, AGY_MODEL: "example-model", AGY_EFFORT: "high" }), home };

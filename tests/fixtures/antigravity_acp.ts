@@ -52,6 +52,9 @@ for await (const line of createInterface({ input: process.stdin })) {
         assert.equal(process.argv.includes("--process-per-session"), true);
         mcpUrl = params.mcpServers[0].url;
         assert.equal(append.startsWith(`${expectedBase}\n`), true);
+        assert.equal(append.includes("Available skills (read a skill's SKILL.md before using it):"), true);
+        assert.equal(append.includes("- message-board: Shared board API (file: "), true);
+        assert.equal(append.includes("Keep agent attribution out of commits."), true);
         assert.equal(append.includes('ServerName="shepherd"'), true);
         assert.equal(append.includes("shepherd__<tool>"), true);
       } else {

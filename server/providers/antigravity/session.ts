@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
 import type { ApprovalDecisionRequest } from "../../../shared/protocol/approvals.js";
 import { bridgeEvent, type BridgeEventPayloads, type BridgeEventType } from "../../../shared/protocol/events.js";
 import type { SkillMetadata, SkillsListing } from "../../../shared/protocol/requests.js";
@@ -8,6 +9,7 @@ import { EventBus } from "../../ports/event_bus.js";
 import { ProviderApprovalPendingError, ProviderUnavailableError, type ProviderSkillsRequest, type ProviderThreadRequest, type ThreadBootstrapInfo, type ThreadSession, type TurnSettings } from "../../ports/provider_session.js";
 import type { ProviderTools } from "../../ports/provider_tools.js";
 import { approvalChoices, type NativeApprovalChoice } from "../shared/approval_choices.js";
+import { formatSkillsPrompt, loadSkillsCatalog } from "../shared/skills_catalog.js";
 import { AcpProcess, fields, list, string, type Fields, type RpcId } from "./acp.js";
 import { antigravityCapabilities, bypassProfile } from "./capabilities.js";
 import { assertProfile, prepareProfile, profileName, type AntigravityConfig } from "./config.js";
@@ -350,7 +352,12 @@ export class AntigravitySession implements ThreadSession {
 
   private setup(cwd: string, instructions: string, id?: string): Fields {
     const mcpServers = this.mcp ? [{ type: "http", name: "shepherd", url: this.mcp.url, headers: [] }] : [];
-    const append = this.mcp ? (instructions ? `${instructions}\n${MCP_TOOL_HINT}` : MCP_TOOL_HINT) : instructions;
+    const skillsPrompt = formatSkillsPrompt(loadSkillsCatalog({
+      home: this.config.home,
+      env: this.config.env,
+      rulesDir: join(this.config.home, ".gemini", "config", "rules"),
+    }));
+    const append = [instructions, skillsPrompt, this.mcp ? MCP_TOOL_HINT : ""].filter(Boolean).join("\n");
     return { cwd, mcpServers, ...(id ? { sessionId: id } : {}),
       _meta: { antigravity: { systemPrompt: { append }, ...(this.mcp ? { eagerMcpServers: true } : {}) } } };
   }

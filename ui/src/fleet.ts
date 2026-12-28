@@ -1,3 +1,4 @@
+import type { ListedConversation } from "../../shared/protocol/web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import type { StoredThreadSummary } from "../../shared/protocol/requests";
@@ -9,7 +10,7 @@ export const host: Device = { id: "", name: "This host" };
 export type Catalog = {
   device: Device;
   threads: StoredThreadSummary[];
-  handles: SurfaceConversation[];
+  handles: ListedConversation[];
   cursor: string | null;
   error?: string;
   unavailableProviders?: string[];

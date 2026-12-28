@@ -21,6 +21,9 @@ function createDraft(readImages: typeof readDraftImages) {
       return () => { listeners.delete(listener); };
     },
     snapshot: () => draft,
+    restore(text: string, images: DraftImage[]) {
+      update({ text, images, revision: draft.revision + 1 });
+    },
     edit(text: string) {
       update({ text, revision: draft.revision + 1 });
     },

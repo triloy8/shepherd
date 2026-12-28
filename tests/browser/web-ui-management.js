@@ -23,7 +23,7 @@ async (page) => {
   await page.getByRole('heading', { name: 'Workspace', exact: true }).waitFor();
   if (await page.evaluate(() => localStorage.getItem('shepherd.selection'))) throw Error('Archived selection persisted');
   await page.getByRole('button', { name: 'Archived', exact: true }).click();
-  await page.getByRole('button', { name: 'Restore Fork copy', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore Fork copy on This host', exact: true }).click();
   await page.getByRole('button', { name: 'Fork copy', exact: true }).click();
   await page.getByText('Connected', { exact: true }).waitFor();
   await page.reload();
@@ -42,7 +42,7 @@ async (page) => {
   await page.route('**/api/threads?*archived=true', async route => { await new Promise(resolve => { release = resolve; }); await route.fulfill({ json: { threads: [], nextCursor: null, backwardsCursor: null } }); });
   await page.getByRole('button', { name: 'Archived', exact: true }).click();
   await page.waitForTimeout(100);
-  await page.getByRole('button', { name: 'Active', exact: true }).click();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.getByRole('button', { name: 'Renamed source', exact: true }).waitFor();
   release(); await page.waitForTimeout(100);
   if (!await page.getByRole('button', { name: 'Renamed source', exact: true }).isVisible()) throw Error('Stale archived response replaced active list');

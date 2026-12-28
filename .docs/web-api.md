@@ -114,7 +114,7 @@ protocol files. Error responses are `{ "error": { "code": "...", "message": "...
 | GET | `/limits?provider=<id>&refresh=true` | `ProviderAccountLimits` for any registered provider. Provider defaults to the configured default provider; refresh is optional. No conversation needed. |
 | POST | `/limits/reset` | `{ provider, idempotencyKey, creditId? }` → `{ outcome }`; requires the provider’s reset capability (`422 unsupported_capability` otherwise). Query parameters are ignored. |
 | GET | `/threads?cursor=...&limit=20&archived=false` | Stored thread summaries and pagination cursors; archived defaults to false |
-| GET | `/conversations` | `{ conversations: [{ id, threadId, project }] }` |
+| GET | `/conversations` | `{ conversations: [{ id, threadId, project, provider?, name?, activity? }] }` with optional `running`, `review` or `waiting` activity |
 | POST | `/conversations` | `{ project, provider? }` creates a thread (provider defaults to the configured default provider); `{ threadId }` resumes its saved workspace/provider; 201 with `{ id, threadId, project }` |
 | GET | `/conversations/:id` | Handle summary plus `state` with active-turn/session state |
 | DELETE | `/conversations/:id` | Detaches the handle and closes streams; `{ ok: true }` |

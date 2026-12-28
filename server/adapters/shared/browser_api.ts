@@ -191,7 +191,14 @@ export class WebSurfaceApi {
       if (url.pathname === `${WEB_API_PREFIX}/conversations`) {
         if (request.method === "GET") {
           const visible = this.listVisibility();
-          return json(200, { conversations: [...this.entries.values()].filter(e => e.threadId && visible(e.threadId)).map(e => this.summary(e)) });
+          const conversations = [...this.entries.values()].filter(e => e.threadId && visible(e.threadId)).map(entry => {
+            const id = entry.threadId!;
+            const pending = this.context.approvals.listApprovals(id).filter(item => item.status === "pending");
+            const activity = pending.some(item => item.userInput?.isBlocking) ? "waiting"
+              : pending.length ? "review" : this.context.ingress.getThreadState(id).activeTurnId ? "running" : undefined;
+            return { ...this.summary(entry), activity };
+          });
+          return json(200, { conversations });
         }
         if (request.method === "POST") {
           const data = await body(request, ["project", "threadId", "provider"]);

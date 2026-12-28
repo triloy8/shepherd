@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 import type { AsyncQuestion } from "../../../shared/protocol/requests";
 import type { WebImage } from "../../../shared/protocol/web";
 import type { ChatMessage } from "../chat-state";
-import { Icon } from "./Icon";
 import { Message } from "./Message";
 
 export function formatAsyncQuestionReply(questions: readonly AsyncQuestion[], answers: readonly string[]): string {
@@ -26,8 +25,8 @@ export function AsyncMessageCard({ message, images, answered, settled, replyDisa
   const [submitted, setSubmitted] = useState(false);
 
   if (!questions?.length) {
-    return <div className="rounded-2xl border border-line bg-panel/40 p-5" aria-label="Update while working">
-      <div className="mb-3 flex items-center gap-2 text-xs font-medium text-muted"><Icon name="chat" />Update while working</div>
+    return <div className="transcript-request" aria-label="Update while working">
+      <div className="request-label mb-3">Update while working</div>
       <Message message={message} images={images} showAuthor={false} showCopy={settled} />
     </div>;
   }
@@ -44,9 +43,9 @@ export function AsyncMessageCard({ message, images, answered, settled, replyDisa
   const busy = sending || replyDisabled;
 
   if (!interactive) {
-    return <div className="rounded-2xl border border-line bg-panel/40 p-5" aria-label="Question asked while working">
+    return <div className="transcript-request" aria-label="Question asked while working">
       <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted">
-        <span className="flex items-center gap-2"><Icon name="chat" />Question asked while working</span>
+        <span className="request-label">Question asked while working</span>
         {closed && <span>Answered</span>}
       </div>
       <div className="mt-4 space-y-4">{questions.map((question, index) => <div key={index}>
@@ -58,7 +57,7 @@ export function AsyncMessageCard({ message, images, answered, settled, replyDisa
     </div>;
   }
 
-  return <form className="approval-card" aria-label="Question from Shepherd" onSubmit={async event => {
+  return <form className="approval-card transcript-request" aria-label="Question from Shepherd" onSubmit={async event => {
     event.preventDefault();
     if (busy || !complete || !onReply) return;
     setSending(true);
@@ -69,7 +68,7 @@ export function AsyncMessageCard({ message, images, answered, settled, replyDisa
       setSending(false);
     }
   }}>
-    <div className="flex items-center gap-2 text-sm font-medium text-accent"><Icon name="chat" />Shepherd has a question</div>
+    <div className="request-label">Shepherd has a question</div>
     <p className="mt-2 text-xs leading-5 text-muted">
       {settled ? "Asked while working. Choose an answer or write your own to reply." : "You can answer while Shepherd continues working."}
     </p>
@@ -79,17 +78,17 @@ export function AsyncMessageCard({ message, images, answered, settled, replyDisa
       const showCustom = !hasOptions || choiceFor(index) === "other";
       return <fieldset key={index} disabled={busy}>
         <legend className="text-sm font-medium leading-6">{question.title}</legend>
-        <div className="mt-3 space-y-2">
+        <div className="request-options">
           {hasOptions && question.options!.map((option, optionIndex) => {
             const value = `option:${option}`;
             const checked = choiceFor(index) === value;
-            return <label key={optionIndex} className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${checked ? "border-accent bg-accent/10" : "border-line hover:bg-panel"}`}>
-              <input className="mt-1 accent-accent" type="radio" name={name} value={option} checked={checked}
+            return <label key={optionIndex} className="request-choice">
+              <input className="accent-accent" type="radio" name={name} value={option} checked={checked}
                 onChange={() => setSelected(current => ({ ...current, [index]: value }))} />
               <span className="min-w-0 text-sm">{option}</span>
             </label>;
           })}
-          {hasOptions && <label className={`flex cursor-pointer gap-3 rounded-xl border p-3 ${choiceFor(index) === "other" ? "border-accent bg-accent/10" : "border-line hover:bg-panel"}`}>
+          {hasOptions && <label className="request-choice">
             <input className="accent-accent" type="radio" name={name} checked={choiceFor(index) === "other"}
               onChange={() => setSelected(current => ({ ...current, [index]: "other" }))} />
             <span className="text-sm">Write another answer</span>
@@ -102,7 +101,7 @@ export function AsyncMessageCard({ message, images, answered, settled, replyDisa
         </div>
       </fieldset>;
     })}</div>
-    <div className="mt-5 flex flex-wrap gap-2">
+    <div className="request-actions">
       <button type="submit" className="button-primary" disabled={busy || !complete}>{sending ? "Sending…" : "Send reply"}</button>
     </div>
   </form>;

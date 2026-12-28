@@ -1,0 +1,421 @@
+button.launchSwarm {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line, var(--color-line));
+  border-radius: 12px;
+  background: var(--card, var(--color-raised));
+  color: var(--text, var(--color-ink));
+}
+button.launchSwarm:hover { border-color: var(--accent, var(--color-accent)); }
+
+dialog.swarmDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(1120px, 94vw);
+  height: min(820px, 90dvh);
+  max-width: 100vw;
+  max-height: 100dvh;
+  overflow: hidden;
+  color: var(--text, var(--color-ink));
+  background: var(--bg, var(--color-canvas));
+  border: 1px solid var(--line, var(--color-line));
+  border-radius: 20px;
+  box-shadow: 0 20px 70px #0005;
+  font-size: 14px;
+}
+.swarmDialog[open] { display: flex; flex-direction: column; }
+.swarmDialog::backdrop { background: #101114a8; }
+.swarmDialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 6px 12px 6px 20px;
+  border-bottom: 1px solid var(--line, var(--color-line));
+}
+.swarmDialog > header h2 { font-size: 16px; font-weight: 550; overflow-wrap: anywhere; max-height: 20dvh; overflow: auto; }
+.swarmDialog > header button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; }
+.swarmDialog > header button:hover { background: var(--card); }
+.swarmDialog > p { padding: 10px 20px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.swarmDialog > .swarmEmpty { margin: auto; text-align: center; }
+dialog.swarmInspector {
+  width: min(680px, 62vw);
+  margin-right: max(3vw, 50vw - 560px);
+  background: var(--card, var(--color-panel));
+}
+.swarmInspector::backdrop { background: #10111455; }
+.swarmInspector .worker-inspector { padding: 12px 20px 22px; overflow-y: auto; overscroll-behavior: contain; }
+.swarmInspector .worker-identity { display: flex; align-items: start; gap: 12px; }
+.swarmInspector .worker-identity > div { min-width: 0; overflow-wrap: anywhere; }
+.swarmInspector .worker-history { max-height: none; scroll-padding-bottom: 0; }
+@media (max-width: 760px) {
+  dialog.swarmDialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; margin: auto; }
+  dialog.swarmInspector { height: 85dvh; margin-bottom: 0; border-radius: 20px 20px 0 0; }
+  .swarmInspector .worker-inspector { padding: 6px 14px calc(18px + env(safe-area-inset-bottom)); }
+}
+.swarmDialog {
+  .mapBar, .viewSwitch, .zoomPad, .nodeInfo { display: flex; }
+  .swarmCanvas, .mapShell { flex: 1; min-width: 0; min-height: 0; position: relative; }
+  :is(.mapBar, .swarmCanvas) button { display: flex; align-items: center; text-align: left; }
+  :is(.mapBar, .swarmCanvas) button:not(.agentNode) { border-radius: 9px; }
+  :is(.mapBar, .swarmCanvas) button:not(.agentNode):hover { background-color: #81a2be1a; }
+  :is(.mapBar, .swarmCanvas) button svg { width: 17px; height: 17px; flex-shrink: 0; }
+  .mapBar small, .swarmCanvas small { color: var(--muted); font-size: 12px; }
+  .scope select { width: 100%; }
+  .scope svg { display: inline; }
+  .pendingCount { padding: 9px 5px; }
+  .nodeInfo > span, .nodeInfo small { overflow: hidden; text-overflow: ellipsis; }
+  .nodeInfo small { flex: none; max-width: 100%; }
+  .nodeInfo i, .status i { display: inline-block; width: 6px; height: 6px; border-radius: 100%; background: currentColor; }
+  .mapSummaries button { gap: 12px; }
+  .tree button { gap: 8px; }
+  .tree small { display: block; margin-top: 3px; }
+  .tree li button { display: grid; grid-template-columns: 17px minmax(0, 1fr) minmax(auto, max-content); }
+  .tree li button > small { grid-column: 2 / -1; white-space: pre-wrap; }
+  .tree .status { color: var(--tone, var(--muted)); font-size: 12px; max-width: 110px; }
+  .tree .status i { margin-right: 5px; }
+  .tree ul {
+    margin: 0 0 0 15px;
+    padding-left: 14px;
+    list-style: none;
+    border-left: 1px solid #515151;
+  }
+  .tree button {
+    width: 100%;
+    padding: 12px 10px;
+    border: 1px solid transparent;
+    margin: 5px 0;
+    overflow-wrap: anywhere;
+  }
+  .tree button > span:first-of-type {
+    min-width: 0;
+  }
+  .tree button .status {
+    margin-left: auto;
+    flex: none;
+  }
+  .tree li {
+    position: relative;
+  }
+  .tree li:before {
+    content: "";
+    position: absolute;
+    top: 29px;
+    left: -15px;
+    width: 14px;
+    height: 1px;
+    background: #515151;
+  }
+  .mapBar {
+    align-items: center;
+    gap: 14px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line, var(--color-line));
+  }
+  .scope {
+    position: relative;
+    min-width: 0;
+    margin-right: auto;
+  }
+  .scope strong,
+  .scope small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scope strong {
+    font-size: 15px;
+    font-weight: 550;
+  }
+  .scope svg {
+    vertical-align: middle;
+    width: 15px;
+    margin-left: 6px;
+    color: var(--muted, var(--color-muted));
+  }
+  .scope small {
+    margin-top: 4px;
+  }
+  .scope select {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    margin: 0;
+    height: 100%;
+    cursor: pointer;
+  }
+  .scope:focus-within {
+    outline: 2px solid var(--accent);
+  }
+  .pendingCount {
+    color: #e4b776;
+    background: #e4b77612;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .viewSwitch,
+  .zoomPad,
+  .retiredSwitch {
+    background: var(--card, var(--color-panel));
+    border: 1px solid var(--line, var(--color-line));
+    border-radius: 12px;
+    gap: 2px;
+    align-items: center;
+    padding: 3px;
+  }
+  .viewSwitch button,
+  .zoomPad button {
+    color: var(--muted, var(--color-muted));
+    justify-content: center;
+    width: 37px;
+    height: 36px;
+  }
+  .viewSwitch button[aria-pressed="true"] {
+    color: var(--accent);
+    background: #81a2be22;
+  }
+  .swarmCanvas,
+  .mapShell {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .swarmCanvas > p {
+    margin: auto;
+    padding: 20px;
+  }
+  .mapShell {
+    background:
+      radial-gradient(ellipse at 45% 45%, #81a2be0a, transparent 70%),
+      radial-gradient(#393b406e 0.9px, transparent 1px) center/20px 20px;
+  }
+  .mapFrame {
+    flex: 1;
+    position: relative;
+    overflow: clip;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: grab;
+    margin-bottom: 62px;
+  }
+  .mapFrame.folded {
+    touch-action: pan-y;
+    cursor: auto;
+  }
+  .mapFrame:active {
+    cursor: grabbing;
+  }
+  .mapWorld,
+  .cluster,
+  .wires,
+  .agentNode {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+  }
+  .wires {
+    pointer-events: none;
+    fill: none;
+    stroke-width: 1.75;
+    overflow: visible;
+  }
+  .wires g,
+  .agentNode {
+    --tone: var(--muted, var(--color-muted));
+  }
+  .wires .toneReview,
+  .agentNode.toneReview,
+  .status.toneReview {
+    --tone: #e4b776;
+  }
+  .wires .toneRunning,
+  .agentNode.toneRunning,
+  .status.toneRunning {
+    --tone: #81a2be;
+  }
+  .wires .toneDone,
+  .agentNode.toneDone,
+  .status.toneDone {
+    --tone: var(--quote);
+  }
+  .wires .toneWaiting,
+  .agentNode.toneWaiting {
+    --tone: var(--subject);
+  }
+  .wires .toneFailed,
+  .agentNode.toneFailed,
+  .status.toneFailed {
+    --tone: #e78d8d;
+  }
+  .wires path {
+    stroke: var(--tone);
+    opacity: 0.58;
+  }
+  .wires .signal {
+    stroke-dasharray: 0.19 0.81;
+    opacity: 0;
+    stroke-width: 3;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .wires .signal {
+      animation: swarmReportBack 0.9s ease-out;
+    }
+  }
+  .agentNode {
+    transform: translateX(-50%);
+    width: 162px;
+    height: 76px;
+    padding: 10px 11px;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    flex-direction: column;
+    gap: 6px;
+    border: 1px solid color-mix(in srgb, var(--tone) 38%, var(--line, var(--color-line)));
+    border-radius: 13px;
+    background: linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--tone) 6%, var(--card, var(--color-panel))),
+      var(--card, var(--color-panel))
+    );
+    box-shadow: 0 5px 16px #0002;
+    touch-action: none;
+  }
+  .agentNode:hover,
+  .agentNode[aria-pressed="true"] {
+    border-color: var(--tone);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 15%, transparent);
+    background: var(--card, var(--color-panel));
+  }
+  .agentNode:not(.rootNode):before {
+    content: "";
+    position: absolute;
+    top: -4px;
+    left: calc(50% - 3px);
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--tone);
+  }
+  .agentNode strong,
+  .nodeMeta {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .agentNode strong {
+    font-size: 14px;
+    font-weight: 550;
+    letter-spacing: -0.3px;
+  }
+  .agentNode.rootNode {
+    width: 242px;
+    gap: 4px;
+    padding-inline: 14px;
+  }
+  .rootNode strong {
+    font-size: 16px;
+  }
+  .nodeInfo,
+  .nodeMeta {
+    font-size: 11px;
+    color: var(--muted, var(--color-muted));
+  }
+  .nodeInfo {
+    gap: 4px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .nodeInfo svg {
+    height: 13px;
+    width: 13px;
+    color: var(--tone);
+  }
+  .nodeInfo small {
+    margin-left: auto;
+    color: var(--tone);
+    font-size: 11px;
+  }
+  .nodeInfo i {
+    margin-right: 4px;
+    vertical-align: 1px;
+  }
+  .zoomPad,
+  .retiredSwitch {
+    position: absolute;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    box-shadow: 0 5px 18px #0002;
+  }
+  .zoomPad {
+    right: 14px;
+  }
+  .retiredSwitch {
+    left: 14px;
+    min-height: 44px;
+    font-size: 12px;
+    color: var(--muted, var(--color-muted));
+    padding: 9px;
+    gap: 7px;
+  }
+  .retiredSwitch svg {
+    width: 16px;
+  }
+  .rosters,
+  .mapSummaries {
+    overflow: auto;
+    padding: 14px 18px 78px;
+    max-height: 100%;
+  }
+  .rosters .tree {
+    max-width: 640px;
+    margin: 0 auto 22px;
+  }
+  .mapSummaries span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .mapSummaries button {
+    background: var(--card, var(--color-panel));
+    margin-bottom: 12px;
+    width: 100%;
+    padding: 16px;
+  }
+  .mapSummaries span {
+    flex: 1;
+  }
+  .mapSummaries small {
+    display: block;
+    margin-top: 5px;
+  }
+  @media (max-width: 760px) {
+    .mapBar { padding: 10px 12px; gap: 8px; }
+    .mapFrame { margin-bottom: calc(64px + env(safe-area-inset-bottom)); }
+    .tree ul { margin-left: 6px; padding-left: 8px; }
+    .tree li:before { left: -9px; width: 8px; }
+  }
+  @media (max-height: 500px) {
+    .mapBar { padding-block: 3px; }
+  }
+}
+@keyframes swarmReportBack {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: -0.8;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0.15;
+  }
+}

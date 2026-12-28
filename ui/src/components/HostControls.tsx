@@ -1,34 +1,28 @@
-import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import type { WebHostStatus } from "../../../shared/protocol/host";
 import type { Device } from "../fleet";
 import { ApiError, apiFor, explainError } from "../api";
-import { Icon } from "./Icon";
+import { RefreshCw, RotateCw, GitBranch } from "../icons";
 
 type Pending = { instanceId: string; requestId: string };
 const readPending = (key: string): Pending | null => {
   try { const value = JSON.parse(sessionStorage.getItem(key) ?? "null"); return typeof value?.instanceId === "string" && typeof value?.requestId === "string" ? value : null; } catch { return null; }
 };
 
-type ControlsProps = {
+export type ControlsProps = {
   devices: Device[]; current: string; onRecovered: (id: string) => Promise<void>;
   onOpen?: () => void; onClosed?: () => void;
 };
 
-export function HostControls({ devices, current, onRecovered, onOpen, onClosed }: ControlsProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
-  const [target, setTarget] = useState(current);
-  const [sending, setSending] = useState(false);
+export function HostControls({ devices, onRecovered, target, setTarget, open, sending, setSending }: Pick<ControlsProps, "devices" | "onRecovered"> & {
+  target: string; setTarget: (id: string) => void; open: boolean;
+  sending: boolean; setSending: (value: boolean) => void;
+}) {
   const selected = devices.find(d => d.id === target);
   const [lastTarget, setLastTarget] = useState<Device | undefined>(selected);
   useEffect(() => { if (selected) setLastTarget(selected); }, [selected]);
   const name = selected?.name ?? (lastTarget?.id === target ? lastTarget.name : target);
-  useEffect(() => { if (open) dialog.current?.showModal(); else dialog.current?.close(); }, [open]);
-  return <>
-    <button className="sidebar-control" aria-label="Host controls" onClick={() => { onOpen?.(); setOpen(true); }}><Icon name="host" /><span>Host controls</span><Icon name="chevron" className="ml-auto size-3.5" /></button>
-    {typeof document !== "undefined" && createPortal(<dialog ref={dialog} className="project-dialog settings-dialog" aria-labelledby="host-title" onCancel={(event) => { if (sending) event.preventDefault(); else setOpen(false); }} onClose={() => { setOpen(false); onClosed?.(); }}>
-      <div className="mb-5 flex items-center justify-between"><h2 id="host-title" className="text-lg font-medium">Host controls</h2><button className="icon-button" aria-label="Close host controls" disabled={sending} onClick={() => setOpen(false)}><Icon name="close" /></button></div>
+  return <div hidden={!open}>
       {(devices.length > 1 || target) && <label className="mb-4 block text-sm">Device
         <select aria-label="Host device" className="mt-2 block w-full rounded-lg border border-line bg-canvas p-3 text-sm text-ink"
           disabled={sending} value={target} onChange={event => setTarget(event.target.value)}>
@@ -37,8 +31,7 @@ export function HostControls({ devices, current, onRecovered, onOpen, onClosed }
         </select>
       </label>}
       <DeviceControls key={target} id={target} name={name} connected={!!selected} open={open} sending={sending} setSending={setSending} onRecovered={onRecovered} />
-    </dialog>, document.body)}
-  </>;
+  </div>;
 }
 
 // A switch discards the previous confirmation and status. A lost response is never replayed.
@@ -118,8 +111,8 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
       {status?.operation && <section className="mt-5" aria-label="Host operation"><h3 className="text-sm">{status.operation.action} · {status.operation.phase}</h3><pre role="status" className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{status.operation.message}</pre></section>}
       {notice && <p role="status" className="mt-4 text-xs text-muted">{notice}</p>}
       {error && <p role="alert" className="notice mt-4">{error}</p>}
-      {confirm ? <section className="mt-5 space-y-3"><p className="text-sm">{confirm === "restart" ? "Restart Shepherd now?" : `Deploy origin/${branch.trim() || "main"}, validate it, and restart Shepherd?`}</p><p className="text-xs text-muted">Target device <strong>{name}</strong> will disconnect briefly. Shepherd will check for reconnection and resume the selected conversation when possible.</p><div className="flex gap-2"><button className="button-secondary" disabled={sending} onClick={() => setConfirm(null)}>Cancel host action</button><button className="button-primary" disabled={blocked} onClick={() => void run()}>Confirm {confirm}</button></div></section> : <section className="mt-5 space-y-3"><button className="button-secondary" disabled={blocked} onClick={() => status && setConfirm({ action: "restart", instanceId: status.instanceId })}>Restart host</button><label className="block text-sm">Deployment branch<input aria-label="Deployment branch" placeholder="main (stable)" value={branch} maxLength={256} disabled={blocked} onChange={(event) => setBranch(event.target.value)} /></label><p className="text-xs text-muted">{id ? "Choose a branch with service support. Blank uses main." : "Leave blank for stable main. A named branch deploys a preview."}</p><button className="button-secondary" disabled={blocked} onClick={() => status && setConfirm({ action: "deploy", instanceId: status.instanceId })}>Deploy host</button></section>}
+      {confirm ? <section className="mt-5 space-y-3"><p className="text-sm">{confirm === "restart" ? "Restart Shepherd now?" : `Deploy origin/${branch.trim() || "main"}, validate it, and restart Shepherd?`}</p><p className="text-xs text-muted">Target device <strong>{name}</strong> will disconnect briefly. Shepherd will check for reconnection and resume the selected conversation when possible.</p><div className="flex gap-2"><button className="button-secondary" disabled={sending} onClick={() => setConfirm(null)}>Cancel host action</button><button className="button-primary" disabled={blocked} onClick={() => void run()}>Confirm {confirm}</button></div></section> : <section className="mt-5 space-y-3"><button className="button-secondary" disabled={blocked} onClick={() => status && setConfirm({ action: "restart", instanceId: status.instanceId })}><RotateCw />Restart host</button><label className="block text-sm">Deployment branch<input aria-label="Deployment branch" placeholder="main (stable)" value={branch} maxLength={256} disabled={blocked} onChange={(event) => setBranch(event.target.value)} /></label><p className="text-xs text-muted">{id ? "Choose a branch with service support. Blank uses main." : "Leave blank for stable main. A named branch deploys a preview."}</p><button className="button-secondary" disabled={blocked} onClick={() => status && setConfirm({ action: "deploy", instanceId: status.instanceId })}><GitBranch />Deploy host</button></section>}
       {pending && online && !running && !sending && <button className="button-secondary mt-4" onClick={() => { track(null); setNotice("Review the current checkout and operation outcome before requesting another action."); }}>I checked the outcome</button>}
-      <button className="button-secondary mt-4" disabled={sending} onClick={() => setRevision((value) => value + 1)}>Refresh host status</button>
+      <button className="button-secondary mt-4" disabled={sending} onClick={() => setRevision((value) => value + 1)}><RefreshCw />Refresh host status</button>
   </>;
 }

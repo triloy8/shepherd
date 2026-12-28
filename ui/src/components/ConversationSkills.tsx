@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { WebSkillsResponse } from "../../../shared/protocol/web";
+import { RefreshCw, Wand2 } from "../icons";
 import { useApi, explainError } from "../api";
 
 /** Workspace discovery and shared skill configuration, independent of model settings. */
@@ -55,7 +56,7 @@ export function ConversationSkills({ id, disabled, configSupported = true }: { i
   const visible = data?.skills.some(matches);
   return <section className="mt-4 space-y-3" aria-label="Skills">
     <p className="text-xs text-muted">Available in this conversation’s workspace. Enable and disable changes update shared provider configuration and can affect other conversations. Reload after installing or editing skills.</p>
-    <button className="button-secondary" disabled={disabled || busy} onClick={() => void change()}>Reload skills</button>
+    <button className="button-secondary" disabled={disabled || busy} onClick={() => void change()}><RefreshCw size={16} />Reload skills</button>
     {busy && <p role="status" className="text-xs text-muted">Loading or updating skills…</p>}
     {error && <p role="alert" className="notice">{error}</p>}
     {notice && <p role="status" className="text-xs text-muted">{notice}</p>}
@@ -65,8 +66,8 @@ export function ConversationSkills({ id, disabled, configSupported = true }: { i
     {data && <div className="space-y-3">
       <p className="break-all text-xs text-muted">Workspace: {data.workspacePath}</p>
       {data.errors.map((error, index) => <p key={`${error.path}:${index}`} role="alert" className="notice break-words">{error.path}: {error.message}</p>)}
-      {data.skills.filter(matches).map((skill) => <article key={skill.path} className="space-y-2 rounded-lg border border-line p-3" aria-label={`${skill.name} (${skill.scope})`}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="break-all text-sm font-medium">{skill.name}</h4><span className="text-xs text-muted">{skill.scope} · {skill.enabled ? "Enabled" : "Disabled"}</span></div>
+      {data.skills.filter(matches).map((skill) => <article key={skill.path} className="space-y-2 rounded-xl bg-canvas p-4" aria-label={`${skill.name} (${skill.scope})`}>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="flex items-center gap-2 break-all text-sm font-medium"><Wand2 className="shrink-0 text-accent" size={16} />{skill.name}</h4><span className="text-xs text-muted">{skill.scope} · {skill.enabled ? "Enabled" : "Disabled"}</span></div>
         <p className="break-words text-xs text-muted">{skill.description}</p>
         <details className="text-xs text-muted"><summary className="cursor-pointer">Skill path</summary><p className="mt-2 break-all">{skill.path}</p></details>
         <button className="button-secondary" aria-label={`${skill.enabled ? "Disable" : "Enable"} ${skill.name} (${skill.scope})`} disabled={disabled || busy || !configSupported} onClick={() => void change(skill.path, !skill.enabled)}>{skill.enabled ? "Disable" : "Enable"}</button>

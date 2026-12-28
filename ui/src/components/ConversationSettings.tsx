@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { WebSettingsResponse } from "../../../shared/protocol/web";
 import type { ModelSummary } from "../../../shared/protocol/requests";
 import { useApi, explainError } from "../api";
-import { Icon } from "./Icon";
+import { Settings, X } from "../icons";
 
 const effortOption = (value: string) => JSON.stringify(["effort", value]);
 
@@ -101,9 +101,9 @@ export function ConversationSettings({ id, activeTurnId, disabled, open: control
   const customEffort = effort.startsWith("[") ? JSON.parse(effort)[1] as string : "";
   const defaultSupported = supported.some((option) => option.value === settings?.effort.defaultEffort);
   return <>
-    {controlledOpen === undefined && <button className="icon-button" aria-label="Conversation settings" disabled={disabled} onClick={() => setOpen(true)}><Icon name="settings" /></button>}
-    <dialog ref={dialog} className="project-dialog settings-dialog" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} aria-labelledby="settings-title">
-      <div className="mb-5 flex items-center justify-between"><h2 id="settings-title" className="text-lg font-medium">Model and effort</h2><button className="icon-button" aria-label="Close settings" onClick={() => setOpen(false)}><Icon name="close" /></button></div>
+    {controlledOpen === undefined && <button className="icon-button" aria-label="Conversation settings" disabled={disabled} onClick={() => setOpen(true)}><Settings size={18} /></button>}
+    <dialog ref={dialog} className="conversation-sheet project-dialog settings-dialog" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} aria-labelledby="settings-title">
+      <div className="mb-5 flex items-center justify-between"><h2 id="settings-title" className="text-lg font-medium">Model and effort</h2><button className="icon-button" aria-label="Close settings" onClick={() => setOpen(false)}><X size={18} /></button></div>
       <p className="mb-5 text-xs text-muted">Model and effort changes apply to the next new turn, including while a response is running.</p>
       {notice && <p role="status" className="mb-4 text-xs text-muted">{notice}</p>}
       {errors.save && <p role="alert" className="notice mb-4">{errors.save}</p>}

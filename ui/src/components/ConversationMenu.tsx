@@ -2,6 +2,7 @@ import type { ProviderCapabilities } from "../../../shared/protocol/provider_cap
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
 import { LocalErrorBoundary } from "./LocalErrorBoundary";
+import { Archive, ChevronDown, GitFork, Info, LogOut, Pencil, Shrink, Wand2, X } from "../icons";
 import { Icon } from "./Icon";
 import { HostBattery } from "./HostBattery";
 import { SwarmPanel } from "../swarm/SwarmPanel";
@@ -56,7 +57,7 @@ export function ConversationMenu({ conversation, title, status, disabled, active
     finally { forkLock.current = false; setForking(false); }
   }
   return <>
-    <div className="min-w-0 flex-1"><h1 aria-label={title} className="min-w-0 text-sm font-medium"><button ref={titleTrigger} className="block min-h-11 w-full truncate rounded-lg text-left hover:text-accent max-sm:px-1" title={`${title} — Rename conversation`} aria-label="Rename conversation" disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}>{title}</button></h1></div>
+    <div className="min-w-0 flex-1"><h1 aria-label={title} className="min-w-0 text-sm font-medium"><button ref={titleTrigger} className="conversation-title max-sm:px-1" title={`${title} — Rename conversation`} aria-label="Rename conversation" disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}><span className="truncate">{title}</span><ChevronDown size={14} /></button></h1></div>
     <div className="conversation-header-actions flex shrink-0 items-center gap-1 sm:gap-2">
       <div role="status" aria-label={status} aria-live="polite" className="shrink-0">
         <button ref={statusTrigger} className="icon-button max-sm:w-4" aria-label={`Connection details: ${status}`} title={status} onClick={() => show("details")}>
@@ -69,7 +70,7 @@ export function ConversationMenu({ conversation, title, status, disabled, active
           onKeyDown={(event) => { if (["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); firstFocus.current = event.key === "ArrowUp" ? "last" : "first"; setOpen(true); } }}>
           <Icon name="more" className="max-sm:size-5!" />
         </button>
-        {open && <div ref={menu} id={menuId} role="menu" aria-label="Conversation options" className="conversation-menu" onKeyDown={(event) => {
+        {open && <div ref={menu} id={menuId} role="menu" aria-label="Conversation options" className="conversation-menu conversation-options" onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); close(true); return; }
           if (event.key === "Tab") { close(true); return; }
           const items = [...menu.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -77,30 +78,32 @@ export function ConversationMenu({ conversation, title, status, disabled, active
           const next = event.key === "ArrowDown" ? (index + 1) % items.length : event.key === "ArrowUp" ? (index - 1 + items.length) % items.length : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : null;
           if (next !== null) { event.preventDefault(); items[next]?.focus(); }
         }}>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || forking || !capabilities?.skills} title={!capabilities?.skills ? "Skill controls are unavailable for this agent" : undefined} onClick={() => show("skills")}><Icon name="skills" /><span>Skills</span></button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.fork} title={!capabilities?.fork ? "Fork is unavailable for this agent" : undefined} onClick={() => void fork()}><Icon name="fork" /><span>{forking ? "Forking conversation…" : "Fork conversation"}</span></button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => show("compact")}><Icon name="compact" /><span>Compact conversation</span></button>
+          <button role="menuitem" tabIndex={-1} disabled={disabled || forking || !capabilities?.skills} title={!capabilities?.skills ? "Skill controls are unavailable for this agent" : undefined} onClick={() => show("skills")}><Wand2 size={18} /><span>Skills</span></button>
+          <button role="menuitem" tabIndex={-1} onClick={() => show("details")}><Info size={18} />Details</button>
+          <button role="menuitem" tabIndex={-1} disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}><Pencil size={18} />Rename</button>
+          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.fork} title={!capabilities?.fork ? "Fork is unavailable for this agent" : undefined} onClick={() => void fork()}><GitFork size={18} /><span>{forking ? "Forking conversation…" : "Fork conversation"}</span></button>
+          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => show("compact")}><Shrink size={18} /><span>Compact conversation</span></button>
           <div role="separator" className="my-1 border-t border-line" />
-          <button role="menuitem" tabIndex={-1} disabled={detaching || forking} onClick={() => { close(); onDetach(); }}><Icon name="detach" /><span>Detach conversation<span className="mt-0.5 block text-[11px] text-dim">Keep agent work running</span></span></button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.archive} onClick={() => show("archive")}><Icon name="archive" /><span>Archive conversation</span></button>
+          <button role="menuitem" tabIndex={-1} disabled={detaching || forking} onClick={() => { close(); onDetach(); }}><LogOut size={18} /><span>Detach conversation<span className="mt-0.5 block text-[11px] text-dim">Keep agent work running</span></span></button>
+          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.archive} onClick={() => show("archive")}><Archive size={18} /><span>Archive conversation</span></button>
           {forkError && <p role="alert" className="notice mt-2">{forkError}</p>}
         </div>}
       </div>
       <SwarmPanel key={conversation.threadId} conversation={conversation} />
       <HostBattery />
     </div>
-    <dialog ref={details} className="project-dialog settings-dialog" aria-labelledby="conversation-details-title" onCancel={closePanel} onClose={() => { if (panel === "details") closePanel(); }}>
-      <div className="mb-5 flex items-center justify-between gap-3"><h2 id="conversation-details-title" className="text-lg font-medium">Conversation details</h2><button className="icon-button" aria-label="Close conversation details" onClick={closePanel}><Icon name="close" /></button></div>
+    <dialog ref={details} className="conversation-sheet project-dialog settings-dialog" aria-labelledby="conversation-details-title" onCancel={closePanel} onClose={() => { if (panel === "details") closePanel(); }}>
+      <div className="mb-5 flex items-center justify-between gap-3"><h2 id="conversation-details-title" className="text-lg font-medium">Conversation details</h2><button className="icon-button" aria-label="Close conversation details" onClick={closePanel}><X size={18} /></button></div>
       <p className="mb-5 break-words text-sm font-medium">{title}</p>
-      <dl className="space-y-4 text-sm"><div><dt className="mb-1 text-xs text-dim">Connection</dt><dd>{panel === "details" ? status : null}</dd></div><div><dt className="mb-1 text-xs text-dim">Project</dt><dd className="break-all">{conversation.project}</dd></div><div><dt className="mb-1 text-xs text-dim">Conversation ID</dt><dd className="break-all font-mono text-xs">{conversation.threadId}</dd></div></dl>
+      <dl className="conversation-details"><div><dt className="mb-1 text-xs text-dim">Connection</dt><dd>{panel === "details" ? status : null}</dd></div><div><dt className="mb-1 text-xs text-dim">Project</dt><dd className="break-all">{conversation.project}</dd></div><div><dt className="mb-1 text-xs text-dim">Conversation ID</dt><dd className="break-all font-mono text-xs">{conversation.threadId}</dd></div></dl>
     </dialog>
     {(panel === "rename" || panel === "archive" || panel === "compact") &&
       <LocalErrorBoundary key={`${conversation.id}:${panel}`} label="Conversation actions" onClose={closePanel}>
         <Suspense fallback={null}><ConversationActions action={panel} conversation={conversation} title={title} disabled={disabled} active={active} onOpenChange={(value) => { if (!value) closePanel(); }} onHistoryChange={onHistoryChange} onRename={onRename} onArchive={onArchive} /></Suspense>
       </LocalErrorBoundary>}
     {panel === "skills" && <LocalErrorBoundary key={conversation.id} label="Skills" onClose={closePanel}>
-      <dialog ref={skills} className="project-dialog settings-dialog" aria-labelledby="skills-title" onCancel={closePanel} onClose={() => { if (panel === "skills") closePanel(); }}>
-        <div className="mb-5 flex items-center justify-between"><h2 id="skills-title" className="text-lg font-medium">Skills</h2><button className="icon-button" aria-label="Close skills" onClick={closePanel}><Icon name="close" /></button></div>
+      <dialog ref={skills} className="conversation-sheet project-dialog settings-dialog" aria-labelledby="skills-title" onCancel={closePanel} onClose={() => { if (panel === "skills") closePanel(); }}>
+        <div className="mb-5 flex items-center justify-between"><h2 id="skills-title" className="text-lg font-medium">Skills</h2><button className="icon-button" aria-label="Close skills" onClick={closePanel}><X size={18} /></button></div>
         <Suspense fallback={<p className="text-xs text-muted">Loading skills…</p>}><ConversationSkills configSupported={capabilities?.skillConfig === true} id={conversation.id} disabled={disabled || forking} /></Suspense>
       </dialog>
     </LocalErrorBoundary>}

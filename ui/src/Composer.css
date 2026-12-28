@@ -1,0 +1,191 @@
+/* The tool group and send form are siblings so dialog forms stay independent.
+   Reserve the middle of the action row for the next-turn controls. */
+.composer-dock:has(.shepherd-composer) {
+  --action-inset: 14px;
+}
+.shepherd-composer {
+  background: var(--card, var(--color-panel));
+  border: 1px solid #42454a;
+  box-shadow: 0 10px 24px #0002, inset 0 1px #ffffff08;
+  border-radius: 21px;
+  overflow: hidden;
+  padding: 10px var(--action-inset, 14px) 5px;
+  display: flex;
+  flex-direction: column;
+}
+.shepherd-composer:focus-within,
+.composer-dock:has(.conversation-tools:focus-within) .shepherd-composer {
+  border-color: var(--accent, var(--color-accent));
+}
+.shepherd-composer > div {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.composer-body { overflow: auto; overscroll-behavior: contain; }
+.shepherd-composer textarea {
+  min-height: 44px;
+  max-height: min(30dvh, 140px);
+  font-size: 17px;
+  line-height: 24px;
+  padding: 10px 7px;
+  color: var(--text, var(--color-ink));
+}
+.shepherd-composer textarea::placeholder { color: var(--muted, var(--color-muted)); }
+.composer-images {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 8px;
+}
+.composer-images figure { position: relative; flex: none; width: 84px; }
+.composer-images img {
+  width: 84px;
+  height: 74px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--bg, var(--color-canvas));
+}
+.composer-images button {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--line, var(--color-line));
+}
+.shepherd-composer .composer-actions {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: 60px;
+  padding: 8px 0;
+}
+.shepherd-composer .attach-button { color: var(--text, var(--color-ink)); }
+.shepherd-composer .send-button {
+  background: var(--accent, var(--color-accent));
+  color: var(--bg, var(--color-canvas));
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.shepherd-composer .send-button:disabled { opacity: .76; }
+.shepherd-composer .send-button:hover:enabled { background-color: var(--text, var(--color-ink)); }
+.conversation-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text, var(--color-ink));
+}
+.shepherd-composer + .conversation-tools {
+  position: relative;
+  margin: -58px calc(var(--action-inset) + 50px) 0;
+  padding-bottom: 14px;
+}
+.conversation-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 13px;
+  gap: 7px;
+  border-radius: 9px;
+  padding-inline: 8px;
+  flex: none;
+}
+.conversation-tools .model-choice {
+  flex: 0 1 auto;
+  gap: 3px;
+  background: var(--line, var(--color-line));
+}
+.conversation-tools .model-choice svg { flex: none; color: var(--muted, var(--color-muted)); }
+.conversation-tools button:hover:enabled { background: #ffffff12; }
+.conversation-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  width: 100%;
+  color: var(--text, var(--color-ink));
+  text-align: left;
+}
+.conversation-title:hover:enabled { color: var(--accent, var(--color-accent)); }
+.conversation-title svg { flex: none; color: var(--muted, var(--color-muted)); }
+.conversation-options {
+  width: 280px;
+  max-height: calc(var(--app-height, 100dvh) - 80px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px 12px;
+  background: var(--card, var(--color-panel));
+  border-radius: 16px;
+}
+.conversation-options > button {
+  font-size: 14px;
+  gap: 14px;
+  padding: 12px 6px;
+  border-radius: 0;
+}
+.conversation-options > button + button { border-top: 1px solid var(--line, var(--color-line)); }
+.conversation-options > button svg { flex: none; color: var(--accent, var(--color-accent)); }
+.conversation-sheet {
+  width: min(540px, 95vw);
+  max-width: none;
+  max-height: 80dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--card, var(--color-panel));
+  border-radius: 19px;
+  padding: 14px 20px 24px;
+}
+.conversation-sheet::backdrop { background: #101114a6; backdrop-filter: blur(5px); }
+.conversation-sheet > div:first-child { margin-bottom: 12px; }
+.conversation-sheet h2 { font-size: 18px; font-weight: 560; letter-spacing: -.04em; }
+.conversation-sheet > div:first-child .icon-button { color: var(--accent, var(--color-accent)); }
+.conversation-sheet .button-secondary {
+  color: var(--text, var(--color-ink));
+  background: var(--line, var(--color-line));
+  border-radius: 10px;
+  font-size: 13px;
+}
+.conversation-sheet .button-secondary:hover:enabled { filter: brightness(1.25); }
+.conversation-sheet .settings-facts {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  row-gap: 12px;
+  font-size: 13px;
+}
+.conversation-details > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line, var(--color-line));
+}
+.conversation-details dd { text-align: right; }
+.context-meter { width: 100%; display: block; margin: 10px 0 20px; }
+
+@media (max-width: 760px) {
+  .composer-dock:has(.shepherd-composer) { --action-inset: 8px; }
+  .shepherd-composer { padding-block: 3px 5px; border-radius: 18px; }
+  .shepherd-composer textarea { font-size: 16px; }
+  .conversation-tools { gap: 1px; }
+  .conversation-tools button { font-size: 12px; padding-inline: 6px; gap: 5px; }
+  .conversation-sheet {
+    inset: auto 0 0;
+    margin: 0;
+    width: 100%;
+    max-height: 88dvh;
+    border-radius: 24px 24px 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+  .conversation-sheet select { font-size: 16px; }
+}
+@media (max-width: 390px) {
+  .context-choice span { display: none; }
+}

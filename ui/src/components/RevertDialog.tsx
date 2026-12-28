@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChatMessage } from "../chat-state";
 import { ApiError, explainError } from "../api";
-import { Icon } from "./Icon";
+import { X } from "../icons";
 
 /** One confirmation per conversation; uncertainty survives closing and reopening. */
 export function RevertDialog({ target, disabled, available, onClose, revert, reload }: {
@@ -36,10 +36,10 @@ export function RevertDialog({ target, disabled, available, onClose, revert, rel
   }
   return <>
     {notice && <p role="status" className="mt-4 text-xs text-muted">{notice}</p>}
-    <dialog ref={dialog} className="project-dialog max-h-[85dvh] overflow-y-auto" aria-labelledby={titleId} aria-describedby={descriptionId}
+    <dialog ref={dialog} className="conversation-sheet project-dialog max-h-[85dvh] overflow-y-auto" aria-labelledby={titleId} aria-describedby={descriptionId}
       onCancel={(event) => { if (lock.current) event.preventDefault(); else onClose(); }}
       onClose={() => { if (!lock.current) onClose(); }}>
-      <div className="mb-5 flex items-center justify-between"><h2 id={titleId} className="text-lg font-medium">Revert conversation</h2><button className="icon-button" aria-label="Close revert confirmation" disabled={pending} onClick={onClose}><Icon name="close" /></button></div>
+      <div className="mb-5 flex items-center justify-between"><h2 id={titleId} className="text-lg font-medium">Revert conversation</h2><button className="icon-button" aria-label="Close revert confirmation" disabled={pending} onClick={onClose}><X size={18} /></button></div>
       <p className="mb-3 text-sm">Remove this turn and all later turns?</p>
       <blockquote className="mb-4 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-line p-3 text-sm text-muted">{target?.text.slice(0, 1000) || "[Image message]"}{target && target.text.length > 1000 ? "…" : ""}</blockquote>
       <p id={descriptionId} className="mb-5 text-sm text-muted">This removes conversation history, including the selected message and its response. It does not undo file edits, commands, or other side effects. Fork the conversation first to keep a copy.</p>

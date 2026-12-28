@@ -9,7 +9,7 @@ async (page) => {
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await page.getByRole('button', { name: 'Allow once', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Allow once', exact: true }).click();
-  await page.getByRole('region', { name: 'Pending approvals' }).waitFor({ state: 'detached' });
+  await page.getByRole('region', { name: 'Pending requests' }).waitFor({ state: 'detached' });
   await page.getByText('Connected', { exact: true }).waitFor();
   const replies = await page.getByText('Let’s make it happen.', { exact: true }).count();
   if (replies !== 1) throw new Error(`Expected one canonical response, found ${replies}`);

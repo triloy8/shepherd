@@ -6,10 +6,34 @@ the HTTP and event contract, limits, and error codes are in [Web API](web-api.md
 the UI uses only that API. Differences from Discord are in the
 [surface parity matrix](surface-parity-matrix.md).
 
+## Home and navigation
+
+Choose **shepherd** in the sidebar to return Home. Type a task, select its agent,
+device and project, and send it to create a conversation. Use **Start a conversation**
+or **New conversation** to create an empty chat first, for example to choose a model
+and reasoning effort before sending. If creation succeeds but the first send fails,
+the new chat opens with the draft and attachments intact. Check history before retrying.
+
+**All** includes idle and detached chats. **Active** narrows the list to attached
+chats reporting work, pending reviews or blocking questions. Older hosts without
+activity reporting still show their chats under **All**. **Archived** lists stored
+chats available for restoration. Search with Ctrl+K or ⌘K to filter loaded rows
+by title, preview, agent, device or project. Load more conversations to extend
+the search. On a phone, swipe right from the left edge to open navigation and
+swipe left on the drawer to close it.
+
+The network button beside **New conversation** opens active swarms on the selected
+device. **Swarm** in a chat opens its own team. Pan and zoom the graph or switch
+to **List** for assignment details. Select a worker to inspect history without
+redirecting the manager's composer. **Show retired** includes former workers.
+
+**Control Centre** in the sidebar footer provides device and host controls, usage
+limits, display preferences and diagnostics. Display settings persist in this browser.
+
 ## Fleet devices
 
 The [Fleet dashboard](fleet.md) combines the hub and connected workers in
-**Active** and **Archived**. With multiple devices, each row shows the
+**All**, **Active** and **Archived**. With multiple devices, each row shows the
 machine name and agent. Choose a device in **New conversation** to use that
 device’s providers and project paths. Opening an existing conversation selects
 its owner. A disconnected worker’s chats never run on the hub as a fallback.
@@ -86,7 +110,7 @@ visible with **Last known data** and an error. Switching agents clears those val
 an initial failed load never substitutes another account's data. Closing the panel aborts
 pending reads.
 
-**Conversation context**, below the composer, shows context telemetry, which can be
+**Conversation context**, in the composer, shows context telemetry, which can be
 empty before the first turn.
 
 ## Conversation management
@@ -98,8 +122,7 @@ asks for confirmation, clears the local selection and detaches the web handle;
 it does not delete history. Archive and fork are disabled during active work or
 pending approvals, with the same check enforced by the API.
 
-The sidebar has Active and Archived views. Choose **Restore** on an
-archived row to return to Active. Select the restored chat there to resume it.
+Choose **Restore** on an archived row to return to **All**. Select the restored chat there to resume it.
 If the request fails, the error appears inside the open drawer. Retry there
 or refresh the conversation list to clear the error.
 Pagination and delayed responses are scoped to the chosen
@@ -172,7 +195,7 @@ The header has a sidebar toggle, a single-line conversation title, a connection
 status dot, and **Conversation menu**. Tap the dot to open **Conversation details**
 and see connection state, project path, and thread ID. Fork, compact, archive, Skills,
 and detach are in that menu. Model and effort settings and context usage open from
-the controls below the composer; clicking the title opens Rename. Arrow keys, Home/End, Enter, and Escape work in the
+the controls in the composer; clicking the title opens Rename. Arrow keys, Home/End, Enter, and Escape work in the
 menu; dialogs return focus to the opener. The desktop sidebar can collapse. On
 mobile, the navigation drawer traps focus and hides the transcript from interaction.
 Host controls are in the sidebar footer, including when no conversation is selected.
@@ -183,10 +206,9 @@ amber; unavailable readings are hidden. The tooltip and accessible label identif
 this as the host battery, rather than the browser device's battery.
 
 The composer floats over the transcript with inset edges and a subtle bottom fade.
-It starts as a single row in a box with rounded corners, with an attachment plus
-button on the left and a rounded-square send/interrupt action on the right. Wrapped drafts and image attachments
-expand the text area above the controls; long drafts scroll internally at the height
-limit. The attachment and send/interrupt buttons retain 44px touch targets. Routine helper copy is screen-reader-only;
+The draft appears above a row of controls with an attachment button on the left
+and a circular send or interrupt button on the right. Long drafts scroll internally
+at the height limit. The attachment and send/interrupt buttons retain 44px touch targets. Routine helper copy is screen-reader-only;
 connection state remains visible, and the placeholder identifies follow-up drafts. Images, image errors, and send failures remain visible.
 
 The transcript reserves the measured composer height so the last message is not
@@ -286,7 +308,7 @@ For a backend-error banner after a new Codex conversation's first message, see t
 ## Conversation list freshness
 
 The conversation list shows the most recently updated conversations first, in
-both the Active and Archived views. It refreshes after selected-turn activity, when
+the All, Active and Archived views. It refreshes after selected-turn activity, when
 the page regains focus/visibility, and every 30 seconds while visible. Refresh shows a
 busy indicator. Automatic refresh pauses after loading more conversations to avoid
 collapsing older pages; manual Refresh returns to the newest page and resumes it.

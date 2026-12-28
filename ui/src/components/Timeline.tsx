@@ -1,3 +1,4 @@
+import { FileCode, Globe, Hourglass, ImageIcon, ListChecks, Terminal, Users, Wrench } from "../icons";
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { WebImage } from "../../../shared/protocol/web";
 import type { TurnTrigger } from "../../../shared/protocol/requests";
@@ -91,7 +92,7 @@ export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true
     scroller.addEventListener("scroll", remember, { passive: true });
     return () => { resized.disconnect(); scroller.removeEventListener("scroll", remember); };
   }, [keepPlace]);
-  return <><div ref={list} className="space-y-8">{groups.map((group, index) => index < first ? null : <TimelineGroupView key={messageKey(group.messages[0]!)} group={group} subagentRows={subagentRows?.[index] ?? NO_ROWS} images={images}
+  return <><div ref={list} className="transcript">{groups.map((group, index) => index < first ? null : <TimelineGroupView key={messageKey(group.messages[0]!)} group={group} subagentRows={subagentRows?.[index] ?? NO_ROWS} images={images}
     waiting={waitingForAnswer && group.messages[0]!.turnId === chat.activeTurnId} turnStatus={chat.turns[group.messages[0]!.turnId]?.status}
     trigger={groups[index - 1]?.messages[0]?.turnId === group.messages[0]!.turnId ? undefined : chat.turns[group.messages[0]!.turnId]?.trigger} revertDisabled={revertDisabled} canRevert={canRevert} setTarget={setTarget}
     answered={index < lastUserGroupIndex} replyDisabled={replyDisabled} onReply={onReply} />)}</div>{onRevert && onReload && <RevertDialog target={target} disabled={revertDisabled}
@@ -112,24 +113,25 @@ const TimelineGroupView = memo(function TimelineGroupView({ group, subagentRows,
     const finals = group.messages.filter((message) => finalIds.has(message.id));
     const hasGeneratedImage = finals.some((message) => message.image);
     const failures = progress.filter((message) => message.activity?.status === "failed").length;
-    const updates = <div className="space-y-4 border-l border-line pl-4 text-muted">{progress.map((message) => message.image ? <DeferredDetails key={message.id} className="viewed-image-disclosure text-xs text-muted"
-      summary={<>Viewed image{message.image.name ? ` · ${message.image.name}` : ""}</>}>
+    const updates = <div className="work-steps">{progress.map((message) => message.image ? <DeferredDetails key={message.id} className="viewed-image-disclosure text-xs text-muted"
+      summary={<><ImageIcon aria-hidden="true" />Viewed image{message.image.name ? ` · ${message.image.name}` : ""}</>}>
       <ImageArtifact image={message.image} eager />
     </DeferredDetails> : message.activity ? <ActivityStep key={message.id} step={message.activity} output={message.output} turnStatus={turnStatus}>
       {subagentRows.some((row) => row.parentId === message.id && row.turnId === message.turnId) && <SubagentRows rows={subagentRows.filter((row) => row.parentId === message.id && row.turnId === message.turnId)} images={images} turnStatus={turnStatus} />}
     </ActivityStep> : <Message key={message.id} message={message} images={images} writingPaused={waiting} progress showCopy={false} />)}</div>;
-    return <section className="timeline-entry space-y-5" aria-label="Assistant turn">
+    return <section className="timeline-entry assistant-turn" aria-label="Assistant turn">
       {trigger === "background" && <p className="turn-trigger text-xs text-muted">Started when background work finished</p>}
+      {progress.length > 0 && !hasGeneratedImage && <div className="message-owner"><span>Shepherd</span></div>}
       {progress.length > 0 && (group.settled ?
-        <DeferredDetails summary={<>{group.label}{failures > 0 && <span className="text-amber-400"> · {failures} failed {failures === 1 ? "step" : "steps"}</span>}</>} >{updates}</DeferredDetails> :
-        <div><p className="mb-3 text-xs text-muted">{waiting ? "Waiting for your answer…" : group.label}</p>{updates}</div>)}
+        <DeferredDetails summary={<><ListChecks aria-hidden="true" />Work log · {progress.length} {progress.length === 1 ? "step" : "steps"} · {group.label}{failures > 0 && <span className="text-amber-400"> · {failures} failed {failures === 1 ? "step" : "steps"}</span>}</>} >{updates}</DeferredDetails> :
+        <div className="active-work"><p><ListChecks aria-hidden="true" />{waiting ? "Waiting for your answer…" : group.label}</p>{updates}</div>)}
       {finals.length > 0 && <div className="assistant-response space-y-5">
-        {hasGeneratedImage && <div className="text-xs font-medium text-muted">Shepherd</div>}
+        {hasGeneratedImage && <div className="message-owner"><span>Shepherd</span></div>}
         {finals.map((message) => message.image
           ? <ImageArtifact key={message.id} image={message.image} collapsePrompt />
           : message.delivery === "async"
             ? <AsyncMessageCard key={message.id} message={message} images={images} answered={answered} settled={group.settled} replyDisabled={replyDisabled} onReply={onReply} />
-            : <Message key={message.id} message={message} images={images} writingPaused={waiting} showAuthor={!hasGeneratedImage} showCopy={group.settled} />)}
+            : <Message key={message.id} message={message} images={images} writingPaused={waiting} showAuthor={!hasGeneratedImage && !progress.length} showCopy={group.settled} />)}
       </div>}
     </section>;
 }, (previous, next) => previous.waiting === next.waiting && previous.turnStatus === next.turnStatus && previous.trigger === next.trigger && previous.revertDisabled === next.revertDisabled && previous.canRevert === next.canRevert &&
@@ -143,8 +145,8 @@ const TimelineGroupView = memo(function TimelineGroupView({ group, subagentRows,
 function DeferredDetails({ summary, children, className = "progress-disclosure" }: { summary: ReactNode; children: ReactNode; className?: string }) {
   const [opened, setOpened] = useState(false);
   return <details className={className} onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary className="cursor-pointer text-xs text-muted hover:text-ink">{summary}</summary>
-    {opened && <div className="mt-4">{children}</div>}
+    <summary className="cursor-pointer">{summary}</summary>
+    {opened && children}
   </details>;
 }
 
@@ -157,14 +159,20 @@ function SubagentRows({ rows, images, turnStatus }: { rows: readonly ChatMessage
   </div>;
 }
 
+const activityIcons = {
+  command: Terminal, file_change: FileCode, web: Globe, tool: Wrench,
+  delegation: Users, image: ImageIcon, wait: Hourglass, other: ListChecks,
+};
+
 function ActivityStep({ step, output, turnStatus, children }: { step: Step; output?: string; turnStatus?: string; children?: ReactNode }) {
+  const StepIcon = activityIcons[step.activity.kind];
   const { title, detail } = describeActivity(step.activity);
   // A finished command keeps the end of what it printed; a failure names its exit code when known.
   const result = step.status !== "started" && step.activity.kind === "command" ? step.activity.result : undefined;
   const failed = result?.exitCode != null && result.exitCode !== 0 ? `Failed · exit ${result.exitCode}` : "Failed";
   const state = step.status === "started" && turnStatus && turnStatus !== "in_progress" ? "Stopped" : step.status === "started" ? "Running" : step.status === "failed" ? failed : "Done";
-  return <details className={step.status === "failed" ? "notice" : "text-xs text-muted"}>
-    <summary className="cursor-pointer">{title} · {state}</summary>
+  return <details className="work-step" data-status={step.status}>
+    <summary className="cursor-pointer"><StepIcon aria-hidden="true" />{title} · {state}</summary>
     {detail && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words">{detail.slice(0, 16384)}</pre>}
     {output && step.status === "started" && <pre className="step-output mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words" aria-label="Output so far">{output}</pre>}
     {result?.output && <pre className="step-output mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words" aria-label="Output">{result.output}</pre>}

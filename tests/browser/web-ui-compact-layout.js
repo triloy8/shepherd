@@ -9,7 +9,7 @@ async page => {
   const menuButton = page.getByRole('button', { name: 'Conversation menu', exact: true });
   const details = page.getByRole('dialog', { name: 'Conversation details', exact: true });
   await page.locator('.main-header').getByRole('button', { name: 'Swarm · 0', exact: true }).waitFor();
-  await page.getByRole('img', { name: /^Host battery: 100%/ }).waitFor();
+  if (await page.locator('.main-header [aria-label^="Host battery"]').count()) throw Error('Battery leaked into chat');
   if (await page.locator('.main-header').getByRole('button').count() !== 5) throw Error('Unexpected header controls');
   if (await page.locator('.main-header').getByText('Connected', { exact: true }).evaluate(el => !el.classList.contains('sr-only'))) throw Error('Status label still consumes header space');
   if (await page.getByText('A little context goes a long way', { exact: true }).count()) throw Error('Composer helper remains');
@@ -60,19 +60,25 @@ async page => {
       const statusButton = headerElement.querySelector('[aria-label^="Connection details:"]');
       const statusBounds = statusButton.getBoundingClientRect();
       const dot = statusButton.querySelector('.status-dot').getBoundingClientRect();
-      const batteryIndicator = actionGroup.querySelector('[role="img"]');
-      const battery = batteryIndicator.getBoundingClientRect();
       const sidebarButton = headerElement.querySelector('[aria-label="Open conversations"]');
       const sidebarBounds = sidebarButton.getBoundingClientRect();
-      const hamburger = sidebarButton.querySelector('path').getBoundingClientRect();
+      // A horizontal path has zero height. Firefox can return an empty client rect for it.
+      const iconBounds = button => {
+        const path = button.querySelector('path');
+        const { x, width } = path.getBBox();
+        const { a, e } = path.getScreenCTM();
+        const radius = parseFloat(getComputedStyle(path).strokeWidth) / 2;
+        return { left: e + a * (x - radius), right: e + a * (x + width + radius) };
+      };
+      const hamburger = iconBounds(sidebarButton);
       const menuButton = actionGroup.querySelector('[aria-label="Conversation menu"]');
       const menuBounds = menuButton.getBoundingClientRect();
-      const ellipsis = menuButton.querySelector('path').getBoundingClientRect();
+      const ellipsis = iconBounds(menuButton);
       const swarm = actionGroup.querySelector('button[aria-haspopup="dialog"]').getBoundingClientRect();
       const compactWidths = new Map([[sidebarButton, 20], [statusButton, 16], [menuButton, 22]]);
       const titleButton = headerElement.querySelector('h1 button');
       const titleBounds = titleButton.getBoundingClientRect();
-      const rightControls = [statusButton, menuButton, actionGroup.querySelector('button[aria-haspopup="dialog"]'), batteryIndicator];
+      const rightControls = [statusButton, menuButton, actionGroup.querySelector('button[aria-haspopup="dialog"]')];
       const rightPositions = () => rightControls.map(el => {
         const { left, right, top, bottom } = el.getBoundingClientRect();
         return [left, right, top, bottom];
@@ -90,7 +96,7 @@ async page => {
           samePosition(titleButton.getBoundingClientRect().left, titleBounds.left);
         headerElement.style.removeProperty('padding-right');
       }
-      const labelInsets = [titleButton, batteryIndicator].flatMap(element => {
+      const labelInsets = [titleButton].flatMap(element => {
         const { paddingLeft, paddingRight } = getComputedStyle(element);
         return [parseFloat(paddingLeft), parseFloat(paddingRight)];
       });
@@ -100,9 +106,9 @@ async page => {
       return { headerHeight:header.height, inset:form.left - stage.left, bottom:form.bottom, stageBottom:stage.bottom,
         headerGaps: items.slice(1).map((item, index) => item.left - items[index].right),
         headerGap: parseFloat(getComputedStyle(headerElement).columnGap), edgeInsetMovesOnlyRightBlock,
-        mobileGaps: [sidebarBounds, titleBounds, statusBounds, menuBounds, swarm, battery].map((item, index, bounds) =>
+        mobileGaps: [sidebarBounds, titleBounds, statusBounds, menuBounds, swarm].map((item, index, bounds) =>
           item.left - (bounds[index - 1]?.right ?? header.left)
-        ).concat(header.right - battery.right),
+        ).concat(header.right - swarm.right),
         iconInsets: [
           hamburger.left - sidebarBounds.left, sidebarBounds.right - hamburger.right,
           dot.left - statusBounds.left, statusBounds.right - dot.right,
@@ -125,7 +131,7 @@ async page => {
     if (!geometry.statusDotCentered) throw Error(`Status dot is off-center at ${width}`);
     if (width < 640 && geometry.mobileGaps.some((gap, index, gaps) => Math.abs(gap - (index === 0 || index === gaps.length - 1 ? 8 : 4)) > 1)) throw Error(`Unexpected mobile header spacing at ${width}`);
     if (!geometry.edgeInsetMovesOnlyRightBlock) throw Error(`The right block did not move inward by 4px at ${width}`);
-    if (width < 640 && geometry.iconInsets.some(inset => Math.abs(inset - 4) > 1)) throw Error(`Header icons lack 4px tap insets at ${width}`);
+    if (width < 640 && geometry.iconInsets.some(inset => Math.abs(inset - 4) > 1)) throw Error(`Header icons lack 4px tap insets at ${width}: ${geometry.iconInsets}`);
     if (width < 640 && geometry.titleWidth < (width === 320 ? 20 : 90)) throw Error(`Header controls crowd the title at ${width}`);
     if (await page.getByRole('button', { name: 'Swarm · 0', exact: true }).innerText() !== 'Swarm · 0') throw Error(`Swarm label is hidden at ${width}`);
     if (geometry.reserve < geometry.dockHeight) throw Error('Composer covers the last transcript message');

@@ -59,3 +59,17 @@ test("battery indicator labels the host and charging state and hides unavailable
   expect(render({ percentage: 12, status: "charging" })).not.toContain("text-amber-400");
   expect(render({ percentage: 100, status: "full" })).toContain("fully charged");
 });
+
+test("device metrics are opt-in and omit unavailable counters", async () => {
+  const h = webHarness();
+  try {
+    expect((await (await h.request("/host")).json()).metrics).toBeUndefined();
+    const { metrics } = await (await h.request("/host?metrics=1")).json();
+    expect(metrics.os.length).toBeGreaterThan(0);
+    for (const value of [metrics.cpu, metrics.ram]) {
+      if (value === null) continue;
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(100);
+    }
+  } finally { h.api.dispose(); }
+});

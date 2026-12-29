@@ -53,6 +53,7 @@ export function apiFor(deviceId: string) {
     account: (provider: string, signal?: AbortSignal, refresh = false) => request<ProviderAccountLimits>(`/limits?provider=${encodeURIComponent(provider)}${refresh ? "&refresh=true" : ""}`, "GET", undefined, signal),
     resetAccount: (provider: string, input: WebResetRequest) => request<{ outcome: "reset" | "already_redeemed" | "nothing_to_reset" | "no_credit" }>("/limits/reset", "POST", { provider, ...input }, undefined),
     host: (signal?: AbortSignal) => request<WebHostStatus>("/host", "GET", undefined, signal),
+    deviceStatus: (signal: AbortSignal) => request<WebHostStatus>("/host?metrics=1", "GET", undefined, signal),
     hostBattery: (signal?: AbortSignal) => request<WebHostBatteryResponse>("/host/battery", "GET", undefined, signal),
     hostAction: (input: WebHostAction) => request<WebHostOperation>("/host/actions", "POST", input),
     compact: (id: string) => request(`${conversationPath(id)}/compact`, "POST", {}),

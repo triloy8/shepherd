@@ -9,7 +9,6 @@ import { useFleet } from "./fleet";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
 import { createDraftStore, type ThreadDraft } from "./drafts";
 import { ControlCentre } from "./components/ControlCentre";
-import { HostBattery } from "./components/HostBattery";
 import { ConversationControls } from "./components/ConversationControls";
 import { ConversationMenu } from "./components/ConversationMenu";
 import { useMemo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type TouchEvent } from "react";
@@ -466,7 +465,10 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
         {pages.some(page => page.cursor) && <button className="mt-3 w-full rounded-lg py-2 text-xs text-muted hover:text-ink" onClick={() => void refreshList(pages)} disabled={loadingThreads || refreshingThreads}>{loadingThreads ? "Loading…" : "Load more conversations"}</button>}
       </nav>
       <div className="sidebar-footer">
-        <ControlCentre rows={allRows} visit={openRow} defaults={defaults} save={saveDefaults} notify={notify}
+        <ControlCentre rows={allRows} rosterError={fleet.rosterError} start={id => {
+          startConversation();
+          setDestination(id);
+        }} visit={openRow} defaults={defaults} save={saveDefaults} notify={notify}
           setNotify={enabled => {
             setNotify(enabled);
             try { localStorage.setItem("shepherd.activityNotifications", String(enabled)); } catch { /* Optional storage. */ }
@@ -493,8 +495,7 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
         <button ref={sidebarTrigger} className="icon-button max-sm:w-5" aria-label="Open conversations" aria-expanded={desktop ? !sidebarCollapsed : drawer} onClick={() => { if (desktop) setSidebarCollapsed(!sidebarCollapsed); else setDrawer(true); }}><Menu size={18} /></button>
         {!selected && <><h1 className="min-w-0 flex-1" aria-label="Workspace"><span className="lg:hidden brand">shepherd</span><span className="hidden lg:inline">Home</span></h1>
           <button className="header-search" onClick={openSearch} aria-label="Search"><Search size={18} /><span>Search</span><kbd>⌘ K</kbd></button>
-          <Notifications rows={archived ? [] : allRows} enabled={notify} open={openRow} />
-          {!deviceId && <HostBattery />}</>}
+          <Notifications rows={archived ? [] : allRows} enabled={notify} open={openRow} /></>}
         {selected && <ConversationMenu capabilities={controller.capabilities} key={selected.id} conversation={selected} title={title} status={status} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} detaching={detaching || controller.busy} onDetach={() => void detach()}
           onHistoryChange={controller.refresh}
           onRename={(name) => { setNames(current => new Map(current).set(selected.threadId, name)); void refreshList(); }}

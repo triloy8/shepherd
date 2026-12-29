@@ -7,6 +7,7 @@ import type { AgentProvider, EffortSelection } from "../../../shared/protocol/re
 import { presentHistoryItem } from "./browser_history.js";
 import { readImageInputs, WEB_MESSAGE_MAX_BODY_BYTES } from "./browser_image_input.js";
 import { WebHostControls } from "./browser_host_controls.js";
+import { readHostMetrics } from "./browser_host_metrics.js";
 import { readHostBattery } from "./browser_host_battery.js";
 import { webControl } from "./browser_controls.js";
 import { WebImages } from "./browser_images.js";
@@ -152,7 +153,11 @@ export class WebSurfaceApi {
       if (extra) { for (const [key, value] of headers) extra.headers.set(key, value); return extra; }
       if (url.pathname === `${WEB_API_PREFIX}/providers` && request.method === "GET") return json(200, { providers: this.application.conversation.listProviders() });
       if (request.method === "GET" && url.pathname === `${WEB_API_PREFIX}/health`) return json(200, { ok: true });
-      if (url.pathname === `${WEB_API_PREFIX}/host` && request.method === "GET") return json(200, await this.host.status());
+      if (url.pathname === `${WEB_API_PREFIX}/host` && request.method === "GET") {
+        if (url.searchParams.get("metrics") !== "1") return json(200, await this.host.status());
+        const [status, metrics] = await Promise.all([this.host.status(), readHostMetrics()]);
+        return json(200, { ...status, metrics });
+      }
       if (url.pathname === `${WEB_API_PREFIX}/host/battery` && request.method === "GET") return json(200, { battery: await readHostBattery() });
       if (url.pathname === `${WEB_API_PREFIX}/host/actions` && request.method === "POST") {
         const data = await body(request, ["requestId", "action", "branch"]);

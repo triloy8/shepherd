@@ -4,7 +4,6 @@ import type { SurfaceConversation } from "../../../shared/protocol/conversation"
 import { LocalErrorBoundary } from "./LocalErrorBoundary";
 import { Archive, ChevronDown, GitFork, Info, LogOut, Pencil, Shrink, Wand2, X } from "../icons";
 import { Icon } from "./Icon";
-import { HostBattery } from "./HostBattery";
 import { SwarmPanel } from "../swarm/SwarmPanel";
 import { useApi, explainError } from "../api";
 
@@ -90,7 +89,6 @@ export function ConversationMenu({ conversation, title, status, disabled, active
         </div>}
       </div>
       <SwarmPanel key={conversation.threadId} conversation={conversation} />
-      <HostBattery />
     </div>
     <dialog ref={details} className="conversation-sheet project-dialog settings-dialog" aria-labelledby="conversation-details-title" onCancel={closePanel} onClose={() => { if (panel === "details") closePanel(); }}>
       <div className="mb-5 flex items-center justify-between gap-3"><h2 id="conversation-details-title" className="text-lg font-medium">Conversation details</h2><button className="icon-button" aria-label="Close conversation details" onClick={closePanel}><X size={18} /></button></div>

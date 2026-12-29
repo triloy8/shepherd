@@ -50,3 +50,14 @@ export function Activity({ row }: { row: ConversationRow }) {
   }
   return <small className="activity">{minutes < 1 ? "now" : minutes < 60 ? minutes + "m" : minutes < 1440 ? Math.floor(minutes / 60) + "h" : Math.floor(minutes / 1440) + "d"}</small>;
 }
+
+export function ConversationLink({ row, open, disabled }: {
+  row: ConversationRow; open: (row: ConversationRow) => void; disabled?: boolean;
+}) {
+  return <button className="home-row" disabled={disabled}
+    aria-label={`Open ${row.title} on ${row.device.name}`} onClick={() => open(row)}>
+    <span className="min-w-0"><span className="block truncate">{row.title}</span>
+      <small className="block truncate">{[row.provider, row.device.name].filter(Boolean).join(" · ")}</small></span>
+    <Activity row={row} />
+  </button>;
+}

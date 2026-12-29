@@ -2,6 +2,8 @@
 export { default as Activity } from "lucide-react/dist/esm/icons/activity.js";
 export { default as Archive } from "lucide-react/dist/esm/icons/archive.js";
 export { default as ArrowRight } from "lucide-react/dist/esm/icons/arrow-right.js";
+export { default as ArrowUpRight } from "lucide-react/dist/esm/icons/arrow-up-right.js";
+export { default as Cpu } from "lucide-react/dist/esm/icons/cpu.js";
 export { default as ArrowUp } from "lucide-react/dist/esm/icons/arrow-up.js";
 export { default as ChartNoAxesColumn } from "lucide-react/dist/esm/icons/chart-no-axes-column.js";
 export { default as Check } from "lucide-react/dist/esm/icons/check.js";

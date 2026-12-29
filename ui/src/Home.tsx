@@ -1,7 +1,7 @@
 import { ArrowUp, ChevronDown, ChevronRight, FolderGit2, Laptop, Plus, X } from "./icons";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
-import { Activity, type ConversationRow } from "./catalog";
+import { ConversationLink, type ConversationRow } from "./catalog";
 import type { ThreadDraft } from "./drafts";
 import type { Device } from "./fleet";
 import { Landscape } from "./Landscape";
@@ -40,12 +40,7 @@ export function Home({ rows, open, viewAll, store, devices, destination, changeD
       <header><h2>{title}</h2>{isActive && <span>{items.length}</span>}
         <button onClick={() => viewAll(isActive)}>View all <ChevronRight size={14} /></button>
       </header>
-      {items.slice(0, 5).map(row => <button key={row.key} className="home-row" disabled={creating}
-        aria-label={`Open ${row.title} on ${row.device.name}`} onClick={() => open(row)}>
-        <span className="min-w-0"><span className="block truncate">{row.title}</span>
-          <small className="block truncate">{[row.provider, row.device.name].filter(Boolean).join(" · ")}</small></span>
-        <Activity row={row} />
-      </button>)}
+      {items.slice(0, 5).map(row => <ConversationLink key={row.key} row={row} open={open} disabled={creating} />)}
     </section>;
   }
   return <div className="home">

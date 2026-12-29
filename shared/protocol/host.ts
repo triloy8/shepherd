@@ -11,7 +11,9 @@ export type WebHostOperation = {
   phase: "starting" | "validating" | "draining" | "restarting" | "finished";
   message: string;
 };
+export type WebHostMetrics = { os: string; cpu: number | null; ram: number | null };
 export type WebHostStatus = {
+  metrics?: WebHostMetrics;
   instanceId: string;
   startedAt: string;
   available: boolean;

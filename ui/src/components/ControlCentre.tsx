@@ -25,7 +25,8 @@ function readDisplay() {
 }
 
 export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed, defaultProvider,
-  rows, visit, defaults, save, notify, setNotify }: ControlsProps & {
+  rows, rosterError, start, visit, defaults, save, notify, setNotify }: ControlsProps & {
+  rosterError: string; start: (id: string) => void;
   defaultProvider?: string; rows: ConversationRow[]; visit: (row: ConversationRow) => void;
   defaults: Defaults; save: (defaults: Defaults) => void; notify: boolean; setNotify: (enabled: boolean) => void;
 }) {
@@ -34,6 +35,17 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
   const gripStart = useRef(0);
   const [panel, show] = useState<Panel | null>(null);
   const [back, setBack] = useState<Panel | null>(null);
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  useEffect(() => {
+    const sync = () => setOnline(navigator.onLine);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+  const [expanded, expand] = useState<string | null>(null);
   const [target, setTarget] = useState(current);
   const [usageDevice, setUsageDevice] = useState(current);
   const usageApi = useMemo(() => apiFor(usageDevice), [usageDevice]);
@@ -57,6 +69,7 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
 
   function open(next: Panel) {
     if (!panel) onOpen?.();
+    if (next === "Devices") expand(null);
     setBack(panel);
     show(next);
   }
@@ -94,7 +107,11 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
           </section>)}
           {panel === "Control Centre" && <p className="centre-hint centre-note">Preferences are saved in this browser.</p>}
           {panel === "Devices" && <>
+            <h3 className="centre-eyebrow">Connected devices · {!online ? 0 : rosterError ? "—" : devices.length}</h3>
             {devices.map(device => <DeviceDetails key={device.id} device={device} current={current}
+              connection={!online ? "Offline" : rosterError ? "Unknown" : "Online"}
+              expanded={expanded === device.id} toggle={() => expand(expanded === device.id ? null : device.id)}
+              start={() => { close(); start(device.id); }}
               rows={rows.filter(row => row.device.id === device.id)}
               visit={row => { close(); visit(row); }}
               open={next => {

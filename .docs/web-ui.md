@@ -29,7 +29,7 @@ redirecting the manager's composer. **Show retired** includes former workers.
 
 ## Control Centre
 
-Open **Control Centre** from the sidebar footer. Expand a device under **Devices**
+Select the **User** row at the bottom of the sidebar to open **Control Centre**. Expand a device under **Devices**
 to see registered agents and workspace paths from the loaded conversation list.
 Choose a chat to open it or jump to **Host controls** or **Usage & limits** for
 that device. The device selector in usage lets you check another machine without
@@ -107,7 +107,7 @@ images work when their artifact metadata is loaded in the current conversation.
 
 ## Usage and limits
 
-The sidebar **Usage & limits** panel has an agent selector from the registered providers. It opens on the
+The **Usage & limits** panel in Control Centre has an agent selector from the registered providers. It opens on the
 selected conversation provider, or on the provider with a reset request that needs recovery.
 The values are host account allowances shared across conversations, not
 per-conversation budgets. Use **Refresh usage** to fetch fresh allowances.
@@ -215,7 +215,7 @@ and detach are in that menu. Model and effort settings and context usage open fr
 the controls in the composer; clicking the title opens Rename. Arrow keys, Home/End, Enter, and Escape work in the
 menu; dialogs return focus to the opener. The desktop sidebar can collapse. On
 mobile, the navigation drawer traps focus and hides the transcript from interaction.
-Host controls are in the sidebar footer, including when no conversation is selected.
+Host controls are in Control Centre, including when no conversation is selected.
 The top bar shows the host battery percentage and charging indicator on Linux/Android
 hosts with a readable system battery. It refreshes every 30 seconds while visible
 and when returning to the page. Low discharging batteries (20% or less) appear in
@@ -266,7 +266,7 @@ pending. Discord `!rollback` is retired with a notice pointing to this web actio
 
 ## Host controls
 
-The sidebar’s **Host controls** opens host status, running and checkout commits,
+In Control Centre, **Host controls** opens host status, running and checkout commits,
 remote refs, restart, and deploy. These controls work without selecting a conversation.
 In Fleet, use the device selector to confirm the target independently of
 the open chat. Foreground workers expose status only. Both actions require

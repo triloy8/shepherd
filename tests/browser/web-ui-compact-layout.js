@@ -228,6 +228,7 @@ async page => {
   await drawer.waitFor();
   await page.keyboard.press('Shift+Tab'); // stay in the drawer rather than reaching the transcript
   if (!await page.locator('.sidebar').evaluate(el => el.contains(document.activeElement))) throw Error('Drawer focus escaped');
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole('button', { name: 'Host controls', exact: true }).click();
   const host = page.getByRole('dialog', { name: 'Host controls', exact: true });
   await host.getByRole('button', { name: 'Refresh host status', exact: true }).click();

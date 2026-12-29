@@ -3,8 +3,8 @@ async page => {
   const button = name => page.getByRole("button", { name, exact: true });
   const label = name => page.getByLabel(name, { exact: true });
   const centre = async name => {
-    if (!await button("Control Centre").count()) await button("Open conversations").click();
-    await button("Control Centre").click();
+    if (!await button("User · Control Centre").count()) await button("Open conversations").click();
+    await button("User · Control Centre").click();
     await page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
   };
   const writes = [];

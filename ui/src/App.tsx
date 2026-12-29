@@ -437,7 +437,7 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
         {(["All", "Active", "Archived"] as const).map(filter => <button key={filter} aria-label={filter}
           aria-pressed={archived ? filter === "Archived" : filter === (activeOnly ? "Active" : "All")}
           onClick={() => { setRestoreError(""); setActiveOnly(filter === "Active"); if (archived !== (filter === "Archived")) changeView(!archived); }}>
-          {filter}{filter === "Active" && !!activeCount && <span>{activeCount}</span>}
+          {filter}{filter === "Active" && !archived && <span>{activeCount}</span>}
         </button>)}
         <button title="Refresh conversations" aria-label="Refresh conversations" disabled={refreshingThreads} aria-busy={refreshingThreads}
           onClick={() => { setRestoreError(""); setError(null); if (!providers.length) retryProviders(n => n + 1); void refreshList(); }}><RefreshCw size={14} className={refreshingThreads ? "motion-safe:animate-spin" : ""} /></button>
@@ -452,16 +452,16 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
           const { key, device, thread, provider, title, handle } = row;
           const detail = [device.name, provider].filter(Boolean).join(" · ");
           const caption = <span className="min-w-0 flex-1 truncate text-left">{title}
-            <small className="block truncate text-muted">{detail}</small>
+            {(devices.length > 1 || archived) && <small className="block truncate text-muted">{detail}</small>}
           </span>;
           return archived && thread ? <div key={key} className="flex items-center gap-2 px-2 py-2 text-sm text-muted">
             {caption}
             <button className="button-secondary" aria-label={`Restore ${title} on ${device.name}`}
               disabled={restoring !== null || !thread.canUnarchive} title={!thread.canUnarchive ? "Restore is unavailable for this agent" : undefined}
               onClick={() => void restore(device.id, thread.threadId)}>{restoring === key ? "Restoring…" : "Restore"}</button>
-          </div> : <button key={key} title={title} aria-label={title} aria-description={detail + (handle ? " · " + (row.activity || "Attached") : "")} disabled={creating}
+          </div> : <button key={key} title={title + " · " + detail} aria-label={title} aria-description={detail + (handle ? " · " + (row.activity || "Attached") : "")} disabled={creating}
             className={`thread-button ${device.id === deviceId && selected && selected.threadId === (thread?.threadId ?? handle?.threadId) ? "thread-selected" : ""}`}
-            onClick={() => openRow(row)}>{caption}{handle && !row.activity && thread && <span className="status-dot" title="Attached" />}<Activity row={row} /></button>;
+            onClick={() => openRow(row)}>{caption}{handle && !row.activity && <span className="status-dot" title="Attached" />}{row.activity && <Activity row={row} />}</button>;
         })}
         {pages.some(page => page.cursor) && <button className="mt-3 w-full rounded-lg py-2 text-xs text-muted hover:text-ink" onClick={() => void refreshList(pages)} disabled={loadingThreads || refreshingThreads}>{loadingThreads ? "Loading…" : "Load more conversations"}</button>}
       </nav>

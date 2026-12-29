@@ -22,6 +22,7 @@ async (page) => {
   });
   await page.reload();
   await page.getByLabel("Open conversations", { exact: true }).click();
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole("button", { name: "Host controls", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Host controls" });
   const picker = dialog.getByLabel("Host device");

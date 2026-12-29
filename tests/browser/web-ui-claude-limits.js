@@ -27,6 +27,7 @@ async page => {
     } catch (error) { if (!hold) throw error; }
   });
   await page.goto('http://127.0.0.1:8799');
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole('button', { name: 'Usage & limits', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Usage & limits', exact: true });
   const agent = panel.getByRole('combobox', { name: 'Agent', exact: true });

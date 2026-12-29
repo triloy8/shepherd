@@ -38,6 +38,7 @@ async (page) => {
   await page.keyboard.press('Escape');
   await page.screenshot({ path: '.playwright-cli/provider-interface-mobile-chat.png', fullPage: true });
   await sidebar();
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole('button', { name: 'Usage & limits', exact: true }).click();
   const usage = page.getByRole('dialog', { name: 'Usage & limits' });
   await usage.getByText('37% used', { exact: true }).waitFor();

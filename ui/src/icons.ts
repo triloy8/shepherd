@@ -39,6 +39,7 @@ export { default as Search } from "lucide-react/dist/esm/icons/search.js";
 export { default as Server } from "lucide-react/dist/esm/icons/server.js";
 export { default as Settings } from "lucide-react/dist/esm/icons/settings.js";
 export { default as Shrink } from "lucide-react/dist/esm/icons/shrink.js";
+export { default as SlidersHorizontal } from "lucide-react/dist/esm/icons/sliders-horizontal.js";
 export { default as Square } from "lucide-react/dist/esm/icons/square.js";
 export { default as Terminal } from "lucide-react/dist/esm/icons/terminal.js";
 export { default as Undo2 } from "lucide-react/dist/esm/icons/undo-2.js";

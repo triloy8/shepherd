@@ -30,12 +30,12 @@
 }
 @layer components {
   .app-shell { @apply fixed inset-x-0 flex min-h-0 overflow-hidden; top: var(--app-top, 0px); height: var(--app-height, 100dvh); }
-  .sidebar { @apply fixed inset-y-0 left-0 z-30 flex w-[min(85vw,288px)] -translate-x-full flex-col border-r border-line bg-panel transition-transform lg:static lg:z-auto lg:w-[249px] lg:translate-x-0; }
+  .sidebar { @apply fixed inset-y-0 left-0 z-30 flex w-[min(87vw,315px)] -translate-x-full flex-col border-r border-line bg-panel lg:static lg:z-auto lg:w-[249px] lg:translate-x-0; }
   .sidebar { top: var(--app-top, 0px); bottom: auto; height: var(--app-height, 100dvh); }
   @media (min-width: 1024px) { .sidebar { height: auto; } }
   .sidebar-collapsed { @apply lg:w-0 lg:overflow-hidden lg:border-0; }
   .sidebar-open { @apply translate-x-0; }
-  .drawer-backdrop { @apply fixed inset-0 z-20 bg-black/60 lg:hidden; }
+  .drawer-backdrop { @apply fixed inset-0 z-20 lg:hidden; background: #101114a6; backdrop-filter: blur(5px); }
   .main-pane { @apply flex min-w-0 flex-1 flex-col; }
   .main-header { @apply relative z-10 flex h-14 shrink-0 items-center gap-1 border-b border-line bg-canvas px-2 sm:h-16 sm:gap-2 sm:px-6; }
   .conversation-header-actions > [role="img"] { @apply sm:order-first; }
@@ -44,8 +44,7 @@
   .thread-button { @apply mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-[13px] text-muted hover:bg-raised/60 hover:text-ink; }
   .thread-selected { @apply bg-raised text-ink; }
   .thread-selected > svg { @apply text-accent; }
-  .sidebar-footer { @apply flex shrink-0 flex-col border-t border-line/60 px-3 py-2; padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
-  .sidebar-control { @apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[13px] text-muted hover:bg-raised hover:text-ink; }
+  .sidebar-footer { flex: none; margin: 6px 15px 0; padding-bottom: env(safe-area-inset-bottom); }
   .conversation-menu { @apply absolute right-3 top-full z-20 mt-1 w-64 max-w-[calc(100vw-24px)] rounded-xl border border-line bg-panel p-1.5 shadow-xl shadow-black/30 sm:right-0; }
   .conversation-menu > button { @apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] text-muted hover:bg-raised hover:text-ink focus-visible:bg-raised; }
 
@@ -119,7 +118,24 @@
   .project-dialog input { @apply w-full rounded-lg border border-line bg-canvas px-3 py-3 text-base outline-none focus:border-accent; }
   .working-dot { @apply size-1.5 rounded-full bg-accent motion-safe:animate-pulse; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+@keyframes enter-sheet {
+  from { opacity: 0; transform: translateY(12px); }
+}
+@keyframes enter-drawer {
+  from { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: enter-sheet 140ms ease-out; }
+  @media (max-width: 760px) {
+    dialog[open] { animation-duration: 180ms; }
+  }
+  @media (max-width: 1023px) {
+    .sidebar-open { animation: enter-drawer 180ms ease-out; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
 
 @layer components {
   .settings-dialog { @apply max-h-[85dvh] overflow-y-auto; }
@@ -148,31 +164,31 @@
   --line: var(--color-line);
 }
 .sidebar, .home, .main-header { letter-spacing: -.02em; }
-.sidebar { background: #222427; flex-shrink: 0; }
+.sidebar { background: #232529; flex-shrink: 0; }
 .sidebar-top, .sidebar-create, .filters, .search-field, .header-search,
 .launch-tools, .launch-meta, .home-row, .home-section header, .home-section header button {
   display: flex;
   align-items: center;
 }
-.sidebar-top { min-height: 63px; padding: 0 14px 0 23px; }
+.sidebar-top { min-height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 15px 0 23px; }
 .brand { font-size: 23px; font-weight: 600; letter-spacing: -.065em; margin-right: auto; }
 .sidebar-top .icon-button { width: 34px; }
-.sidebar-create, .filters, .search-field { margin: 3px 15px 0; gap: 7px; }
-.sidebar-create > button { border-radius: 9px; border: 1px solid var(--line); background: #ffffff06; color: var(--text); height: 44px; }
+.sidebar-create, .filters, .search-field { margin: 2px 15px 0; gap: 7px; }
+.sidebar-create > button { border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--text); height: 44px; }
 .sidebar-create .new-conversation { font-size: 13px; font-weight: 500; padding: 8px; gap: 8px; flex: 1; }
 .sidebar-create svg { color: var(--accent); }
 .filters { margin-top: 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); gap: 3px; }
-.filters button { flex: 1; padding: 11px 5px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
+.filters button { min-height: 44px; flex: auto; padding: 11px 5px; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
 .filters button:last-child { flex: none; }
 .filters button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .filters span { margin-left: 4px; color: var(--accent); }
 .search-field { margin-bottom: 10px; height: 40px; padding: 0 10px; background: var(--bg); border: 1px solid var(--accent); border-radius: 9px; }
 .search-field input { outline: none; min-width: 0; flex: 1; }
-.sidebar nav { padding: 0 15px 12px; }
-.thread-button { color: var(--text); gap: 6px; padding: 7px 8px; margin: 0; line-height: 18px; font-size: 13px; min-height: 44px; }
+.sidebar nav { padding: 0 15px; overscroll-behavior: contain; }
+.thread-button { color: var(--text); gap: 10px; padding: 5px 8px; font-weight: 420; margin: 0; line-height: 18px; font-size: 13px; min-height: 44px; }
 .thread-button small, .activity { color: var(--muted); font-size: 11px; line-height: 16px; }
 .thread-button:hover, .home-row:hover, .sidebar-create button:hover { background: #ffffff09; }
-.thread-selected { background: #ffffff0f; }
+.thread-selected, .thread-selected:hover { background: #303a44; color: var(--accent); }
 .activity.running { color: var(--quote); }
 .activity.waiting { color: var(--subject); }
 .activity.review { color: var(--color-warning); }

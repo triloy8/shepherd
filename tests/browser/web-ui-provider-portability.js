@@ -69,6 +69,7 @@ async page => {
   await context.getByText('42', { exact: true }).waitFor();
   if ((await context.textContent()).includes('NaN')) throw Error('Unknown telemetry became a number');
   await context.getByRole('button', { name: 'Close context', exact: true }).click();
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole('button', { name: 'Usage & limits', exact: true }).click();
   const usage = page.getByRole('dialog', { name: 'Usage & limits', exact: true });
   await usage.getByText('This agent does not report account usage.', { exact: true }).waitFor();

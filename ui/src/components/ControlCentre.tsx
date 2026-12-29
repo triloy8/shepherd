@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Activity, ChartNoAxesColumn, ChevronLeft, ChevronRight, MessageSquarePlus, Monitor, Palette, Server, X } from "../icons";
+import { Activity, ChartNoAxesColumn, ChevronLeft, ChevronRight, MessageSquarePlus, Monitor, Palette, Server, SlidersHorizontal, X } from "../icons";
 import { HostControls, type ControlsProps } from "./HostControls";
 import { DeviceDetails } from "./DeviceDetails";
 import { NewConversationDefaults } from "./NewConversationDefaults";
@@ -65,13 +65,10 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
   }
 
   return <>
-    <div className="centre-launch">
-      <button aria-haspopup="dialog" onClick={() => open("Control Centre")}>
-        <strong aria-hidden="true">S</strong>Control Centre
-      </button>
-      <button aria-haspopup="dialog" title="Usage & limits" aria-label="Usage & limits" onClick={() => open("Usage & limits")}><ChartNoAxesColumn /></button>
-      <button aria-haspopup="dialog" title="Host controls" aria-label="Host controls" onClick={() => open("Host controls")}><Server /></button>
-    </div>
+    <button className="centre-launch" aria-haspopup="dialog" aria-label="User · Control Centre"
+      title="Control Centre" onClick={() => open("Control Centre")}>
+      <strong aria-hidden="true">U</strong>User<SlidersHorizontal />
+    </button>
     {typeof document !== "undefined" && createPortal(
       <dialog ref={dialog} className="centre-sheet" aria-labelledby="centre-title"
         onCancel={event => { if (sending) event.preventDefault(); }}
@@ -95,6 +92,7 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
               <Icon />{name}<ChevronRight />
             </button>)}
           </section>)}
+          {panel === "Control Centre" && <p className="centre-hint centre-note">Preferences are saved in this browser.</p>}
           {panel === "Devices" && <>
             {devices.map(device => <DeviceDetails key={device.id} device={device} current={current}
               rows={rows.filter(row => row.device.id === device.id)}

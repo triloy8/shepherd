@@ -19,7 +19,8 @@ async page => {
   await page.goto('http://127.0.0.1:8799');
   await page.evaluate(() => sessionStorage.removeItem('shepherd.account-reset:codex'));
   const open = async () => {
-    if (!(await page.getByRole('button', { name: 'Usage & limits', exact: true }).isVisible())) await page.getByRole('button', { name: 'Open conversations', exact: true }).click();
+    if (!(await page.getByRole('button', { name: 'User · Control Centre', exact: true }).isVisible())) await page.getByRole('button', { name: 'Open conversations', exact: true }).click();
+    await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
     await page.getByRole('button', { name: 'Usage & limits', exact: true }).click();
   };
   await open();

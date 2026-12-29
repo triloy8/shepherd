@@ -18,6 +18,7 @@ async page => {
   });
   try {
     await page.reload();
+    await button("User · Control Centre").click();
     await button("Usage & limits").click();
     await page.getByText("Hub plan", { exact: true }).waitFor();
     await button("Use available reset").waitFor();

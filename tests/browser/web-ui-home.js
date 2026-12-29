@@ -11,7 +11,7 @@ async page => {
   await search.fill("shePHerd");
   await button("A new home for Shepherd").waitFor();
   await page.keyboard.press("Escape");
-  await button("Control Centre").click();
+  await button("User · Control Centre").click();
   await page.getByRole("dialog").getByRole("button", { name: "Display" }).click();
   await page.getByLabel("Larger text").check();
   await page.getByLabel("Larger text").uncheck();

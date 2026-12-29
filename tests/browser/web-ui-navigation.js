@@ -22,6 +22,9 @@ async page => {
       { id: "b", threadId: "2", project: "~", activity: "review", workers: 1, approvals: 1,
         decisions: [{ threadId: "child", manager: "2", name: "Reviewer" }] },
       { id: "c", threadId: "3", project: "~", activity: "failed" }
+    ], detached: [
+      { threadId: "older", name: "Team", project: "~", workers: 4 },
+      { threadId: "outside", name: "Team", project: "~", workers: 0 }
     ] });
     if (url.pathname === "/api/conversations/archive-preview/turns") return json({ data: [{ id: "one", status: "completed",
       items: [{ id: "test", type: "assistant_message", text: "Read without resuming" }] }], nextCursor: null });
@@ -30,6 +33,7 @@ async page => {
   try {
     await page.reload();
     await page.locator("nav").getByText("Task 1", { exact: true }).waitFor();
+    if (await page.locator("nav").getByText("Team", { exact: true }).count()) throw Error("Idle rosters appeared as conversations");
     await page.locator("nav").evaluate(el => { el.scrollTop = 317; });
     await page.waitForFunction(() => document.querySelector("nav").scrollTop === 317);
     await button("Active").click();

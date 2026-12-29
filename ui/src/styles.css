@@ -106,13 +106,9 @@
   .reading-history .composer { max-height: min(520px, calc(var(--app-height, 100dvh) - 192px - var(--composer-bottom-gap, max(.75rem, env(safe-area-inset-bottom))))); }
   .latest-button { @apply pointer-events-auto flex size-11 items-center justify-center rounded-lg border border-line bg-panel text-muted shadow-lg shadow-black/30 hover:bg-raised hover:text-ink; }
   .composer { max-height: min(520px, calc(var(--app-height, 100dvh) - 148px)); @apply overflow-y-auto rounded-2xl border border-line/80 bg-panel shadow-xl shadow-black/20 focus-within:border-accent/45; }
-  .composer-input { @apply grid grid-cols-[44px_minmax(0,1fr)_44px] items-end gap-x-2 p-2; }
-  .composer textarea { grid-area: 1 / 2; @apply block w-full min-w-0 resize-none overflow-y-auto bg-transparent py-2.5 text-base leading-6 text-ink outline-none placeholder:text-dim; min-height: 44px; max-height: min(30dvh, 240px); }
-  .attach-button { grid-area: 1 / 1; @apply rounded-full text-ink; }
-  .send-button { grid-area: 1 / 3; @apply flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-canvas hover:bg-accent-hover; }
-  .composer-expanded textarea { grid-area: 1 / 1 / 2 / 4; @apply px-2; }
-  .composer-expanded .attach-button { grid-area: 2 / 1; }
-  .composer-expanded .send-button { grid-area: 2 / 3; }
+  .composer textarea { @apply block w-full min-w-0 resize-none overflow-y-auto bg-transparent py-2.5 text-base leading-6 text-ink outline-none placeholder:text-dim; min-height: 44px; max-height: min(30dvh, 240px); }
+  .attach-button { @apply rounded-full text-ink; }
+  .send-button { @apply flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent text-canvas hover:bg-accent-hover; }
   .notice { @apply rounded-xl border border-warning/20 bg-warning/5 px-4 py-3 text-xs leading-6 text-warning; }
   .stop-button { @apply border border-accent/60 bg-accent/15 text-accent hover:bg-accent/25; }
   .stop-button svg { fill: currentColor; stroke: none; }

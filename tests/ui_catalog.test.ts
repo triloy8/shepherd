@@ -23,3 +23,23 @@ test("search joins attached and stored conversations only on their own device", 
   }
   expect(conversationRows([{ ...page, threads: [] }], true)).toEqual([]);
 });
+
+test("idle team records do not become chats ahead of paginated history", () => {
+  const page: Catalog = {
+    device: host, cursor: "older", handles: [],
+    threads: [{ threadId: "current", provider: "codex", name: "Release", preview: "",
+      archived: false, cwd: "~", createdAt: 2, updatedAt: 2, canUnarchive: true }],
+    detached: [
+      { threadId: "older", project: "~", name: "Team", workers: 4 },
+      { threadId: "empty", project: "~", name: "Team", workers: 0 },
+      { threadId: "current", project: "~", name: "Team", workers: 2 },
+      { threadId: "pending", project: "~", name: "Check changes", workers: 1, activity: "review" },
+    ],
+  };
+  const rows = conversationRows([page], false);
+  expect(rows.map(r => [r.title, r.workers])).toEqual([["Check changes", 1], ["Release", 2]]);
+  page.threads.push({ ...page.threads[0]!, threadId: "older", name: "Past review", updatedAt: 1 });
+  expect(conversationRows([page], false).map(r => [r.title, r.workers])).toEqual([
+    ["Check changes", 1], ["Release", 2], ["Past review", 4],
+  ]);
+});

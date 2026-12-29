@@ -38,7 +38,12 @@ export function conversationRows(pages: Catalog[], archived: boolean): Conversat
     }
     for (const item of [...page.handles, ...page.detached ?? []]) {
       const key = threadKey(device.id, item.threadId);
-      if (!("id" in item)) detached.set(key, item);
+      if (!("id" in item)) {
+        // Idle rosters enrich their stored manager row, even on a later page.
+        // Only actual activity warrants a separate row before history loads.
+        detached.set(key, item);
+        if (!item.activity) continue;
+      }
       if (known.has(key)) continue;
       known.add(key);
       live.push({ key, device, handle: "id" in item ? item as ListedConversation : undefined,

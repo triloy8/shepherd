@@ -16,10 +16,8 @@ export function Composer({ conversationId, capabilities, draft, draftRevision, o
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const [expanded, setExpanded] = useState(false);
   const [extras, toggle] = useState(false);
   const [sheet, show] = useState<"skills" | "preview" | null>(null);
-  const hasExtras = Boolean(images.length || imageError || reading || extras);
   const close = () => show(null);
   const resize = useEffectEvent(() => {
     const element = textarea.current;
@@ -29,9 +27,8 @@ export function Composer({ conversationId, capabilities, draft, draftRevision, o
     if (element.style.height) element.style.height = "";
     const height = element.scrollHeight;
     if (height > 44) element.style.height = `${height}px`;
-    setExpanded(height > 44);
   });
-  useLayoutEffect(() => { resize(); }, [draft, hasExtras]);
+  useLayoutEffect(() => { resize(); }, [draft]);
   useEffect(() => {
     const row = textarea.current?.parentElement;
     if (!row) return;
@@ -81,11 +78,10 @@ export function Composer({ conversationId, capabilities, draft, draftRevision, o
   }
   const stop = active && !draft.trim() && !images.length && !reading;
   const actionLabel = stop ? "Interrupt response" : active ? "Send follow-up" : "Send message";
-  const multiline = expanded || hasExtras;
   return <>
   <form className="composer shepherd-composer" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => { const files = Array.from(event.dataTransfer.files); if (files.length) { event.preventDefault(); void addFiles(files); } }} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
     <input ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Choose images" className="sr-only" disabled={!imageSupported || sending || reading} onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; toggle(false); }} />
-    <div className={multiline ? "composer-input composer-expanded" : undefined}>
+    <div>
       <div className="composer-body">
         {disabled && <p role="status" className="px-4 pb-2 text-xs text-dim">Waiting for connection</p>}
         <DraftGallery images={images} disabled={sending || reading} remove={removeImage} />
@@ -106,7 +102,7 @@ export function Composer({ conversationId, capabilities, draft, draftRevision, o
           skills={conversationId && capabilities?.skills && !disabled && !busy ? () => show("skills") : undefined}
           preview={draft.trim() || images.length ? () => show("preview") : undefined} />}
       </div>
-      <div className={multiline ? "composer-actions" : "composer-actions composer-input"}>
+      <div className="composer-actions">
         <button type="button" className="icon-button attach-button" aria-label="More tools" aria-expanded={extras}
           onClick={() => toggle(!extras)}><Plus size={16} /></button>
         <button type={stop ? "button" : "submit"} className={`send-button${stop ? " stop-button" : ""}`} aria-label={actionLabel} title={actionLabel}

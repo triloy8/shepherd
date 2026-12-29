@@ -11,7 +11,10 @@ import { tone, type Team, type Worker, type PickAgent } from "./team";
 type Node = { worker?: Worker; x: number; y: number; parent?: Node };
 const gap = 176,
   step = 119,
-  height = 76;
+  nodeHeight = 76,
+  stackedWidth = 242,
+  indent = 36,
+  rowStep = nodeHeight + 16;
 function tree(team: Team) {
   const children = new Map<string, Worker[]>();
   for (const worker of team.workers) {
@@ -33,10 +36,27 @@ function tree(team: Team) {
   add();
   const width = Math.max(266, leaves * gap);
   for (const n of nodes) n.x += (width - leaves * gap) / 2;
-  return { team, nodes, width, height: depth + height };
+  return { team, nodes, width, height: depth + nodeHeight };
 }
 function arrange(teams: Team[], width: number, height: number) {
   const trees = teams.map(tree);
+  // A wide row of siblings gets illegible on a phone. Compare the fit of a
+  // depth-first vertical tree, keeping each subtree together under its parent.
+  if (trees.length === 1 && width < height) {
+    const t = trees[0];
+    const stackWidth = stackedWidth + indent * ((t.height - nodeHeight) / step);
+    const stackHeight = (t.nodes.length - 1) * rowStep + nodeHeight;
+    const fit = (w: number, h: number) => Math.min((width - 12) / (w + 20), (height - 24) / h);
+    const scale = fit(stackWidth, stackHeight);
+    if (scale > fit(t.width, t.height)) {
+      t.nodes.forEach((node, i) => {
+        node.x = stackedWidth / 2 + indent * (node.y / step);
+        node.y = i * rowStep;
+      });
+      return { stacked: true, scale, width: stackWidth + 40, height: stackHeight,
+        clusters: [{ ...t, x: 20, y: 0, width: stackWidth, height: stackHeight }] };
+    }
+  }
   // Choose the grid with the largest readable fit. Centre short trees in their row.
   let best = {
     scale: 0,
@@ -68,7 +88,7 @@ function arrange(teams: Team[], width: number, height: number) {
       best = { scale, width: columns * w, height: y - 44, clusters };
     if ((width - 12) / ((columns + 1) * w - 20) <= best.scale) break;
   }
-  return best;
+  return { ...best, stacked: false };
 }
 type Point = { x: number; y: number };
 type Camera = Point & { scale: number };
@@ -202,7 +222,7 @@ export function SwarmGraph({ teams, pick, focus }: {
           </div>
         ) : (
           <div
-            className="mapWorld"
+            className={layout.stacked ? "mapWorld stacked" : "mapWorld"}
             style={{
               width: layout.width,
               height: layout.height,
@@ -233,9 +253,13 @@ export function SwarmGraph({ teams, pick, focus }: {
                     >
                       {nodes.map(({ worker, x, y, parent }) => {
                         if (!parent || !worker) return null;
-                        const from = parent.y + height - 2,
+                        const from = parent.y + nodeHeight - 2,
                           dy = (y - from) * 0.55;
-                        const path = `M${parent.x} ${from} C${parent.x} ${from + dy} ${x} ${y - dy} ${x} ${y + 2}`;
+                        const left = x - stackedWidth / 2;
+                        const midY = y + nodeHeight / 2;
+                        const path = layout.stacked
+                          ? `M${left - indent / 2} ${from} V${midY - 10} Q${left - indent / 2} ${midY} ${left - indent / 2 + 10} ${midY} H${left + 2}`
+                          : `M${parent.x} ${from} C${parent.x} ${from + dy} ${x} ${y - dy} ${x} ${y + 2}`;
                         return (
                           <g
                             key={worker.id}
@@ -262,7 +286,7 @@ export function SwarmGraph({ teams, pick, focus }: {
                       return (
                         <button
                           key={id}
-                          style={{ left: x, top: y }}
+                          style={{ left: x, top: y, width: layout.stacked ? stackedWidth : undefined }}
                           className={
                             "agentNode " +
                             tone(status) +
@@ -283,7 +307,7 @@ export function SwarmGraph({ teams, pick, focus }: {
                               cy =
                                 cam.y +
                                 (y +
-                                  height / 2 +
+                                  nodeHeight / 2 +
                                   e.currentTarget.parentElement!.offsetTop) *
                                   cam.scale;
                             if (

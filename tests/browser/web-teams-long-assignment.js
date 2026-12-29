@@ -31,9 +31,39 @@ async page => {
   if (add.status !== 201) throw new Error(JSON.stringify(add));
   await page.waitForTimeout(500);
   await page.locator('.inline-team').filter({ hasText: '4 workers' }).click();
-  await page.getByRole('dialog', { name: 'Swarm', exact: true }).getByRole('button').filter({ hasText: 'LongAssignment3' }).click();
+  const graph = page.getByRole('region', { name: 'Swarm graph' });
+  const card = graph.locator('.agentNode').filter({ hasText: 'LongAssignment3' });
+  await card.waitFor();
+  for (const width of [320, 393, 1280, 320]) {
+    await page.setViewportSize({ width, height: 802 });
+    await page.waitForFunction(portrait => !!document.querySelector('.mapWorld.stacked') === portrait, width < 500);
+    const layout = await graph.evaluate(frame => {
+      const area = frame.getBoundingClientRect();
+      const cards = [...frame.querySelectorAll('.agentNode')];
+      const rects = cards.map(node => node.getBoundingClientRect());
+      return {
+        count: cards.length,
+        smallest: Math.min(...rects.map(r => r.height)),
+        contained: rects.every(r => r.left >= area.left && r.right <= area.right && r.top >= area.top && r.bottom <= area.bottom),
+        separate: rects.every((a, i) => rects.slice(i + 1).every(b =>
+          a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)),
+        labels: cards.every(node => [...node.children].every(child => {
+          const label = child.getBoundingClientRect(), box = node.getBoundingClientRect();
+          return label.left >= box.left && label.right <= box.right &&
+            (child.scrollWidth <= child.clientWidth || getComputedStyle(child).overflowX === 'hidden');
+        })),
+      };
+    });
+    if (layout.count !== 5 || layout.smallest < 60 || !layout.contained || !layout.separate || !layout.labels)
+      throw Error(width + ' ' + JSON.stringify(layout));
+    if (width === 393) await page.screenshot({path: '/tmp/swarm-fit-phone.png'});
+  }
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Fit graph' }).click();
+  await card.click();
   const worker = page.getByRole('dialog', { name: 'LongAssignment3', exact: true });
   await worker.waitFor();
+  await worker.getByText(assignment, { exact: true }).first().waitFor();
   const dimensions = await worker.evaluate(element => ({ dialogWidth: element.clientWidth, dialogScrollWidth: element.scrollWidth, documentWidth: document.documentElement.scrollWidth, innerWidth }));
   if (dimensions.dialogScrollWidth > dimensions.dialogWidth || dimensions.documentWidth > dimensions.innerWidth) throw new Error(JSON.stringify(dimensions));
   return dimensions;

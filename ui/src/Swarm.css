@@ -38,7 +38,7 @@ dialog.swarmDialog {
   padding: 6px 12px 6px 20px;
   border-bottom: 1px solid var(--line, var(--color-line));
 }
-.swarmDialog > header h2 { font-size: 16px; font-weight: 550; overflow-wrap: anywhere; max-height: 20dvh; overflow: auto; }
+.swarmDialog > header h2 { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; max-height: 20dvh; overflow: auto; }
 .swarmDialog > header button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; }
 .swarmDialog > header button:hover { background: var(--card); }
 .swarmDialog > p { padding: 10px 20px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
@@ -61,7 +61,7 @@ dialog.swarmInspector {
 .swarmDialog {
   .mapBar, .viewSwitch, .zoomPad, .nodeInfo { display: flex; }
   .swarmCanvas, .mapShell { flex: 1; min-width: 0; min-height: 0; position: relative; }
-  :is(.mapBar, .swarmCanvas) button { display: flex; align-items: center; text-align: left; }
+  :is(.mapBar, .swarmCanvas) button:not(.agentNode) { display: flex; align-items: center; text-align: left; }
   :is(.mapBar, .swarmCanvas) button:not(.agentNode) { border-radius: 9px; }
   :is(.mapBar, .swarmCanvas) button:not(.agentNode):hover { background-color: #81a2be1a; }
   :is(.mapBar, .swarmCanvas) button svg { width: 17px; height: 17px; flex-shrink: 0; }
@@ -131,7 +131,7 @@ dialog.swarmInspector {
   }
   .scope strong {
     font-size: 15px;
-    font-weight: 550;
+    font-weight: 500;
   }
   .scope svg {
     vertical-align: middle;
@@ -276,6 +276,8 @@ dialog.swarmInspector {
     padding: 10px 11px;
     display: flex;
     align-items: stretch;
+    text-align: left;
+    line-height: 1.2;
     justify-content: center;
     flex-direction: column;
     gap: 6px;
@@ -305,6 +307,14 @@ dialog.swarmInspector {
     border-radius: 50%;
     background: var(--tone);
   }
+  .stacked .agentNode:not(.rootNode):before {
+    left: -4px;
+    top: calc(50% - 3px);
+  }
+  .agentNode > * {
+    min-width: 0;
+    max-width: 100%;
+  }
   .agentNode strong,
   .nodeMeta {
     display: block;
@@ -314,7 +324,7 @@ dialog.swarmInspector {
   }
   .agentNode strong {
     font-size: 14px;
-    font-weight: 550;
+    font-weight: 500;
     letter-spacing: -0.3px;
   }
   .agentNode.rootNode {

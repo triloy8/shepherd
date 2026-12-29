@@ -35,7 +35,12 @@
   @media (min-width: 1024px) { .sidebar { height: auto; } }
   .sidebar-collapsed { @apply lg:w-0 lg:overflow-hidden lg:border-0; }
   .sidebar-open { @apply translate-x-0; }
-  .drawer-backdrop { @apply fixed inset-0 z-20 lg:hidden; background: #101114a6; backdrop-filter: blur(5px); }
+  .drawer-backdrop { @apply fixed inset-0 z-20 lg:hidden; background: #101114a6; }
+  /* Blur the complete pane, including floating chat controls, even on browsers
+     that accept backdrop-filter but skip it on composited scrolling layers. */
+  @media (width < 1024px) {
+    .sidebar-open + .main-pane { filter: blur(5px); pointer-events: none; }
+  }
   .main-pane { @apply flex min-w-0 flex-1 flex-col; }
   .main-header { @apply relative z-10 flex h-14 shrink-0 items-center gap-1 border-b border-line bg-canvas px-2 sm:h-16 sm:gap-2 sm:px-6; }
   .conversation-header-actions > [role="img"] { @apply sm:order-first; }

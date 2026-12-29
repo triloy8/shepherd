@@ -1,3 +1,5 @@
+import { applyDefaults, readDefaults, storeDefaults, type Defaults } from "./preferences";
+import { Notifications } from "./components/Notifications";
 import { Menu, PanelLeft, Plus, RefreshCw, Search, X } from "./icons";
 import { Activity, conversationRows, matchesRow, type ConversationRow } from "./catalog";
 import { Home } from "./Home";
@@ -67,7 +69,18 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
   const loading = !!pending && !pages.length;
   const refreshingThreads = pending === "refresh";
   const loadingThreads = pending === "more";
-  const [destination, setDestination] = useState(deviceId);
+  const [defaults, setDefaults] = useState(readDefaults);
+  const [destination, setDestination] = useState(defaults.device ?? deviceId);
+  const [notify, setNotify] = useState(() => {
+    try { return localStorage.getItem("shepherd.activityNotifications") !== "false"; } catch { return true; }
+  });
+  function saveDefaults(next: Defaults) {
+    storeDefaults(next);
+    setDefaults(next);
+    setProject(next.project);
+    setDestination(next.device ?? deviceId);
+    retryProviders(n => n + 1);
+  }
   const [names, setNames] = useState(() => new Map<string, string>());
   const [restoring, setRestoring] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState("");
@@ -84,7 +97,7 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
   const hadDrawer = useRef(false);
   const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [dialog, setDialog] = useState<{ title: string } | null>(null);
-  const [project, setProject] = useState("~");
+  const [project, setProject] = useState(defaults.project);
   const [error, setError] = useState<string | null>(failure ?? null);
   const [creating, setCreating] = useState(false);
   const [detaching, setDetaching] = useState(false);
@@ -308,10 +321,16 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
     const abort = new AbortController();
     setProviders([]); setProvider("");
     void apiFor(destination).providers(abort.signal).then(value => {
-      if (!abort.signal.aborted) { setProviders(value.providers); setProvider(current => value.providers.some(entry => entry.id === current) ? current : (value.providers.find(entry => entry.isDefault) ?? value.providers[0])?.id ?? ""); }
+      if (abort.signal.aborted) return;
+      setProviders(value.providers);
+      const preferred = destination === defaults.device && defaults.agent;
+      const agent = preferred ? value.providers.find(entry => entry.id === preferred)
+        : value.providers.find(entry => entry.isDefault) ?? value.providers[0];
+      setProvider(agent?.id ?? "");
+      if (preferred && !agent) setError("Your default agent is unavailable. Choose another agent.");
     }).catch(failure => { if (!abort.signal.aborted) setError(explainError(failure)); });
     return () => abort.abort();
-  }, [destination, needsProviders, providerRevision]);
+  }, [destination, needsProviders, providerRevision, defaults]);
   const canCreate = !creating && !!provider && !!project.trim() && devices.some(d => d.id === destination);
   async function createConversation(withTask = false) {
     if ((!dialog && !withTask) || !canCreate) return;
@@ -322,15 +341,18 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
       const client = apiFor(destination);
       const conversation = await client.create({ project: project.trim(), provider });
       let failure: string | undefined;
-      if (task) {
-        try {
-          await client.send(conversation.id, task.text, task.images.map(image => image.url));
-        } catch (error) {
-          draftFor(threadKey(destination, conversation.threadId)).restore(task.text, task.images);
-          failure = explainError(error) + " Your draft is kept. Check the conversation before sending again.";
-        }
-        homeStore.accepted(task.revision, task.images);
+      let configured = false;
+      try {
+        await applyDefaults(client, conversation.id, provider, defaults);
+        configured = true;
+        if (task) await client.send(conversation.id, task.text, task.images.map(image => image.url));
+      } catch (error) {
+        failure = explainError(error) + (configured
+          ? " Your draft is kept. Check the conversation before sending again."
+          : " Could not apply your defaults. No message was sent. Check Model and effort before continuing.");
+        if (task) draftFor(threadKey(destination, conversation.threadId)).restore(task.text, task.images);
       }
+      if (task) homeStore.accepted(task.revision, task.images);
       if (destination !== deviceId) switchTo(destination, conversation, failure);
       else { select(conversation); setError(failure ?? null); }
       setDialog(null); setActiveOnly(false); setQuery(""); setSearch(false); changeView(false);
@@ -381,7 +403,7 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
   }
   const currentName = devices.find(d => d.id === deviceId)?.name ?? "Device offline";
   function startConversation() {
-    if (selected) { setDestination(deviceId); setProject("~"); }
+    if (selected) { setDestination(defaults.device ?? deviceId); setProject(defaults.project); }
     if (!providers.length) retryProviders(n => n + 1);
     setError(null); setDialog({ title: "New conversation" }); setDrawer(false);
   }
@@ -444,7 +466,11 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
         {pages.some(page => page.cursor) && <button className="mt-3 w-full rounded-lg py-2 text-xs text-muted hover:text-ink" onClick={() => void refreshList(pages)} disabled={loadingThreads || refreshingThreads}>{loadingThreads ? "Loading…" : "Load more conversations"}</button>}
       </nav>
       <div className="sidebar-footer">
-        <ControlCentre defaultProvider={selected?.provider} devices={devices} current={deviceId} onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} onOpen={() => setDrawer(false)} onRecovered={async (target) => {
+        <ControlCentre rows={allRows} visit={openRow} defaults={defaults} save={saveDefaults} notify={notify}
+          setNotify={enabled => {
+            setNotify(enabled);
+            try { localStorage.setItem("shepherd.activityNotifications", String(enabled)); } catch { /* Optional storage. */ }
+          }} defaultProvider={selected?.provider} devices={devices} current={deviceId} onClosed={() => { if (!desktop) sidebarTrigger.current?.focus(); }} onOpen={() => setDrawer(false)} onRecovered={async (target) => {
           if (target !== deviceId) { await refreshList(); return; }
           const previous = selected ?? savedSelection();
           setSelected(null); setSaved(previous);
@@ -466,7 +492,9 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
         {deviceId && <span className="max-w-[25%] truncate text-xs text-accent" title={deviceId}>{currentName}</span>}
         <button ref={sidebarTrigger} className="icon-button max-sm:w-5" aria-label="Open conversations" aria-expanded={desktop ? !sidebarCollapsed : drawer} onClick={() => { if (desktop) setSidebarCollapsed(!sidebarCollapsed); else setDrawer(true); }}><Menu size={18} /></button>
         {!selected && <><h1 className="min-w-0 flex-1" aria-label="Workspace"><span className="lg:hidden brand">shepherd</span><span className="hidden lg:inline">Home</span></h1>
-          <button className="header-search" onClick={openSearch} aria-label="Search"><Search size={18} /><span>Search</span><kbd>⌘ K</kbd></button>{!deviceId && <HostBattery />}</>}
+          <button className="header-search" onClick={openSearch} aria-label="Search"><Search size={18} /><span>Search</span><kbd>⌘ K</kbd></button>
+          <Notifications rows={archived ? [] : allRows} enabled={notify} open={openRow} />
+          {!deviceId && <HostBattery />}</>}
         {selected && <ConversationMenu capabilities={controller.capabilities} key={selected.id} conversation={selected} title={title} status={status} disabled={controller.connection !== "online" || controller.busy || detaching} active={active || controller.approvals.length > 0} detaching={detaching || controller.busy} onDetach={() => void detach()}
           onHistoryChange={controller.refresh}
           onRename={(name) => { setNames(current => new Map(current).set(selected.threadId, name)); void refreshList(); }}
@@ -517,7 +545,7 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
           onChange={changeDevice} />
         <label htmlFor="provider" className="mb-2 block text-sm font-medium">Agent</label>
         <select id="provider" className="mb-4 block w-full rounded-lg border border-line bg-canvas p-3 text-sm text-ink" value={provider} disabled={creating || !providers.length} onChange={event => setProvider(event.target.value)}>
-          {!providers.length && <option value="">Loading agents…</option>}
+          {!provider && <option value="" disabled>{providers.length ? "Choose an agent" : "Loading agents…"}</option>}
           {providers.map(entry => <option key={entry.id} value={entry.id}>{entry.displayName}</option>)}
         </select>
         <label htmlFor="project" className="mb-2 block text-sm font-medium">Project</label>

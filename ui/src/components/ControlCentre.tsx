@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Activity, ChartNoAxesColumn, ChevronLeft, ChevronRight, Monitor, Palette, Server, X } from "../icons";
+import { Activity, ChartNoAxesColumn, ChevronLeft, ChevronRight, MessageSquarePlus, Monitor, Palette, Server, X } from "../icons";
 import { HostControls, type ControlsProps } from "./HostControls";
-import { HostBattery } from "./HostBattery";
+import { DeviceDetails } from "./DeviceDetails";
+import { NewConversationDefaults } from "./NewConversationDefaults";
+import { initialDefaults, type Defaults } from "../preferences";
+import type { ConversationRow } from "../catalog";
+import { ApiContext, apiFor } from "../api";
 import { UsageLimits } from "./UsageLimits";
 import "../Centre.css";
 
 const sections = [
   ["Essentials", [["Devices", Monitor], ["Host controls", Server], ["Usage & limits", ChartNoAxesColumn]]],
-  ["Preferences", [["Display", Palette]]],
+  ["Preferences", [["New conversations", MessageSquarePlus], ["Display & alerts", Palette]]],
   ["System", [["Diagnostics", Activity]]],
 ] as const;
 type Panel = "Control Centre" | (typeof sections)[number][1][number][0];
@@ -20,13 +24,19 @@ function readDisplay() {
   return { contrast: prefs?.contrast === true, large: prefs?.large === true, motion: prefs?.motion !== false };
 }
 
-export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed, defaultProvider }: ControlsProps & { defaultProvider?: string }) {
+export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed, defaultProvider,
+  rows, visit, defaults, save, notify, setNotify }: ControlsProps & {
+  defaultProvider?: string; rows: ConversationRow[]; visit: (row: ConversationRow) => void;
+  defaults: Defaults; save: (defaults: Defaults) => void; notify: boolean; setNotify: (enabled: boolean) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const gripStart = useRef(0);
   const [panel, show] = useState<Panel | null>(null);
   const [back, setBack] = useState<Panel | null>(null);
   const [target, setTarget] = useState(current);
+  const [usageDevice, setUsageDevice] = useState(current);
+  const usageApi = useMemo(() => apiFor(usageDevice), [usageDevice]);
   const [sending, setSending] = useState(false);
   const [display, setDisplay] = useState(readDisplay);
 
@@ -86,30 +96,54 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
             </button>)}
           </section>)}
           {panel === "Devices" && <>
-            <p className="centre-hint">Choose a device to see its host controls.</p>
-            {devices.map(device => <button className="centre-event" key={device.id} onClick={() => { setTarget(device.id); open("Host controls"); }}>
-              <Monitor /><span>{device.name}<small>{device.id || "Hub"}{device.id === current && " · Current device"}</small></span>
-              {!device.id && <HostBattery />}<ChevronRight />
-            </button>)}
+            {devices.map(device => <DeviceDetails key={device.id} device={device} current={current}
+              rows={rows.filter(row => row.device.id === device.id)}
+              visit={row => { close(); visit(row); }}
+              open={next => {
+                if (next === "Host controls") setTarget(device.id);
+                else setUsageDevice(device.id);
+                open(next);
+              }} />)}
           </>}
-          {panel === "Display" && <>
+          {panel === "New conversations" && <NewConversationDefaults devices={devices} current={current}
+            defaults={defaults} save={next => { save(next); close(); }} />}
+          {panel === "Display & alerts" && <>
             <label>Theme<select value={display.contrast ? "Contrast" : "Tomorrow"}
               onChange={event => setDisplay({ ...display, contrast: event.target.value === "Contrast" })}>
               <option>Tomorrow</option><option>Contrast</option>
             </select></label>
+            <label className="centre-toggle">Activity notifications
+              <input type="checkbox" checked={notify} onChange={event => setNotify(event.target.checked)} />
+            </label>
+            <p className="centre-hint">Show an unread dot on the Home notifications bell.</p>
             {(["motion", "large"] as const).map(key => <label className="centre-toggle" key={key}>
               {key === "motion" ? "Motion" : "Larger text"}
               <input type="checkbox" checked={display[key]} onChange={event => setDisplay({ ...display, [key]: event.target.checked })} />
             </label>)}
           </>}
-          {panel === "Diagnostics" && <dl className="settings-facts">
+          {panel === "Diagnostics" && <><dl className="settings-facts">
             <dt>Device</dt><dd>{devices.find(device => device.id === current)?.name ?? current}</dd>
             <dt>Browser network</dt><dd>{navigator.onLine ? "Online" : "Offline"}</dd>
             <dt>Viewport</dt><dd>{window.innerWidth} × {window.innerHeight}</dd>
-          </dl>}
+            <dt>Devices</dt><dd>{devices.length}</dd>
+            <dt>Loaded chats</dt><dd>{rows.length}</dd>
+          </dl>
+          <p className="centre-hint my-4">Reset conversation defaults, display and notification preferences in this browser. Chats and drafts stay intact.</p>
+          <button className="button-secondary" onClick={() => {
+            save(initialDefaults); setDisplay({ contrast: false, large: false, motion: true }); setNotify(true); close();
+          }}>Reset preferences</button></>}
           <HostControls devices={devices} target={target} setTarget={setTarget} onRecovered={onRecovered}
             open={panel === "Host controls"} sending={sending} setSending={setSending} />
-          <UsageLimits defaultProvider={defaultProvider} open={panel === "Usage & limits"} setSending={setSending} />
+          {panel === "Usage & limits" && (devices.length > 1 || usageDevice) && <label>Usage device
+            <select disabled={sending} value={usageDevice} onChange={event => setUsageDevice(event.target.value)}>
+              {!devices.some(d => d.id === usageDevice) && <option value={usageDevice} disabled>{usageDevice} (offline)</option>}
+              {devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>}
+          <ApiContext.Provider value={usageApi}>
+            <UsageLimits key={usageDevice} defaultProvider={usageDevice === current ? defaultProvider : undefined}
+              open={panel === "Usage & limits"} setSending={setSending} />
+          </ApiContext.Provider>
         </div>
       </dialog>, document.body)}
   </>;

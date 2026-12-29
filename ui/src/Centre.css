@@ -135,3 +135,9 @@
   .centre-grip { padding: 11px 0; touch-action: none; }
   .centre-grip::before { content: ""; display: block; width: 44px; height: 4px; margin: auto; border-radius: 9px; background: #5a5d60; }
 }
+.centre-device { border-bottom: 1px solid var(--line); }
+.centre-device [aria-expanded=true] > svg:last-child { transform: rotate(90deg); }
+.centre-detail { padding: 4px 8px 14px; font-size: .8125rem; }
+.centre-detail .centre-eyebrow { margin-left: 0; }
+.centre-detail > .centre-event { padding-inline: 0; min-height: 38px; }
+.centre-body .centre-hint { font-size: .8125rem; line-height: 1.55; }

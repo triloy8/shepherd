@@ -62,6 +62,7 @@ export function apiFor(deviceId: string) {
     setSkill: (id: string, path: string, enabled: boolean) => request<WebSkillResponse>(`${conversationPath(id)}/skills`, "POST", { path, enabled }),
     settings: settings.read,
     observeSettings: settings.observe,
+    providerModels: (provider: string, cursor?: string, signal?: AbortSignal) => request<WebModelsResponse>(`/models${page(cursor)}&provider=${encodeURIComponent(provider)}`, "GET", undefined, signal),
     models: (id: string, cursor?: string, signal?: AbortSignal) => request<WebModelsResponse>(`${conversationPath(id)}/models${page(cursor)}`, "GET", undefined, signal),
     context: context.read,
     setModel: (id: string, model: string) => changeSettings(id, "model", { model }),

@@ -27,8 +27,25 @@ device. **Swarm** in a chat opens its own team. Pan and zoom the graph or switch
 to **List** for assignment details. Select a worker to inspect history without
 redirecting the manager's composer. **Show retired** includes former workers.
 
-**Control Centre** in the sidebar footer provides device and host controls, usage
-limits, display preferences and diagnostics. Display settings persist in this browser.
+## Control Centre
+
+Open **Control Centre** from the sidebar footer. Expand a device under **Devices**
+to see registered agents and workspace paths from the loaded conversation list.
+Choose a chat to open it or jump to **Host controls** or **Usage & limits** for
+that device. The device selector in usage lets you check another machine without
+switching chats. Account resets remain available only on the hub.
+
+Under **New conversations**, choose a device, agent and project. Picking an agent
+pins the defaults to its device. Where the agent reports a model catalog, choose
+a model and one of its supported reasoning levels. **Save defaults** updates Home
+and the creation dialog in this browser. Model and effort apply only to new chats
+with that device and agent. If either setting fails, Shepherd opens the new chat
+without sending your task. Check **Model and effort** before sending.
+
+**Display & alerts** controls theme, motion, text size and the unread dot on the
+Home bell. Open the bell to see pending requests and recently updated chats.
+**Diagnostics** lets you reset these browser preferences and conversation defaults
+without deleting conversations or drafts.
 
 ## Fleet devices
 

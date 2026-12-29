@@ -80,7 +80,7 @@ export function Home({ rows, open, viewAll, store, devices, destination, changeD
           <button type="button" className="icon-button" disabled={!attach} aria-label="Attach images" onClick={() => picker.current?.click()}><Plus size={17} /></button>
           <label className="choice">
             <select aria-label="Task agent" value={provider} onChange={event => setProvider(event.target.value)} disabled={creating || !providers.length}>
-              {!providers.length && <option value="">Select agent</option>}
+              {!provider && <option value="" disabled>Select agent</option>}
               {providers.map(item => <option key={item.id} value={item.id}>{item.displayName}</option>)}
             </select><ChevronDown size={14} />
           </label>

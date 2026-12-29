@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { WebHostStatus } from "../../../shared/protocol/host";
 import type { Device } from "../fleet";
 import { ApiError, apiFor, explainError } from "../api";
-import { RefreshCw, RotateCw, GitBranch } from "../icons";
+import { RefreshCw, RotateCw } from "../icons";
+import CloudUpload from "lucide-react/dist/esm/icons/cloud-upload.js";
+import { ConversationLink, isActive, type ConversationRow } from "../catalog";
 
 type Pending = { instanceId: string; requestId: string };
 const readPending = (key: string): Pending | null => {
@@ -14,7 +16,8 @@ export type ControlsProps = {
   onOpen?: () => void; onClosed?: () => void;
 };
 
-export function HostControls({ devices, onRecovered, target, setTarget, open, sending, setSending }: Pick<ControlsProps, "devices" | "onRecovered"> & {
+export function HostControls({ devices, onRecovered, target, setTarget, open, sending, setSending, rows, visit }: Pick<ControlsProps, "devices" | "onRecovered"> & {
+  rows: ConversationRow[]; visit: (row: ConversationRow) => void;
   target: string; setTarget: (id: string) => void; open: boolean;
   sending: boolean; setSending: (value: boolean) => void;
 }) {
@@ -22,16 +25,25 @@ export function HostControls({ devices, onRecovered, target, setTarget, open, se
   const [lastTarget, setLastTarget] = useState<Device | undefined>(selected);
   useEffect(() => { if (selected) setLastTarget(selected); }, [selected]);
   const name = selected?.name ?? (lastTarget?.id === target ? lastTarget.name : target);
-  return <div hidden={!open}>
-      {(devices.length > 1 || target) && <label className="mb-4 block text-sm">Device
+  return <div hidden={!open} className="centre-host">
+      <label className="centre-device-select">Host device
         <select aria-label="Host device" className="mt-2 block w-full rounded-lg border border-line bg-canvas p-3 text-sm text-ink"
           disabled={sending} value={target} onChange={event => setTarget(event.target.value)}>
           {!selected && <option disabled value={target}>{name} (offline)</option>}
           {devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
-      </label>}
+      </label>
       <DeviceControls key={target} id={target} name={name} connected={!!selected} open={open} sending={sending} setSending={setSending} onRecovered={onRecovered} />
+      {open && <HostBlockers disabled={sending} rows={rows.filter(row => row.device.id === target && isActive(row) && !row.thread?.archived)} visit={visit} />}
   </div>;
+}
+
+function HostBlockers({ rows, visit, disabled }: { disabled: boolean; rows: ConversationRow[]; visit: (row: ConversationRow) => void }) {
+  if (!rows.length) return null;
+  return <section className="centre-blockers">
+    <p>Restart waits for active work and pending requests to finish.</p>
+    {rows.map(row => <ConversationLink key={row.key} row={row} open={visit} disabled={disabled} />)}
+  </section>;
 }
 
 // A switch discards the previous confirmation and status. A lost response is never replayed.
@@ -43,8 +55,9 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
   const key = "shepherd.host-operation" + (id ? "." + id : "");
   const [status, setStatus] = useState<WebHostStatus | null>(null);
   const [pending, setPending] = useState<Pending | null>(() => readPending(key));
-  const [confirmation, setConfirm] = useState<{ action: "restart" | "deploy"; instanceId: string } | null>(null);
+  const [confirmation, setConfirm] = useState<{ action: "restart" | "deploy" | "rollback"; instanceId: string; checkout?: string; commit?: string } | null>(null);
   const [branch, setBranch] = useState("");
+  const [checked, setChecked] = useState<Date>();
   const [online, setOnline] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,9 +78,9 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
       try {
         const next = await api.host(abort.signal);
         if (abort.signal.aborted) return;
-        setStatus(next); setOnline(true); setError(null);
+        setStatus(next); setChecked(new Date()); setOnline(true); setError(null);
         if (pending && pending.instanceId !== next.instanceId) {
-          track(null); setNotice("Host reconnected. Check the running and checkout commits below to verify the deployment outcome.");
+          track(null); setNotice("Host reconnected. Check the running and checkout commits to verify the deployment outcome.");
           void recovered.current(id).catch((error) => setError(explainError(error)));
         } else if (pending && next.operation?.id === pending.requestId) {
           setNotice(null);
@@ -90,14 +103,27 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
     return () => { abort.abort(); clearTimeout(timer); };
   }, [open, pending, revision, api, id]);
 
-  const confirm = confirmation && status?.instanceId === confirmation.instanceId ? confirmation.action : null;
+  const checkout = status?.checkout?.deployedCommit;
+  const commit = status?.checkout?.rollbackCommit;
+  const confirm = confirmation && status?.instanceId === confirmation.instanceId &&
+    confirmation.checkout === checkout && confirmation.commit === commit ? confirmation.action : null;
+  const branchName = branch.trim() || "main";
+  const valid = !branchName.startsWith("-") && !branchName.includes("..") && !branchName.includes("@{")
+    && !/[\s\x00-\x1f\x7f~^:?*\[\\]/.test(branchName)
+    && branchName.split("/").every(part => part && !part.startsWith(".") && !part.endsWith(".lock")) && !branchName.endsWith(".");
+  function ask(action: "restart" | "deploy" | "rollback") {
+    if (status) setConfirm({ action, instanceId: status.instanceId, checkout, commit });
+  }
   async function run() {
-    if (!connected || !confirm || !status || lock.current || pending || !online) return;
+    if (blocked || !confirm || !status || lock.current || (confirm === "deploy" && !valid)) return;
+    if (confirm === "rollback" && (!checkout || !commit)) return;
     lock.current = true; setSending(true); setError(null); setNotice(null);
     const requestId = crypto.randomUUID();
     track({ instanceId: status.instanceId, requestId });
     try {
-      const operation = await api.hostAction({ requestId, action: confirm, ...(confirm === "deploy" && branch.trim() ? { branch: branch.trim() } : {}) });
+      const operation = await api.hostAction(confirm === "rollback"
+        ? { requestId, action: confirm, checkout: checkout!, commit: commit! }
+        : { requestId, action: confirm, ...(confirm === "deploy" && branch.trim() ? { branch: branch.trim() } : {}) });
       setStatus((current) => current && ({ ...current, operation }));
     } catch (error) { setError(`${explainError(error)} Check host status before retrying; the request may have been accepted.`); }
     finally { setConfirm(null); lock.current = false; setSending(false); setRevision((value) => value + 1); }
@@ -105,14 +131,40 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
   const running = status?.operation && status.operation.phase !== "finished";
   const blocked = !connected || !online || !status?.available || sending || Boolean(pending) || Boolean(running) || status?.checkout?.deploymentInProgress;
   return <>
-      <p className="mb-4 text-xs text-muted">{id ? `Actions affect only ${name}. The hub stays online.` : "These actions affect the hub and all its surfaces."} Active turns and pending approvals must finish first.</p>
-      {status ? <dl className="settings-facts"><dt>Connection</dt><dd>{online && connected ? "Connected" : "Reconnecting"}</dd><dt>Started</dt><dd>{status.startedAt}</dd><dt>Running commit</dt><dd className="break-all">{status.runningCommit ?? "Unavailable"}</dd><dt>Checkout commit</dt><dd className="break-all">{status.checkout?.deployedCommit ?? "Unavailable"}</dd><dt>Remote refs</dt><dd className="break-all">{status.checkout?.matchingRemoteRefs.join(", ") || "None"}</dd></dl> : !error && <p role="status">Loading host status…</p>}
+      {status ? <>
+        <div className="centre-line"><strong className={online && connected ? "centre-good" : ""}>{online && connected ? "Connected" : "Reconnecting"}</strong>
+          <small>{name} · {id ? "Worker" : "Hub"}</small></div>
+        <dl>
+          <div><dt>Started</dt><dd>{Number.isNaN(Date.parse(status.startedAt)) ? status.startedAt : new Date(status.startedAt).toLocaleString()}</dd></div>
+          <div><dt>Running</dt><dd>{status.runningCommit ?? "Unavailable"}</dd></div>
+          <div><dt>Checkout</dt><dd>{checkout ?? "Unavailable"}</dd></div>
+          <div><dt>Matching ref</dt><dd>{status.checkout?.matchingRemoteRefs.join(", ") || "None"}</dd></div>
+          {commit && <div><dt>Previous</dt><dd>{commit}</dd></div>}
+        </dl>
+      </> : !error && <p role="status">Loading host status…</p>}
+      <div className="centre-line"><small>{checked && `Checked ${checked.toLocaleTimeString()}`}</small>
+        <button aria-label="Refresh host status" disabled={sending} onClick={() => setRevision(value => value + 1)}><RefreshCw />Refresh status</button>
+      </div>
+      <h3>Deployment</h3>
+      <label>Deployment branch<input aria-label="Deployment branch" placeholder="main" value={branch} maxLength={256}
+        disabled={blocked} onChange={event => { setBranch(event.target.value); setConfirm(null); }} /></label>
+      <small>{!valid ? "Enter a valid branch name." : id ? "Leave blank for main. Choose a branch with service support. Only this worker restarts." : "Leave blank for main. Deploying restarts the hub and all its surfaces."}</small>
       {status && !status.available && <p className="notice mt-4">{id ? "Status only. Use “bun run service:run” on this device to enable restart and deploy." : "Lifecycle controls are unavailable on this host."}</p>}
       {status?.operation && <section className="mt-5" aria-label="Host operation"><h3 className="text-sm">{status.operation.action} · {status.operation.phase}</h3><pre role="status" className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{status.operation.message}</pre></section>}
       {notice && <p role="status" className="mt-4 text-xs text-muted">{notice}</p>}
       {error && <p role="alert" className="notice mt-4">{error}</p>}
-      {confirm ? <section className="mt-5 space-y-3"><p className="text-sm">{confirm === "restart" ? "Restart Shepherd now?" : `Deploy origin/${branch.trim() || "main"}, validate it, and restart Shepherd?`}</p><p className="text-xs text-muted">Target device <strong>{name}</strong> will disconnect briefly. Shepherd will check for reconnection and resume the selected conversation when possible.</p><div className="flex gap-2"><button className="button-secondary" disabled={sending} onClick={() => setConfirm(null)}>Cancel host action</button><button className="button-primary" disabled={blocked} onClick={() => void run()}>Confirm {confirm}</button></div></section> : <section className="mt-5 space-y-3"><button className="button-secondary" disabled={blocked} onClick={() => status && setConfirm({ action: "restart", instanceId: status.instanceId })}><RotateCw />Restart host</button><label className="block text-sm">Deployment branch<input aria-label="Deployment branch" placeholder="main (stable)" value={branch} maxLength={256} disabled={blocked} onChange={(event) => setBranch(event.target.value)} /></label><p className="text-xs text-muted">{id ? "Choose a branch with service support. Blank uses main." : "Leave blank for stable main. A named branch deploys a preview."}</p><button className="button-secondary" disabled={blocked} onClick={() => status && setConfirm({ action: "deploy", instanceId: status.instanceId })}><GitBranch />Deploy host</button></section>}
+      {confirm ? <section>
+        <p>{confirm === "restart" ? "Restart Shepherd now?" : confirm === "rollback" ? `Roll back to ${commit}, validate it, and restart Shepherd?` : `Deploy origin/${branchName}, validate it, and restart Shepherd?`}</p>
+        <p className="centre-hint">Target device <strong>{name}</strong> will disconnect briefly after running work and approvals finish. Shepherd will check for reconnection and resume the selected conversation when possible.</p>
+        <div className="centre-choices">
+          <button className="button-primary" disabled={blocked} onClick={() => void run()}>Confirm {confirm}</button>
+          <button aria-label="Cancel host action" disabled={sending} onClick={() => setConfirm(null)}>Cancel</button>
+        </div>
+      </section> : <div className="centre-choices">
+        <button aria-label="Restart host" disabled={blocked} onClick={() => ask("restart")}><RotateCw />Restart</button>
+        <button aria-label="Deploy host" disabled={blocked || !valid} onClick={() => ask("deploy")}><CloudUpload />Deploy</button>
+        {commit && <button disabled={blocked} onClick={() => ask("rollback")}>Rollback</button>}
+      </div>}
       {pending && online && !running && !sending && <button className="button-secondary mt-4" onClick={() => { track(null); setNotice("Review the current checkout and operation outcome before requesting another action."); }}>I checked the outcome</button>}
-      <button className="button-secondary mt-4" disabled={sending} onClick={() => setRevision((value) => value + 1)}><RefreshCw />Refresh host status</button>
   </>;
 }

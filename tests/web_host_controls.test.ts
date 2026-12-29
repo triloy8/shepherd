@@ -90,3 +90,25 @@ test("host operation output is bounded and lifecycle exceptions settle without e
   await until(async () => (await throwing.status()).operation?.phase === "finished");
   expect((await throwing.status()).operation?.message).not.toContain("private implementation detail");
 });
+
+test("rollback requires a pinned pair and uses deployment validation and draining", async () => {
+  const f = fixture();
+  f.setActive(true);
+  const h = webHarness(f.lifecycle);
+  const input = { action: "rollback", requestId: "undo", commit: "a".repeat(40), checkout: "b".repeat(40) };
+  try {
+    for (const change of [{ branch: "main" }, { commit: "HEAD" }, { checkout: undefined }, { action: "deploy" }, { commit: input.checkout }]) {
+      expect((await h.request("/host/actions", "POST", { ...input, ...change })).status).toBe(400);
+    }
+    expect((await h.request("/host/actions", "POST", input)).status).toBe(202);
+    await until(async () => f.count() === 1);
+    expect((await h.request("/host/actions", "POST", input)).status).toBe(202);
+    expect((await h.request("/host/actions", "POST", { ...input, commit: "c".repeat(40) })).status).toBe(409);
+    f.release();
+    await until(async () => f.paused());
+    expect(f.restarts()).toBe(0);
+    f.setActive(false);
+    await until(async () => f.restarts() === 1);
+    expect(f.count()).toBe(1);
+  } finally { h.api.dispose(); }
+});

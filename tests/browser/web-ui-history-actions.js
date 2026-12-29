@@ -21,11 +21,14 @@ async (page) => {
   await send('Remove the later turn too');
   const row = user('Remove this turn');
   if (await row.getByRole('button', { name: 'Copy message', exact: true }).count() !== 1) throw Error('User copy missing');
+  await composer.fill('Draft before revert');
   await revert('Remove this turn').click();
   await dialog.getByText('including the selected message and its response', { exact: false }).waitFor();
   if (!await dialog.getByRole('button', { name: 'Cancel', exact: true }).evaluate(el => el === document.activeElement)) throw Error('Cancel is not initially focused');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await user('Remove this turn').waitFor();
+
+  if (await composer.inputValue() !== 'Draft before revert') throw Error('Cancelled revert replaced the draft');
 
   // Another browser connected to the same handle must replace its transcript.
   const second = await page.context().newPage();
@@ -54,6 +57,7 @@ async (page) => {
   if (mutation.status() !== 200) throw Error('Revert failed');
   release();
   await page.getByText('Conversation reverted. Files were not changed.', { exact: true }).waitFor();
+  if (await composer.inputValue() !== 'Remove this turn') throw Error('Revert did not restore the prompt');
   await page.unroute('**/api/conversations/*/turns?*');
   await user('Keep this turn').waitFor();
   await second.locator('article.message-user').filter({ has: second.getByText('Remove this turn', { exact: true }) }).waitFor({ state: 'hidden' });
@@ -136,6 +140,8 @@ async (page) => {
   await dialog.getByText('[Image message]', { exact: true }).waitFor();
   await confirm.click();
   await imageMessage.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Remove attachment-1.png', exact: true }).waitFor();
+  if (await composer.inputValue()) throw Error('Image-only revert added prompt text');
   await user('Conversation still works after reverting everything').waitFor();
   if (errors.length) throw Error(errors.join('\n'));
   return 'Copy/revert placement, cancellation, cutoff inclusion, multi-client reset, stale selections, image-only turns, stale snapshots, replay, uncertain recovery, compaction, approval guards, older pages, first-turn revert, mobile layout, and continued input passed.';

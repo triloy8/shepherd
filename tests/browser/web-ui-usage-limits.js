@@ -25,9 +25,11 @@ async page => {
   };
   await open();
   const panel = page.getByRole('dialog', { name: 'Usage & limits', exact: true });
-  await panel.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('codex');
-  await panel.getByText('Banked resets: 2', { exact: true }).waitFor();
-  const specific = title => panel.getByText(title, { exact: true }).locator('..').getByRole('button', { name: 'Use reset', exact: true });
+  await panel.getByRole('button', { name: 'Codex', exact: true }).click();
+  const confirm = panel.getByRole('button', { name: 'Confirm reset', exact: true });
+  await panel.getByText(/^in [45]m$/).waitFor();
+  await panel.getByText('2 available', { exact: true }).waitFor();
+  const specific = title => panel.getByText(title, { exact: true }).locator('..').locator('..').getByRole('button', { name: 'Use reset', exact: true });
   const generic = panel.getByRole('button', { name: 'Use available reset', exact: true });
   const retry = panel.getByRole('button', { name: 'Check unresolved reset request', exact: true });
   const requests = [];
@@ -41,9 +43,13 @@ async page => {
       await route.abort(); // Model a reply lost after the provider used the reset.
     } else await route.fulfill({ json: { outcome } });
   });
-  await specific('Second reset').click(); await started;
+  await specific('Second reset').click();
+  await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+  if (requests.length) throw Error('Spent a credit before confirmation');
+  await specific('Second reset').click();
+  await confirm.click(); await started;
   for (const button of await panel.getByRole('button', { name: /Use.*reset/ }).all()) if (await button.isEnabled()) throw Error('Concurrent reset allowed');
-  if (await panel.getByRole('combobox', { name: 'Agent', exact: true }).isEnabled()) throw Error('Agent switch allowed during reset');
+  if (await panel.getByRole('button', { name: 'Claude', exact: true }).isEnabled()) throw Error('Agent switch allowed during reset');
   await page.keyboard.press('Escape');
   if (!(await panel.isVisible())) throw Error('Closed during reset execution');
   release();
@@ -55,13 +61,18 @@ async page => {
   await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(el => el.textContent === 'Check unresolved reset request')?.disabled);
   if (!(await generic.isDisabled()) || !(await specific('First reset').isDisabled())) throw Error('Reload unlocked a second reset before resolving the first');
   await retry.click();
+  if (requests.length !== 1) throw Error('Replayed reset before confirmation');
+  await confirm.click();
   await panel.getByText('This reset was already used.', { exact: true }).waitFor();
   if (requests.length !== 2 || JSON.stringify(requests[0]) !== JSON.stringify(requests[1]) || requests[0].provider !== 'codex' || requests[0].creditId !== 'second') throw Error('Reload changed logical reset identity');
   if (await page.evaluate(() => sessionStorage.getItem('shepherd.account-reset:codex')) !== null) throw Error('Resolved request remained pending');
   for (const [next, message] of [['nothing_to_reset', 'No usage window is eligible for a reset.'], ['no_credit', 'No resets are available.'], ['reset', 'Reset used.']]) {
     outcome = next;
     await page.waitForFunction(() => ![...document.querySelectorAll('button')].find(el => el.textContent === 'Use available reset')?.disabled);
-    await generic.click(); await panel.getByText(message, { exact: true }).waitFor();
+    const count = requests.length;
+    await generic.click();
+    if (requests.length !== count) throw Error('Used provider-selected credit before confirmation');
+    await confirm.click(); await panel.getByText(message, { exact: true }).waitFor();
     const last = requests.at(-1);
     if (last.provider !== 'codex' || 'creditId' in last) throw Error('Provider-selected reset forced a credit ID');
   }
@@ -75,10 +86,10 @@ async page => {
   await refresh();
   for (const title of ['Expired reset', 'Pending reset', 'Unsupported reset']) if (!(await specific(title).isDisabled())) throw Error(`${title} was selectable`);
   resets = { availableCount: 0, credits: [] }; await refresh();
-  await panel.getByText('Banked resets: 0', { exact: true }).waitFor();
+  await panel.getByText('0 available', { exact: true }).waitFor();
   if (!(await generic.isDisabled())) throw Error('Zero resets offered');
   resets = { availableCount: null, credits: null }; await refresh();
-  await panel.getByText('Banked resets: Unknown', { exact: true }).waitFor();
+  await panel.getByText('Unknown available', { exact: true }).waitFor();
   failRead = true; await refresh();
   await panel.getByRole('alert').filter({ hasText: 'Limits unavailable' }).waitFor();
   if (!(await panel.getByText('25% used', { exact: true }).isVisible())) throw Error('Failed refresh hid usage');

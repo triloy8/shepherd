@@ -13,12 +13,27 @@ const gap = 176,
   step = 119,
   height = 76;
 function tree(team: Team) {
-  const width = Math.max(266, team.workers.length * gap);
-  const root: Node = { x: width / 2, y: 0 };
-  const nodes = [root, ...team.workers.map((worker, i): Node => ({
-    worker, parent: root, y: step, x: root.x + (i - (team.workers.length - 1) / 2) * gap,
-  }))];
-  return { team, nodes, width, height: team.workers.length ? step + height : height };
+  const children = new Map<string, Worker[]>();
+  for (const worker of team.workers) {
+    if (!children.has(worker.group.managerThreadId)) children.set(worker.group.managerThreadId, []);
+    children.get(worker.group.managerThreadId)!.push(worker);
+  }
+  const nodes: Node[] = [];
+  let leaves = 0,
+    depth = 0;
+  function add(worker?: Worker, parent?: Node) {
+    const n: Node = { worker, parent, x: 0, y: parent ? parent.y + step : 0 };
+    nodes.push(n);
+    depth = Math.max(depth, n.y);
+    const start = leaves;
+    for (const child of children.get(worker?.id ?? team.group.managerThreadId) ?? []) add(child, n);
+    if (start === leaves) leaves++;
+    n.x = ((start + leaves) * gap) / 2;
+  }
+  add();
+  const width = Math.max(266, leaves * gap);
+  for (const n of nodes) n.x += (width - leaves * gap) / 2;
+  return { team, nodes, width, height: depth + height };
 }
 function arrange(teams: Team[], width: number, height: number) {
   const trees = teams.map(tree);
@@ -174,12 +189,12 @@ export function SwarmGraph({ teams, pick, focus }: {
       >
         {summary ? (
           <div className="mapSummaries">
-            {teams.map(({ group, status, workers }) => (
-              <button key={group.id} onClick={() => focus(group.id)}>
+            {teams.map(({ key, source, group, status, workers }) => (
+              <button key={key} onClick={() => focus(key)}>
                 <Network />
                 <span>
                   {group.name}
-                  <small>{group.project} · {workers.length} workers</small>
+                  <small>{source.device.name} · {group.project} · {workers.length} workers</small>
                 </span>
                 <small>{status}</small>
               </button>
@@ -206,7 +221,7 @@ export function SwarmGraph({ teams, pick, focus }: {
                 const { group } = team;
                 return (
                   <div
-                    key={group.id}
+                    key={team.key}
                     className="cluster"
                     style={{ left: x, top: y, width, height: treeHeight }}
                   >
@@ -286,7 +301,7 @@ export function SwarmGraph({ teams, pick, focus }: {
                         >
                           <span className="nodeInfo">
                             {!worker && <Network />}
-                            {<span>{worker?.agent ?? "Manager"}</span>}
+                            <span>{worker?.agent ?? team.source.device.name}</span>
                             <small>
                               <i />
                               {status}

@@ -1,4 +1,6 @@
 import type { DeploymentPort } from "../ports/deployment.js";
+import { randomUUID } from "node:crypto";
+import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { promisify, stripVTControlCharacters } from "node:util";
 import { execFile } from "node:child_process";
@@ -85,10 +87,46 @@ export class LocalDeployment implements DeploymentPort {
     }
   }
 
+  private boot?: Promise<string | null>;
+  private historyFile?: string;
+
   // Capture the running revision at startup, independently of later checkouts.
   runningCommit(): Promise<string | null> {
-    return execFileAsync("git", ["rev-parse", "HEAD"], { cwd: this.projectDir, timeout: 5000 })
-      .then(({ stdout }) => stdout.trim(), () => null);
+    return this.boot ??= execFileAsync("git", ["rev-parse", "--absolute-git-dir", "HEAD"], { cwd: this.projectDir, timeout: 5000 })
+      .then(({ stdout }) => {
+        const [directory, commit] = stdout.trimEnd().split("\n");
+        if (!directory || !path.isAbsolute(directory) || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit)) return null;
+        this.historyFile = path.join(directory, "shepherd-rollback");
+        return commit;
+      }, () => null);
+  }
+
+  // Keep the pair outside the checkout, scoped to this worktree. Only a
+  // revision that actually ran here may become the previous deployment.
+  async recordDeployment(previous: string, deployed: string) {
+    const running = await this.boot;
+    if (!this.historyFile) return;
+    if (previous !== running) {
+      await rm(this.historyFile, { force: true });
+      return;
+    }
+    const temp = this.historyFile + "." + randomUUID();
+    try {
+      await writeFile(temp, JSON.stringify({ previous, deployed }), { flag: "wx", mode: 0o600 });
+      await rename(temp, this.historyFile);
+    } finally { await rm(temp, { force: true }); }
+  }
+
+  async rollbackCommit(checkout: string) {
+    await this.boot;
+    if (!this.historyFile) return null;
+    try {
+      const { previous, deployed } = JSON.parse(await readFile(this.historyFile, "utf8"));
+      if (deployed !== checkout || previous === checkout || typeof previous !== "string" ||
+          !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(previous)) return null;
+      const resolved = await this.git(["rev-parse", "--verify", previous + "^{commit}"]);
+      return resolved.trim() === previous ? previous : null;
+    } catch { return null; }
   }
 
   async checkBranch(branch: string) {

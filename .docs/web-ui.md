@@ -8,24 +8,30 @@ the UI uses only that API. Differences from Discord are in the
 
 ## Home and navigation
 
-Choose **shepherd** in the sidebar to return Home. Type a task, select its agent,
-device and project, and send it to create a conversation. Use **Start a conversation**
-or **New conversation** to create an empty chat first, for example to choose a model
-and reasoning effort before sending. If creation succeeds but the first send fails,
-the new chat opens with the draft and attachments intact. Check history before retrying.
+Choose **shepherd** to return Home. **New conversation** focuses the task composer.
+Pick a device, agent, project, model and effort before sending. The plus menu opens image and skill tools. Home inserts skill requests into the draft. **Start a conversation** creates an
+empty chat. If creation succeeds and the first send fails, the new chat opens with
+the draft and attachments intact. Check history before retrying.
 
-**All** includes idle and detached chats. **Active** narrows the list to attached
-chats reporting work, pending reviews or blocking questions. Older hosts without
-activity reporting still show their chats under **All**. **Archived** lists stored
-chats available for restoration. Search with Ctrl+K or ⌘K to filter loaded rows
-by title, preview, agent, device or project. Load more conversations to extend
-the search. On a phone, swipe right from the left edge to open navigation and
-swipe left on the drawer to close it.
+**All**, **Active** and **Archived** keep separate sidebar positions. **Active** includes
+running chats, pending decisions and questions, and background work reported by the host.
+On a phone, swipe from the left edge to open navigation and swipe the drawer left to dismiss it.
+**View all** opens detailed history. Filter by Review, Waiting, Failed, Running, Background,
+Offline, Idle or Archived. The refresh button reloads the catalog. Scroll down to load older
+pages or choose **Load more conversations**.
 
-The network button beside **New conversation** opens active swarms on the selected
-device. **Swarm** in a chat opens its own team. Pan and zoom the graph or switch
-to **List** for assignment details. Select a worker to inspect history without
-redirecting the manager's composer. **Show retired** includes former workers.
+Ctrl+K or ⌘K opens search. Enter a title, agent, device, project or text from a conversation
+preview. Search checks loaded rows first, then reads older pages of unarchived history.
+Closing search cancels outstanding requests and preserves your place in the sidebar.
+
+Open the bell to see worker decisions and updated conversations. A decision links to the
+worker inspector. Open the network button beside **New conversation** to browse swarms.
+From a conversation, use its options or the worker summary in the transcript. The graph
+supports pan, pinch, zoom and fit. **List** shows the hierarchy. **Show retired** includes
+former workers. Inspecting worker history keeps the manager's draft separate.
+Choose **New team** to select a manager. The inspector lets you respond to pending
+decisions, interrupt active work and retire idle workers. The manager handles
+delegation, redirection and sub-manager retirement. Check the roster for the outcome.
 
 ## Control Centre
 
@@ -37,21 +43,19 @@ switching chats. Account resets remain available only on the hub.
 
 Under **New conversations**, choose a device, agent and project. Picking an agent
 pins the defaults to its device. Where the agent reports a model catalog, choose
-a model and one of its supported reasoning levels. **Save defaults** updates Home
-and the creation dialog in this browser. Model and effort apply only to new chats
+a model and one of its supported reasoning levels. Valid changes update Home and the creation dialog immediately in this browser. Choose **Done** to return. Model and effort apply only to new chats
 with that device and agent. If either setting fails, Shepherd opens the new chat
 without sending your task. Check **Model and effort** before sending.
 
 **Display & alerts** controls theme, motion, text size and the unread dot on the
-Home bell. Open the bell to see pending requests and recently updated chats.
+notifications bell.
 **Diagnostics** lets you reset these browser preferences and conversation defaults
 without deleting conversations or drafts.
 
 ## Fleet devices
 
 The [Fleet dashboard](fleet.md) combines the hub and connected workers in
-**All**, **Active** and **Archived**. With multiple devices, each row shows the
-machine name and agent. Choose a device in **New conversation** to use that
+**All**, **Active** and **Archived**. Detailed history rows show the machine name and agent. Choose a device in **New conversation** to use that
 device’s providers and project paths. Opening an existing conversation selects
 its owner. A disconnected worker’s chats never run on the hub as a fallback.
 
@@ -132,16 +136,17 @@ empty before the first turn.
 
 ## Conversation management
 
-Click the conversation title to rename it; **Conversation menu** provides
-**Fork conversation** and **Archive conversation**. Renaming updates the title and list. Forking selects the
+Click the title to see conversation details. **Conversation menu** includes
+**Rename**, **Fork conversation** and **Archive conversation**. Renaming updates the title and list. Forking selects the
 new conversation while preserving the source, its handle and its draft. Archive
 asks for confirmation, clears the local selection and detaches the web handle;
 it does not delete history. Archive and fork are disabled during active work or
 pending approvals, with the same check enforced by the API.
 
-Choose **Restore** on an archived row to return to **All**. Select the restored chat there to resume it.
-If the request fails, the error appears inside the open drawer. Retry there
-or refresh the conversation list to clear the error.
+Open an archived row for a read-only history preview. The preview does not resume a
+session. Select **Restore conversation** to return it to **All**, then select the chat
+to resume it. A provider or older host without archived history support may show only
+the saved preview. Refresh the archive if a preview has expired.
 Pagination and delayed responses are scoped to the chosen
 view so switching filters cannot mix lists. The currently open conversation keeps
 its title while browsing the other view. Other clients sharing an archived handle
@@ -208,19 +213,15 @@ reviewed on 2026-10-09 against `7e30d66` in
 
 ## Compact layout and navigation
 
-The header has a sidebar toggle, a single-line conversation title, a connection
-status dot, and **Conversation menu**. Tap the dot to open **Conversation details**
-and see connection state, project path, and thread ID. Fork, compact, archive, Skills,
-and detach are in that menu. Model and effort settings and context usage open from
-the controls in the composer; clicking the title opens Rename. Arrow keys, Home/End, Enter, and Escape work in the
-menu; dialogs return focus to the opener. The desktop sidebar can collapse. On
-mobile, the navigation drawer traps focus and hides the transcript from interaction.
-Host controls are in Control Centre, including when no conversation is selected.
-The top bar shows the host battery percentage and charging indicator on Linux/Android
-hosts with a readable system battery. It refreshes every 30 seconds while visible
-and when returning to the page. Low discharging batteries (20% or less) appear in
-amber; unavailable readings are hidden. The tooltip and accessible label identify
-this as the host battery, rather than the browser device's battery.
+The conversation title and the device/project line open **Conversation details**.
+Connection status appears above the transcript. The options sheet supports arrow
+keys, Home, End, Enter and Escape. On desktop, the back arrow returns to history.
+On phones the drawer traps focus. Drag a sheet handle down to dismiss it.
+
+Open **Control Centre → Devices** and expand the hub to see its battery percentage
+and charging state on supported Linux and Android hosts. Low discharging batteries
+(20% or less) appear in amber. The indicator refreshes every 30 seconds while
+the details are visible. Unavailable readings are hidden.
 
 The composer floats over the transcript with inset edges and a subtle bottom fade.
 The draft appears above a row of controls with an attachment button on the left
@@ -248,7 +249,8 @@ Each persisted user message has **Revert from here** under its text beside **Cop
 Image-only messages also have revert. The action opens a confirmation with the
 selected message preview and explains that this turn (including its response) and
 all later turns will be removed. File edits, commands, and other side effects are
-not undone. Fork first to preserve a copy. Cancel is focused by default.
+not undone. After a successful revert the selected text and available inline images
+replace the draft. Fork first to preserve a copy. Cancel is focused by default.
 Optimistic messages without persisted history do not offer revert.
 
 Both compact and revert are disabled during an active turn or pending approvals,
@@ -267,7 +269,7 @@ pending. Discord `!rollback` is retired with a notice pointing to this web actio
 ## Host controls
 
 In Control Centre, **Host controls** opens host status, running and checkout commits,
-remote refs, restart, and deploy. These controls work without selecting a conversation.
+remote refs, restart, and deploy. Rollback appears when a validated deployment recorded a previous running revision for this checkout. These controls work without selecting a conversation.
 In Fleet, use the device selector to confirm the target independently of
 the open chat. Foreground workers expose status only. Both actions require
 confirmation because they affect every surface on the selected device. Leave the

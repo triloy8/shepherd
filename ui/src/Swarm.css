@@ -419,3 +419,39 @@ dialog.swarmInspector {
     stroke-dashoffset: 0.15;
   }
 }
+
+dialog.swarmWorkspace { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+.swarmDialog > header .createTeam { display: flex; align-items: center; justify-content: center; width: auto; margin-left: auto; padding: 0 10px; gap: 6px; color: var(--accent); font-size: 13px; }
+.swarmDialog .swarmBody, .swarmDialog .swarmStage { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.swarmDialog .swarmStage { flex-direction: column; }
+.swarmDialog .swarmNav {
+  width: 252px; flex: none; padding: 14px; overflow-y: auto;
+  background: var(--card); border-right: 1px solid var(--line);
+}
+.swarmDialog .swarmNav button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px;
+  min-height: 44px; margin-bottom: 4px; text-align: left; border-radius: 10px; font-size: 13px;
+}
+.swarmDialog .swarmNav button:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.swarmDialog .swarmNav button[aria-pressed=true] { color: var(--accent); background: #81a2be1a; }
+.swarmDialog .swarmNav svg { flex: none; }
+.swarmDialog .swarmNav span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.swarmDialog .swarmNav small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+.swarmDialog .swarmActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-block: 10px; }
+.swarmDialog .swarmForm { padding: 18px; display: grid; gap: 10px; overflow-y: auto; grid-template-columns: minmax(0, 1fr); }
+.swarmDialog .worker-inspector .swarmForm { padding: 10px 0 0; border-top: 1px solid var(--line); }
+.swarmDialog .swarmForm label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.swarmDialog .swarmForm :is(input, select, textarea) {
+  min-width: 0; max-width: 100%; width: 100%; border: 1px solid var(--line);
+  padding: 10px 12px; border-radius: 10px; background: var(--bg); color: var(--text); font-size: 14px;
+}
+.swarmDialog .swarmForm button { justify-self: start; }
+.swarmDialog .worker-inspector { overflow-wrap: anywhere; min-width: 0; }
+.swarmDialog .worker-identity > div { flex: 1; }
+.swarmDialog .worker-inspector > [role=status] { color: var(--accent); margin: 10px 0; font-size: 13px; }
+.swarmDialog .swarmForm [role=alert], .swarmDialog > p[role=alert] { color: #e78d8d; }
+.swarmDialog .swarmStage { overflow: hidden; }
+@media (max-width: 760px) {
+  .swarmDialog .swarmNav { display: none; }
+  .swarmDialog .swarmForm :is(input, select, textarea) { font-size: 16px; }
+}

@@ -193,3 +193,61 @@
   .prose-chat .code-block pre { font-size: 12px; }
   .request-options :is(textarea, input[type="password"]) { font-size: 16px; }
 }
+
+.main-header .conversation-title {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 560;
+}
+
+.conversation-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.conversation-meta button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 75%;
+  min-height: 36px;
+}
+
+.conversation-meta svg { flex: none; }
+.conversation-meta [role="status"] { text-align: right; overflow-wrap: anywhere; }
+.conversation-meta button:hover { color: var(--accent); }
+
+.conversation-events button, .conversation-options-link {
+  display: flex;
+  width: 100%;
+  min-height: 46px;
+  text-align: left;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.conversation-events button + button { border-top: 1px solid var(--line); }
+.conversation-events button svg { flex: none; width: 18px; height: 18px; }
+.conversation-events button svg:first-child { color: var(--accent); }
+.conversation-options-link { justify-content: space-between; }
+.conversation-events button:hover:enabled, .conversation-options-link:hover { color: var(--accent); }
+.conversation-sheet button:focus-visible { outline-offset: -2px; }
+
+.transcript-request .decline-feedback {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  background: var(--card);
+  border-radius: 10px;
+  font-size: 16px;
+}

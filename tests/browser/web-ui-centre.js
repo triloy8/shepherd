@@ -22,9 +22,9 @@ async page => {
   await page.getByRole("combobox", { name: "Default model", exact: true }).selectOption("large");
   await page.getByRole("combobox", { name: "Default reasoning effort", exact: true }).selectOption("high");
   await label("Default project").fill("~/workspace");
-  await button("Save defaults").click();
+  await page.keyboard.press("Escape"); // Changes persist without an explicit save.
   await page.reload();
-  if (await label("Task project").inputValue() !== "~/workspace") throw Error("Default project lost");
+  if (await button("Project").innerText() !== "~/workspace") throw Error("Default project lost");
   await button("Notifications").click();
   await button("Close notifications").click();
   await page.setViewportSize({ width: 360, height: 800 });

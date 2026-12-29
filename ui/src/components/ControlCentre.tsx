@@ -25,7 +25,9 @@ function readDisplay() {
 }
 
 export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed, defaultProvider,
-  rows, rosterError, start, visit, defaults, save, notify, setNotify }: ControlsProps & {
+  rows, rosterError, start, visit, defaults, save, notify, setNotify, request, retry }: ControlsProps & {
+  request?: { panel: "Usage & limits" | "Devices"; device: string; provider?: string };
+  retry?: () => void;
   rosterError: string; start: (id: string) => void;
   defaultProvider?: string; rows: ConversationRow[]; visit: (row: ConversationRow) => void;
   defaults: Defaults; save: (defaults: Defaults) => void; notify: boolean; setNotify: (enabled: boolean) => void;
@@ -48,6 +50,9 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
   const [expanded, expand] = useState<string | null>(null);
   const [target, setTarget] = useState(current);
   const [usageDevice, setUsageDevice] = useState(current);
+  const [usageProvider, setUsageProvider] = useState(defaultProvider);
+  const usageHost = devices.find(device => device.id === usageDevice);
+  const missing = expanded !== null && !devices.some(device => device.id === expanded);
   const usageApi = useMemo(() => apiFor(usageDevice), [usageDevice]);
   const [sending, setSending] = useState(false);
   const [display, setDisplay] = useState(readDisplay);
@@ -67,9 +72,25 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
     if (dialog.current) dialog.current.scrollTop = 0;
   }, [panel]);
 
+  useEffect(() => {
+    if (!request || sending) return;
+    onOpen?.();
+    setBack(null);
+    if (request.panel === "Devices") expand(request.device);
+    else {
+      setUsageDevice(request.device);
+      setUsageProvider(request.provider);
+    }
+    show(request.panel);
+  }, [request]);
+
   function open(next: Panel) {
     if (!panel) onOpen?.();
     if (next === "Devices") expand(null);
+    if (next === "Usage & limits" && panel !== "Devices") {
+      setUsageDevice(current);
+      setUsageProvider(defaultProvider);
+    }
     setBack(panel);
     show(next);
   }
@@ -108,7 +129,10 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
           {panel === "Control Centre" && <p className="centre-hint centre-note">Preferences are saved in this browser.</p>}
           {panel === "Devices" && <>
             <h3 className="centre-eyebrow">Connected devices · {!online ? 0 : rosterError ? "—" : devices.length}</h3>
-            {devices.map(device => <DeviceDetails key={device.id} device={device} current={current}
+            {rosterError && <p className="notice" role="alert">{rosterError}</p>}
+            {missing && <p role="status">{rows.find(row => row.device.id === expanded)?.device.name || expanded} is offline.</p>}
+            {retry && (missing || (expanded === null && (rosterError || !online))) && <button className="button-secondary" onClick={retry}>Reconnect</button>}
+            {devices.map(device => <DeviceDetails retry={retry} key={device.id} device={device} current={current}
               connection={!online ? "Offline" : rosterError ? "Unknown" : "Online"}
               expanded={expanded === device.id} toggle={() => expand(expanded === device.id ? null : device.id)}
               start={() => { close(); start(device.id); }}
@@ -116,12 +140,12 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
               visit={row => { close(); visit(row); }}
               open={next => {
                 if (next === "Host controls") setTarget(device.id);
-                else setUsageDevice(device.id);
+                else { setUsageDevice(device.id); setUsageProvider(device.id === current ? defaultProvider : undefined); }
                 open(next);
               }} />)}
           </>}
           {panel === "New conversations" && <NewConversationDefaults devices={devices} current={current}
-            defaults={defaults} save={next => { save(next); close(); }} />}
+            defaults={defaults} save={save} rows={rows} done={close} />}
           {panel === "Display & alerts" && <>
             <label>Theme<select value={display.contrast ? "Contrast" : "Tomorrow"}
               onChange={event => setDisplay({ ...display, contrast: event.target.value === "Contrast" })}>
@@ -147,17 +171,20 @@ export function ControlCentre({ devices, current, onRecovered, onOpen, onClosed,
           <button className="button-secondary" onClick={() => {
             save(initialDefaults); setDisplay({ contrast: false, large: false, motion: true }); setNotify(true); close();
           }}>Reset preferences</button></>}
-          <HostControls devices={devices} target={target} setTarget={setTarget} onRecovered={onRecovered}
+          <HostControls rows={rows} visit={row => { close(); visit(row); }} devices={devices} target={target} setTarget={setTarget} onRecovered={onRecovered}
             open={panel === "Host controls"} sending={sending} setSending={setSending} />
-          {panel === "Usage & limits" && (devices.length > 1 || usageDevice) && <label>Usage device
-            <select disabled={sending} value={usageDevice} onChange={event => setUsageDevice(event.target.value)}>
+          {panel === "Usage & limits" && <label className="centre-device-select">Usage device
+            <select disabled={sending} value={usageDevice} onChange={event => { setUsageDevice(event.target.value); setUsageProvider(event.target.value === current ? defaultProvider : undefined); }}>
               {!devices.some(d => d.id === usageDevice) && <option value={usageDevice} disabled>{usageDevice} (offline)</option>}
               {devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </label>}
+          {panel === "Usage & limits" && (!online || !usageHost) && <p role="status">
+            {usageHost?.name || usageDevice || "Hub"} is offline. {retry && <button className="button-secondary" onClick={retry}>Reconnect</button>}
+          </p>}
           <ApiContext.Provider value={usageApi}>
-            <UsageLimits key={usageDevice} defaultProvider={usageDevice === current ? defaultProvider : undefined}
-              open={panel === "Usage & limits"} setSending={setSending} />
+            <UsageLimits key={usageDevice} host={usageHost?.name ?? usageDevice} defaultProvider={usageProvider}
+              open={panel === "Usage & limits" && (sending || (online && !!usageHost))} setSending={setSending} />
           </ApiContext.Provider>
         </div>
       </dialog>, document.body)}

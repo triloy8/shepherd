@@ -8,12 +8,12 @@ export function describe(observation?: SwarmObservation) {
   return swarmStateLabels[state];
 }
 
-export function makeTeam(group: SwarmGroup, snapshot?: SwarmSnapshot) {
+function members(group: SwarmGroup, snapshot?: SwarmSnapshot) {
   const workers = group.members.map(member => {
     const observed = snapshot?.workers.find(w => w.threadId === member.threadId);
     const dispatch = observed?.latestDispatch;
     return {
-      member,
+      member, group,
       id: member.threadId,
       name: member.name,
       agent: member.role === "manager" ? "Manager" : observed?.conversation?.provider || "Worker",
@@ -22,10 +22,34 @@ export function makeTeam(group: SwarmGroup, snapshot?: SwarmSnapshot) {
       pending: !!observed?.pendingApprovals || dispatch?.state === "needs-attention" || observed?.state === "needs-attention",
     };
   });
-  return { group, workers, status: describe(snapshot?.manager), pending: workers.filter(w => w.pending) };
+  return workers;
 }
 
-export type Team = ReturnType<typeof makeTeam>;
+type Source = ReturnType<typeof import("./use-swarms").useDeviceRosters>[number];
+
+export function teamsFor(source: Source, manager: string | null, history: boolean) {
+  const { state, device } = source;
+  const groups = state.groups ?? [];
+  const active = groups.filter(g => g.lifecycle === "active");
+  const owner = (id: string) => groups.find(g => g.members.some(m => m.threadId === id));
+  const roots = manager === null ? active.filter(g => !owner(g.managerThreadId))
+    : [active.find(g => g.managerThreadId === manager) ?? groups.filter(g => g.managerThreadId === manager).at(-1)].filter((g): g is SwarmGroup => !!g);
+  return roots.map(group => {
+    const children = group.members.filter(m => m.role === "manager" && (history || !m.retiredAt)).flatMap(m => {
+      const child = active.find(g => g.managerThreadId === m.threadId)
+        ?? (history ? groups.filter(g => g.managerThreadId === m.threadId).at(-1) : undefined);
+      return child ? [child] : [];
+    });
+    const branch = [group, ...children];
+    const workers = branch.flatMap(g => members(g, state.details.get(g.id)?.snapshot)).filter(w => history || !w.member.retiredAt);
+    const parent = owner(group.managerThreadId);
+    return {
+      source, group, branch, parent, workers, key: JSON.stringify([device.id, group.id]),
+      status: describe(state.details.get(group.id)?.snapshot?.manager), pending: workers.filter(w => w.pending),
+    };
+  });
+}
+export type Team = ReturnType<typeof teamsFor>[number];
 export type Worker = Team["workers"][number];
 export type PickAgent = (team: Team, worker?: Worker) => void;
 

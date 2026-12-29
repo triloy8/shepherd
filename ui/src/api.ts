@@ -76,7 +76,7 @@ export function apiFor(deviceId: string) {
     approvals: (id: string, signal?: AbortSignal) => request<WebApprovalsResponse>(`${conversationPath(id)}/approvals`, "GET", undefined, signal),
     send: (id: string, text: string, images: string[] = []) => request<WebMessageResponse>(`${conversationPath(id)}/messages`, "POST", { text, images }),
     interrupt: (id: string) => request(`${conversationPath(id)}/interrupt`, "POST", {}),
-    decide: (id: string, approvalId: string, decision: string, answers?: UserQuestionAnswers) => request(`${conversationPath(id)}/approvals/${encodeURIComponent(approvalId)}`, "POST", { decision, answers }),
+    decide: (id: string, approvalId: string, decision: string, answers?: UserQuestionAnswers, reason?: string) => request(`${conversationPath(id)}/approvals/${encodeURIComponent(approvalId)}`, "POST", { decision, answers, reason }),
     rename: (id: string, name: string) => request(`${conversationPath(id)}/rename`, "POST", { name }),
     archive: (id: string) => request(`${conversationPath(id)}/archive`, "POST", {}),
     fork: (id: string) => request<SurfaceConversation>(`${conversationPath(id)}/fork`, "POST", {}),

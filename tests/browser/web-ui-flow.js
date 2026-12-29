@@ -30,6 +30,7 @@ async (page) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Open conversations', exact: true }).click();
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await page.getByRole('button', { name: 'Start a conversation', exact: true }).click();
   await page.getByRole('button', { name: 'Create conversation', exact: true }).click();
   await page.getByText('Connected', { exact: true }).waitFor();
   await page.getByRole('textbox', { name: 'Message Shepherd' }).fill('A fresh conversation');

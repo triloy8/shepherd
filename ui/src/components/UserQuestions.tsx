@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { ApprovalRecord } from "../../../shared/protocol/approvals";
 import type { UserQuestionAnswers } from "../../../shared/protocol/user_questions";
 
-export type DecideQuestion = (id: string, decision: string, answers?: UserQuestionAnswers) => void | Promise<boolean>;
+export type DecideQuestion = (id: string, decision: string, answers?: UserQuestionAnswers, reason?: string) => void | Promise<boolean>;
 
 export function UserQuestions({ request, busy, decide }: { request: ApprovalRecord; busy: boolean; decide: DecideQuestion }) {
   const prefix = useId();

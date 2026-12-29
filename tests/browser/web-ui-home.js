@@ -5,11 +5,11 @@ async page => {
   page.on("pageerror", error => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.keyboard.press("Control+k");
-  const search = page.getByLabel("Search loaded conversations");
+  const search = page.getByRole("dialog").getByRole("textbox");
   await search.fill("missing thread");
-  await page.getByText("No matches in loaded conversations.").waitFor();
+  await page.getByText("No matching conversations.").waitFor();
   await search.fill("shePHerd");
-  await button("A new home for Shepherd").waitFor();
+  await page.getByRole("dialog").getByText("A new home for Shepherd").waitFor();
   await page.keyboard.press("Escape");
   await button("User · Control Centre").click();
   await page.getByRole("dialog").getByRole("button", { name: "Display" }).click();
@@ -23,7 +23,10 @@ async page => {
     await page.setViewportSize({ width, height: 800 });
     if (await page.locator(".home").evaluate(el => el.scrollWidth > el.clientWidth)) throw Error("Home overflow at " + width);
   }
-  await page.getByLabel("Task project").fill("~/workspace");
+  await button("Project").click();
+  await page.getByLabel("Repository or local path").fill("~/workspace");
+  await button("Use project").click();
+  if (await button("Project").innerText() !== "~/workspace") throw Error("Project selection lost");
   await page.getByLabel("New task", { exact: true }).fill("Keep this first message");
   await page.route("**/messages", route => route.abort());
   await button("Send new task").click();

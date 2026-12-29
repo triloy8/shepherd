@@ -46,6 +46,8 @@ async page => {
   await saveEffort();
   if (efforts.at(-1)?.mode !== 'default') throw Error('Model default was not a distinct action');
   await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Attach images', exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('button[aria-label="Attach images"]')?.disabled);
   await page.locator('input[type="file"]').setInputFiles('/tmp/shepherd-image-input-fixtures/only.png');
   await page.getByRole('button', { name: 'Remove only.png', exact: true }).waitFor();
@@ -57,6 +59,7 @@ async page => {
   await saveEffort();
   if (efforts.at(-1) !== null) throw Error('Could not clear effort on a model without effort controls');
   await dialog.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('button[aria-label="Attach images"]')?.disabled);
   if (await page.getByRole('button', { name: 'Send message', exact: true }).isEnabled()) throw Error('Existing unsupported image was sendable');
   await page.getByRole('textbox', { name: 'Message Shepherd' }).fill('kept draft');

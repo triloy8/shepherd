@@ -9,21 +9,24 @@ export type DeploymentResult = {
 
 export type DeploymentTarget =
   | { kind: "main" }
-  | { kind: "branch"; branch: string };
+  | { kind: "branch"; branch: string }
+  | { kind: "rollback"; checkout: string; commit: string };
 
 export const MAIN_DEPLOYMENT_TARGET: DeploymentTarget = { kind: "main" };
 
 export type DeploymentStatus = {
   deployedCommit: string;
+  rollbackCommit?: string;
   matchingRemoteRefs: string[];
   deploymentInProgress: boolean;
 };
 
-export function deploymentTargetBranch(target: DeploymentTarget): string {
+export function deploymentTargetBranch(target: Exclude<DeploymentTarget, { kind: "rollback" }>): string {
   return target.kind === "main" ? "main" : target.branch;
 }
 
 export function deploymentTargetLabel(target: DeploymentTarget): string {
+  if (target.kind === "rollback") return `rollback to ${target.commit}`;
   return `origin/${deploymentTargetBranch(target)}`;
 }
 
@@ -42,8 +45,10 @@ export class DeploymentService {
 
   async readStatus(): Promise<DeploymentStatus> {
     const deployedCommit = await this.operations.currentCommit();
+    const rollbackCommit = await this.operations.rollbackCommit?.(deployedCommit);
     return {
       deployedCommit,
+      ...(rollbackCommit ? { rollbackCommit } : {}),
       matchingRemoteRefs: await this.operations.matchingRemoteRefs(deployedCommit),
       deploymentInProgress: this.deploymentInProgress,
     };
@@ -63,8 +68,8 @@ export class DeploymentService {
   }
 
   private async performDeployment(target: DeploymentTarget): Promise<DeploymentResult> {
-    const branch = deploymentTargetBranch(target);
     if (target.kind === "branch") {
+      const branch = target.branch;
       try {
         await this.operations.checkBranch(branch);
       } catch {
@@ -77,7 +82,16 @@ export class DeploymentService {
     }
 
     const previousCommit = await this.operations.currentCommit();
-    const deployedCommit = await this.operations.fetchBranch(branch);
+    let deployedCommit: string;
+    if (target.kind === "rollback") {
+      const recorded = await this.operations.rollbackCommit?.(previousCommit);
+      if (!recorded || recorded !== target.commit || target.checkout !== previousCommit || recorded === previousCommit) {
+        throw new Error("Rollback target unavailable or changed. Refresh host status. Checkout unchanged.");
+      }
+      deployedCommit = recorded;
+    } else {
+      deployedCommit = await this.operations.fetchBranch(deploymentTargetBranch(target));
+    }
     const changed = previousCommit !== deployedCommit;
     if (this.serviceRole) {
       try {
@@ -91,6 +105,7 @@ export class DeploymentService {
 
     try {
       await this.operations.validate({ buildUi, supervised: Boolean(this.serviceRole) });
+      if (changed) await this.operations.recordDeployment?.(previousCommit, deployedCommit);
     } catch (error) {
       if (!changed) {
         throw new Error(`Deployment validation failed; the current commit was not changed.\n${message(error)}`);

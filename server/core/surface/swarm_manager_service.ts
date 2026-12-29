@@ -61,13 +61,22 @@ export class SwarmManagerService {
     if (!listed) throw new Error(`Model "${model}" is unavailable for provider "${provider}".`);
     if (listed.inputModalities?.includes("text") === false) throw new UnsupportedModelInputError(model, "text");
   }
+  /** Serialize scoped user actions with the manager's watch and dispatch sequence. */
+  async withManagerLock<T>(threadId: string, operation: () => Promise<T>): Promise<T> {
+    if (this.managing.has(threadId)) throw new Error("Another manager operation is running. Retry when it finishes.");
+    this.managing.add(threadId);
+    try { return await operation(); }
+    finally { this.managing.delete(threadId); }
+  }
   async manage(params: DynamicToolCallParams): Promise<unknown> {
     if (!this.options.isAvailable()) throw new Error("Host is stopping.");
-    let group = this.groups.list().find(g => g.managerThreadId === params.threadId && g.lifecycle === "active");
+    const group = this.groups.list().find(g => g.managerThreadId === params.threadId && g.lifecycle === "active");
     const conversation = this.options.managerConversation(params.threadId);
     if (!conversation || !params.turnId || this.options.ingress.getThreadState(params.threadId).activeTurnId !== params.turnId) throw new Error("Only this swarm's active manager turn may manage its workers.");
-    if (this.managing.has(params.threadId)) throw new Error("Another manager operation is running. Retry when it finishes.");
-    this.managing.add(params.threadId);
+    return this.withManagerLock(params.threadId, () => this.runManagerAction(params, conversation, group));
+  }
+
+  private async runManagerAction(params: DynamicToolCallParams, conversation: SurfaceConversation, group?: SwarmGroup): Promise<unknown> {
     try {
       const data = params.arguments;
       if (!data || typeof data !== "object" || Array.isArray(data) || JSON.stringify(data).length > 16_384) throw new Error("Invalid swarm tool arguments.");
@@ -198,7 +207,7 @@ export class SwarmManagerService {
       const turnId = this.options.ingress.getThreadState(threadId).activeTurnId;
       if (turnId) await this.options.interrupt(threadId, turnId);
       return { threadId, interrupted: Boolean(turnId) };
-    } finally { this.managing.delete(params.threadId); if (group) this.options.onChange(group.id); }
+    } finally { if (group) this.options.onChange(group.id); }
   }
 
   private async reportTurn(member: SwarmGroup["members"][number], turnId: string) {

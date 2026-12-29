@@ -340,3 +340,64 @@ test("worker rollback uses only the deployment port and never requests UI work",
   ]);
   expect(service.isDeploymentInProgress()).toBe(false);
 });
+
+test("rollback revalidates the recorded pair without fetching and restores the current revision on failure", async () => {
+  const events: string[] = [];
+  let checkout = "current";
+  let fail = true;
+  const service = new DeploymentService({
+    async checkBranch() { throw Error("unexpected branch"); },
+    async hasLocalChanges() { return false; },
+    async currentCommit() { return checkout; },
+    async matchingRemoteRefs() { return []; },
+    async rollbackCommit(commit) { return commit === "current" ? "previous" : null; },
+    async recordDeployment(before, after) { events.push("record " + before + " " + after); },
+    async fetchBranch() { throw Error("unexpected fetch"); },
+    async checkServiceSupport(commit) { events.push("support " + commit); },
+    async requiresUiBuild() { return true; },
+    async checkout(commit) { events.push("checkout " + commit); checkout = commit; },
+    async validate({ buildUi, supervised }) {
+      events.push("validate " + buildUi + " " + supervised);
+      if (fail) throw Error("validation failed");
+    },
+    async rebuild(buildUi) { events.push("rebuild " + buildUi); },
+  }, "hub");
+  const target = { kind: "rollback", checkout: "current", commit: "previous" } as const;
+  expect((await service.readStatus()).rollbackCommit).toBe("previous");
+  await expect(service.deploy({ ...target, checkout: "stale" })).rejects.toThrow("unavailable or changed");
+  await expect(service.deploy({ ...target, commit: "arbitrary" })).rejects.toThrow("unavailable or changed");
+  expect(events).toEqual([]);
+  await expect(service.deploy(target)).rejects.toThrow("restored current");
+  expect(events.splice(0)).toEqual(["support previous", "checkout previous", "validate true true", "checkout current", "rebuild true"]);
+  fail = false;
+  expect((await service.deploy(target)).deployedCommit).toBe("previous");
+  expect(events).toEqual(["support previous", "checkout previous", "validate true true", "record current previous"]);
+  await expect(service.deploy(target)).rejects.toThrow("unavailable or changed");
+});
+
+test("only the running revision is retained for rollback across service instances", async () => {
+  const projectDir = mkdtempSync(path.join(tmpdir(), "shepherd-rollback-"));
+  const metadata = path.join(projectDir, ".git");
+  const boot = "1".repeat(40), next = "2".repeat(40);
+  const local = () => new LocalDeployment({ projectDir, runCommand: async (_, args) => {
+    expect(args).toEqual(["rev-parse", "--verify", boot + "^{commit}"]);
+    return { stdout: boot, stderr: "" };
+  } });
+  try {
+    mkdirSync(path.join(metadata, "objects"), { recursive: true });
+    mkdirSync(path.join(metadata, "refs"));
+    writeFileSync(path.join(metadata, "HEAD"), boot + "\n");
+    const initial = local();
+    expect(await initial.runningCommit()).toBe(boot);
+    await initial.recordDeployment(boot, next);
+    writeFileSync(path.join(metadata, "HEAD"), next + "\n");
+    const restarted = local();
+    expect(await restarted.runningCommit()).toBe(next);
+    expect(await restarted.rollbackCommit(next)).toBe(boot);
+    expect(await restarted.rollbackCommit(boot)).toBeNull();
+    await restarted.recordDeployment(boot, next);
+    expect(await restarted.rollbackCommit(next)).toBeNull();
+    writeFileSync(path.join(metadata, "shepherd-rollback"), "invalid");
+    expect(await restarted.rollbackCommit(next)).toBeNull();
+  } finally { rmSync(projectDir, { recursive: true, force: true }); }
+});

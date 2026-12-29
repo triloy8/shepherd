@@ -66,11 +66,12 @@ export function ConversationSkills({ id, disabled, configSupported = true }: { i
     {data && <div className="space-y-3">
       <p className="break-all text-xs text-muted">Workspace: {data.workspacePath}</p>
       {data.errors.map((error, index) => <p key={`${error.path}:${index}`} role="alert" className="notice break-words">{error.path}: {error.message}</p>)}
-      {data.skills.filter(matches).map((skill) => <article key={skill.path} className="space-y-2 rounded-xl bg-canvas p-4" aria-label={`${skill.name} (${skill.scope})`}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="flex items-center gap-2 break-all text-sm font-medium"><Wand2 className="shrink-0 text-accent" size={16} />{skill.name}</h4><span className="text-xs text-muted">{skill.scope} · {skill.enabled ? "Enabled" : "Disabled"}</span></div>
+      {data.skills.filter(matches).map((skill) => <article key={skill.path} className="skill-option space-y-2" aria-label={`${skill.name} (${skill.scope})`}>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="flex items-center gap-2 break-all text-sm font-medium"><Wand2 className="shrink-0 text-accent" size={16} />{skill.name}</h4><span className="mr-auto text-xs text-muted">{skill.scope} · {skill.enabled ? "Enabled" : "Disabled"}</span>
+          <button className="button-secondary" aria-label={`${skill.enabled ? "Disable" : "Enable"} ${skill.name} (${skill.scope})`} disabled={disabled || busy || !configSupported} onClick={() => void change(skill.path, !skill.enabled)}>{skill.enabled ? "Disable" : "Enable"}</button>
+        </div>
         <p className="break-words text-xs text-muted">{skill.description}</p>
         <details className="text-xs text-muted"><summary className="cursor-pointer">Skill path</summary><p className="mt-2 break-all">{skill.path}</p></details>
-        <button className="button-secondary" aria-label={`${skill.enabled ? "Disable" : "Enable"} ${skill.name} (${skill.scope})`} disabled={disabled || busy || !configSupported} onClick={() => void change(skill.path, !skill.enabled)}>{skill.enabled ? "Disable" : "Enable"}</button>
       </article>)}
     </div>}
   </section>;

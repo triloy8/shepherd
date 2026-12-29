@@ -1,18 +1,19 @@
 async page => {
   await page.setViewportSize({ width: 320, height: 900 });
   await page.getByRole('button', { name: 'Open conversations' }).click();
-  await page.locator('button.new-conversation').click();
+  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await page.getByRole('button', { name: 'Start a conversation', exact: true }).click();
   const newDialog = page.getByRole('dialog');
   await newDialog.getByLabel('Project', { exact: true }).fill('owner/mobile-overflow');
   await newDialog.getByRole('button', { name: 'Create conversation', exact: true }).click();
-  await page.getByRole('button', { name: 'Swarm · 0', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Conversation menu', exact: true }).waitFor();
   const composer = page.getByRole('textbox', { name: 'Message Shepherd' });
   await composer.fill('Review the inbox with a small team.');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await page.getByText('Connected', { exact: true }).waitFor();
   await composer.fill('Yes, use that team.');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
-  await page.getByRole('button', { name: 'Swarm · 3', exact: true }).waitFor();
+  await page.locator('.inline-team').filter({ hasText: '3 workers' }).waitFor();
   const ready = await page.waitForFunction(async () => {
     const response = await fetch('/api/swarms');
     const groups = (await response.json()).groups;
@@ -29,7 +30,7 @@ async page => {
   }, { id: group.id, revision: group.revision, assignment });
   if (add.status !== 201) throw new Error(JSON.stringify(add));
   await page.waitForTimeout(500);
-  await page.getByRole('button', { name: /Swarm · 4/ }).click();
+  await page.locator('.inline-team').filter({ hasText: '4 workers' }).click();
   await page.getByRole('dialog', { name: 'Swarm', exact: true }).getByRole('button').filter({ hasText: 'LongAssignment3' }).click();
   const worker = page.getByRole('dialog', { name: 'LongAssignment3', exact: true });
   await worker.waitFor();

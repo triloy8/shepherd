@@ -13,6 +13,7 @@ async page => {
   await page.reload();
   await page.getByRole('button', { name: 'A new home for Shepherd', exact: true }).click();
   await page.getByText('Connected', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
   const attach = page.getByRole('button', { name: 'Attach images', exact: true });
   await page.waitForFunction(() => document.querySelector('button[aria-label="Attach images"]')?.disabled);
   await page.getByRole('button', { name: 'Model and effort', exact: true }).click();

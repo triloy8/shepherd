@@ -13,6 +13,7 @@ async (page) => {
   };
   await sidebar();
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await page.getByRole('button', { name: 'Start a conversation', exact: true }).click();
   const project = page.locator('dialog[open]');
   await project.getByLabel('Agent', { exact: true }).selectOption('claude');
   await project.getByLabel('Project', { exact: true }).fill('~');
@@ -42,13 +43,13 @@ async (page) => {
   await page.getByRole('button', { name: 'Usage & limits', exact: true }).click();
   const usage = page.getByRole('dialog', { name: 'Usage & limits' });
   await usage.getByText('37% used', { exact: true }).waitFor();
-  if (await usage.getByRole('combobox').inputValue() !== 'claude') throw Error('Usage did not open on conversation provider');
+  if (await usage.getByRole('button', { name: 'Claude', exact: true }).getAttribute('aria-pressed') !== 'true') throw Error('Usage did not open on conversation provider');
   if (await usage.getByRole('region', { name: 'Banked resets' }).count()) throw Error('Unsupported reset controls shown');
   await page.screenshot({ path: '.playwright-cli/provider-interface-mobile-usage.png', fullPage: true });
-  await usage.getByRole('combobox').selectOption('codex');
+  await usage.getByRole('button', { name: 'Codex', exact: true }).click();
   await usage.getByText('25% used', { exact: true }).waitFor();
   await usage.getByRole('button', { name: 'Use available reset', exact: true }).waitFor();
-  await usage.getByRole('combobox').selectOption('claude');
+  await usage.getByRole('button', { name: 'Claude', exact: true }).click();
   await usage.getByText('37% used', { exact: true }).waitFor();
   await usage.getByRole('button', { name: 'Close usage & limits', exact: true }).click();
   if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Mobile overflow');

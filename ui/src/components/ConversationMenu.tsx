@@ -1,100 +1,144 @@
+import { Activity, type ConversationRow } from "../catalog";
 import type { ProviderCapabilities } from "../../../shared/protocol/provider_capabilities";
-import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
 import { LocalErrorBoundary } from "./LocalErrorBoundary";
-import { Archive, ChevronDown, GitFork, Info, LogOut, Pencil, Shrink, Wand2, X } from "../icons";
-import { Icon } from "./Icon";
-import { SwarmPanel } from "../swarm/SwarmPanel";
+import { Archive, ChevronDown, ChevronRight, GitFork, Info, LogOut, Pencil, Shrink, Wand2, X } from "../icons";
+import Ellipsis from "lucide-react/dist/esm/icons/ellipsis.js";
+import Network from "lucide-react/dist/esm/icons/network.js";
+import Radio from "lucide-react/dist/esm/icons/radio.js";
+import { createPortal } from "react-dom";
+import type { WebSettingsResponse } from "../../../shared/protocol/web";
+import "../Transcript.css";
 import { useApi, explainError } from "../api";
 
 const ConversationActions = lazy(() => import("./ConversationActions").then((module) => ({ default: module.ConversationActions })));
 const ConversationSkills = lazy(() => import("./ConversationSkills").then((module) => ({ default: module.ConversationSkills })));
 
-export function ConversationMenu({ conversation, title, status, disabled, active, detaching, capabilities, onHistoryChange, onRename, onArchive, onFork, onDetach }: {
+// Only forks created in this tab have known ancestry. SurfaceConversation has no parent field.
+function sourceKey(device: string, thread: string) {
+  return "shepherd.fork." + JSON.stringify([device, thread]);
+}
+
+export function ConversationMenu({ conversation, host, row, metaTarget, onSwarm, title, status, disabled, active, detaching, capabilities, onHistoryChange, onRename, onArchive, onFork, onDetach }: {
+  host: string; row?: ConversationRow; metaTarget?: HTMLElement | null; onSwarm: () => void;
   capabilities: ProviderCapabilities | null;
   conversation: SurfaceConversation; title: string; status: string; disabled: boolean; active: boolean; detaching: boolean;
   onHistoryChange: () => Promise<void>; onRename: (name: string) => void; onArchive: () => void;
   onFork: (conversation: SurfaceConversation) => void; onDetach: () => void;
 }) {
   const api = useApi();
-  const [open, setOpen] = useState(false);
-  const [panel, setPanel] = useState<"details" | "skills" | "rename" | "archive" | "compact" | null>(null);
+  const [panel, setPanel] = useState<"menu" | "details" | "skills" | "rename" | "archive" | "compact" | null>(null);
+  const [settings, setSettings] = useState<WebSettingsResponse | null>(null);
   const [forking, setForking] = useState(false);
   const [forkError, setForkError] = useState<string | null>(null);
   const forkLock = useRef(false);
-  const titleTrigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
+  const [source] = useState(() => {
+    try { return sessionStorage.getItem(sourceKey(api.deviceId, conversation.threadId)); }
+    catch { return null; }
+  });
   const firstFocus = useRef<"first" | "last">("first");
-  const statusTrigger = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const details = useRef<HTMLDialogElement>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
   const skills = useRef<HTMLDialogElement>(null);
-  function close(focus = false) { setOpen(false); if (focus) trigger.current?.focus(); }
-  function show(next: typeof panel) { returnFocus.current = document.activeElement === statusTrigger.current ? statusTrigger.current : document.activeElement === titleTrigger.current ? titleTrigger.current : trigger.current; close(); setPanel(next); }
   function closePanel() { setPanel(null); }
+  function show(next: typeof panel, origin?: HTMLButtonElement) {
+    if (origin) returnFocus.current = origin;
+    setPanel(next);
+  }
+  useEffect(() => api.observeSettings(conversation.id, setSettings), [api, conversation.id]);
   useEffect(() => {
-    if (panel === "details") details.current?.showModal(); else details.current?.close();
-    if (panel === "skills") skills.current?.showModal(); else skills.current?.close();
+    if (panel === "menu" || panel === "details") {
+      const dialog = sheet.current!;
+      dialog.showModal();
+      if (panel === "menu") {
+        const items = dialog.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled');
+        items[firstFocus.current === "last" ? items.length - 1 : 0]?.focus();
+        firstFocus.current = "first";
+      }
+    }
+    if (panel === "skills") skills.current?.showModal();
     if (panel === null) { returnFocus.current?.focus(); returnFocus.current = null; }
-  }, [panel, conversation.id]);
-  useEffect(() => {
-    if (!open) return;
-    const items = [...menu.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-    (firstFocus.current === "last" ? items.at(-1) : items[0])?.focus();
-    const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) close(); };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+  }, [panel]);
+  const model = settings?.model.pendingModel ?? settings?.model.currentModel ?? settings?.effort.model;
+  const effort = settings?.effort.pendingEffort ?? settings?.effort.currentEffort ?? settings?.effort.defaultEffort;
+  const facts = {
+    Connection: status, Host: host, Project: conversation.project, Agent: conversation.provider,
+    Model: model, Effort: effort, "Conversation ID": conversation.threadId, Source: source,
+  };
   async function fork() {
     if (forkLock.current || disabled || active || !capabilities?.fork) return;
     forkLock.current = true; setForking(true); setForkError(null);
-    try { onFork(await api.fork(conversation.id)); close(); }
+    try {
+      const child = await api.fork(conversation.id);
+      try { sessionStorage.setItem(sourceKey(api.deviceId, child.threadId), conversation.threadId); }
+      catch { /* Storage is optional. The fork itself succeeded. */ }
+      closePanel();
+      onFork(child);
+    }
     catch (error) { setForkError(`${explainError(error)} If the connection dropped, the fork may have succeeded. Refresh the conversation list before retrying.`); }
     finally { forkLock.current = false; setForking(false); }
   }
+  const connection = <span role="status" aria-label={status} aria-live="polite" className={metaTarget ? undefined : "sr-only"}>{status}</span>;
   return <>
-    <div className="min-w-0 flex-1"><h1 aria-label={title} className="min-w-0 text-sm font-medium"><button ref={titleTrigger} className="conversation-title max-sm:px-1" title={`${title} — Rename conversation`} aria-label="Rename conversation" disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}><span className="truncate">{title}</span><ChevronDown size={14} /></button></h1></div>
-    <div className="conversation-header-actions flex shrink-0 items-center gap-1 sm:gap-2">
-      <div role="status" aria-label={status} aria-live="polite" className="shrink-0">
-        <button ref={statusTrigger} className="icon-button max-sm:w-4" aria-label={`Connection details: ${status}`} title={status} onClick={() => show("details")}>
-          <span aria-hidden="true" className={`status-dot max-sm:size-2 ${status === "Working" ? "working-dot" : status === "Connected" ? "" : "status-dot-muted"}`} />
-          <span className="sr-only">{status}</span>
-        </button>
+    <h1 className="min-w-0 flex-1" aria-label={title}>
+      <button className="conversation-title" title={title} aria-label="Conversation details" aria-haspopup="dialog" onClick={event => show("details", event.currentTarget)}>
+        <span className="truncate">{title}</span><ChevronDown size={14} />
+      </button>
+    </h1>
+    <button className="icon-button" aria-label="Conversation menu" aria-haspopup="dialog" aria-expanded={panel === "menu"}
+      onClick={event => show("menu", event.currentTarget)}
+      onKeyDown={event => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        firstFocus.current = event.key === "ArrowUp" ? "last" : "first";
+        show("menu", event.currentTarget);
+      }}>
+      <Ellipsis size={18} />
+    </button>
+    {metaTarget ? createPortal(<div className="conversation-meta">
+      <button aria-haspopup="dialog" title={host + " / " + conversation.project} onClick={event => show("details", event.currentTarget)}>
+        <Radio size={15} /><span className="truncate">{host} / {conversation.project}</span><ChevronRight size={15} />
+      </button>
+      {row?.activity && (status === "Connected" || status === "Working" || status === "Waiting for your answer")
+        ? <><Activity row={row} /><span className="sr-only">{connection}</span></> : connection}
+    </div>, metaTarget) : connection}
+    {(panel === "menu" || panel === "details") && <dialog key={panel} ref={sheet} className="conversation-sheet project-dialog" aria-labelledby="conversation-sheet-title"
+      onCancel={closePanel} onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closePanel();
+      }}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="conversation-sheet-title">{panel === "menu" ? "Options" : "Conversation details"}</h2>
+        <button className="icon-button" aria-label={panel === "menu" ? "Close conversation options" : "Close conversation details"} onClick={closePanel}><X size={18} /></button>
       </div>
-      <div ref={root} className="shrink-0 sm:relative">
-        <button ref={trigger} className="icon-button max-sm:w-[22px]" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} onClick={() => { firstFocus.current = "first"; setOpen(!open); }}
-          onKeyDown={(event) => { if (["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); firstFocus.current = event.key === "ArrowUp" ? "last" : "first"; setOpen(true); } }}>
-          <Icon name="more" className="max-sm:size-5!" />
-        </button>
-        {open && <div ref={menu} id={menuId} role="menu" aria-label="Conversation options" className="conversation-menu conversation-options" onKeyDown={(event) => {
-          if (event.key === "Escape") { event.preventDefault(); close(true); return; }
-          if (event.key === "Tab") { close(true); return; }
-          const items = [...menu.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+      {panel === "menu" ? <>
+        <div role="menu" aria-label="Conversation options" className="conversation-events" onKeyDown={event => {
+          const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled")];
           const index = items.indexOf(document.activeElement as HTMLButtonElement);
           const next = event.key === "ArrowDown" ? (index + 1) % items.length : event.key === "ArrowUp" ? (index - 1 + items.length) % items.length : event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : null;
           if (next !== null) { event.preventDefault(); items[next]?.focus(); }
         }}>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || forking || !capabilities?.skills} title={!capabilities?.skills ? "Skill controls are unavailable for this agent" : undefined} onClick={() => show("skills")}><Wand2 size={18} /><span>Skills</span></button>
-          <button role="menuitem" tabIndex={-1} onClick={() => show("details")}><Info size={18} />Details</button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}><Pencil size={18} />Rename</button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.fork} title={!capabilities?.fork ? "Fork is unavailable for this agent" : undefined} onClick={() => void fork()}><GitFork size={18} /><span>{forking ? "Forking conversation…" : "Fork conversation"}</span></button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => show("compact")}><Shrink size={18} /><span>Compact conversation</span></button>
-          <div role="separator" className="my-1 border-t border-line" />
-          <button role="menuitem" tabIndex={-1} disabled={detaching || forking} onClick={() => { close(); onDetach(); }}><LogOut size={18} /><span>Detach conversation<span className="mt-0.5 block text-[11px] text-dim">Keep agent work running</span></span></button>
-          <button role="menuitem" tabIndex={-1} disabled={disabled || active || forking || !capabilities?.archive} onClick={() => show("archive")}><Archive size={18} /><span>Archive conversation</span></button>
-          {forkError && <p role="alert" className="notice mt-2">{forkError}</p>}
-        </div>}
-      </div>
-      <SwarmPanel key={conversation.threadId} conversation={conversation} />
-    </div>
-    <dialog ref={details} className="conversation-sheet project-dialog settings-dialog" aria-labelledby="conversation-details-title" onCancel={closePanel} onClose={() => { if (panel === "details") closePanel(); }}>
-      <div className="mb-5 flex items-center justify-between gap-3"><h2 id="conversation-details-title" className="text-lg font-medium">Conversation details</h2><button className="icon-button" aria-label="Close conversation details" onClick={closePanel}><X size={18} /></button></div>
-      <p className="mb-5 break-words text-sm font-medium">{title}</p>
-      <dl className="conversation-details"><div><dt className="mb-1 text-xs text-dim">Connection</dt><dd>{panel === "details" ? status : null}</dd></div><div><dt className="mb-1 text-xs text-dim">Project</dt><dd className="break-all">{conversation.project}</dd></div><div><dt className="mb-1 text-xs text-dim">Conversation ID</dt><dd className="break-all font-mono text-xs">{conversation.threadId}</dd></div></dl>
-    </dialog>
+          <button role="menuitem" onClick={() => show("details")}><Info />Details<ChevronRight className="ml-auto" /></button>
+          <button role="menuitem" disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}><Pencil />Rename</button>
+          <button role="menuitem" disabled={disabled || forking || !capabilities?.skills} title={!capabilities?.skills ? "Skill controls are unavailable for this agent" : undefined} onClick={() => show("skills")}><Wand2 />Skills</button>
+          <button role="menuitem" onClick={() => { closePanel(); onSwarm(); }}><Network />{row?.workers === undefined ? "Start swarm" : "View swarm"}</button>
+          <button role="menuitem" disabled={disabled || active || forking || !capabilities?.fork} title={!capabilities?.fork ? "Fork is unavailable for this agent" : undefined} onClick={() => void fork()}><GitFork />{forking ? "Forking conversation…" : "Fork conversation"}</button>
+          <button role="menuitem" disabled={disabled || active || forking || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => show("compact")}><Shrink />Compact conversation</button>
+          <button role="menuitem" disabled={detaching || forking} onClick={() => { closePanel(); onDetach(); }}><LogOut />Detach conversation</button>
+          <button role="menuitem" disabled={disabled || active || forking || !capabilities?.archive} onClick={() => show("archive")}><Archive />Archive conversation</button>
+        </div>
+        <p className="mt-3 text-[13px] text-muted">Detach keeps work running. Reopen from the sidebar.{active && " Finish or stop outstanding work before forking, compacting or archiving."}</p>
+        {forkError && <p role="alert" className="notice mt-2">{forkError}</p>}
+      </> : <>
+        <h3 className="my-3 text-base font-medium [overflow-wrap:anywhere]">{title}</h3>
+        <dl className="conversation-details">{Object.entries(facts).map(([label, value]) => value && <div key={label}>
+          <dt className="shrink-0 text-muted">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd>
+        </div>)}</dl>
+        <button className="conversation-options-link" onClick={() => show("menu")}>Conversation options<ChevronRight size={18} /></button>
+      </>}
+    </dialog>}
     {(panel === "rename" || panel === "archive" || panel === "compact") &&
       <LocalErrorBoundary key={`${conversation.id}:${panel}`} label="Conversation actions" onClose={closePanel}>
         <Suspense fallback={null}><ConversationActions action={panel} conversation={conversation} title={title} disabled={disabled} active={active} onOpenChange={(value) => { if (!value) closePanel(); }} onHistoryChange={onHistoryChange} onRename={onRename} onArchive={onArchive} /></Suspense>

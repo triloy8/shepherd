@@ -1,4 +1,4 @@
-import type { ListedConversation } from "../../shared/protocol/web";
+import type { ListedConversation, WebConversationsResponse, WebThreadsResponse } from "../../shared/protocol/web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../shared/protocol/conversation";
 import type { StoredThreadSummary } from "../../shared/protocol/requests";
@@ -11,6 +11,9 @@ export type Catalog = {
   device: Device;
   threads: StoredThreadSummary[];
   handles: ListedConversation[];
+  detached?: WebConversationsResponse["detached"];
+  previews?: WebThreadsResponse["previews"];
+  offline?: boolean;
   cursor: string | null;
   error?: string;
   unavailableProviders?: string[];
@@ -51,9 +54,10 @@ export async function fetchCatalog(device: Device, archived: boolean, signal: Ab
   }
   const [stored, handles] = await Promise.all([
     loadThreads(),
-    previous || archived ? Promise.resolve({ conversations: previous?.handles ?? [] }) : client.conversations(signal),
+    previous || archived ? Promise.resolve<WebConversationsResponse>({ conversations: previous?.handles ?? [], detached: previous?.detached }) : client.conversations(signal),
   ]);
-  return { device, threads: [...threads.values()], handles: handles.conversations, cursor: stored.nextCursor,
+  return { device, threads: [...threads.values()], handles: handles.conversations ?? [], cursor: stored.nextCursor,
+    detached: handles.detached, previews: archived ? [...previous?.previews ?? [], ...stored.previews ?? []] : undefined,
     unavailableProviders: stored.unavailableProviders,
     error: stored.unavailableProviders?.length ? "Unavailable agents: " + stored.unavailableProviders.join(", ") : undefined };
 }
@@ -61,7 +65,7 @@ export async function fetchCatalog(device: Device, archived: boolean, signal: Ab
 export function catalogFailure(device: Device, previous: Catalog | undefined, error: unknown): Catalog {
   const transient = !(error instanceof ApiError) || error.status >= 500 || error.status === 408 || error.status === 429;
   const cached = transient && previous?.device.id === device.id ? previous : undefined;
-  return { threads: [], handles: [], cursor: null, ...cached, device,
+  return { threads: [], handles: [], cursor: null, ...cached, device, offline: transient,
     error: explainError(error) + (cached?.threads.length || cached?.handles.length ? " Showing previous results." : "") };
 }
 
@@ -97,6 +101,7 @@ export function whileAvailable(start: () => () => void) {
 }
 
 export function useFleet() {
+  const [retry, setRetry] = useState(0);
   const [devices, setDevices] = useState([host]);
   const [rosterError, setRosterError] = useState("");
   const unavailable = useRef(false);
@@ -136,21 +141,65 @@ export function useFleet() {
       if (!unsupported) void poll();
       return () => { controller.abort(); clearTimeout(timer); };
     });
-  }, []);
+  }, [retry]);
 
   const [archived, setArchived] = useState(false);
-  const [pages, setPages] = useState<Catalog[]>([]);
+  const [livePages, setLivePages] = useState<Catalog[]>([]);
+  const [archives, setArchives] = useState<Catalog[]>([]);
+  const pages = archived ? archives : livePages;
+  const setPages = archived ? setArchives : setLivePages;
   const [pending, setPending] = useState<"refresh" | "more" | null>("refresh");
-  const expanded = useRef(false);
+  const expanded = useRef({ live: false, archive: false });
+  const view = archived ? "archive" : "live";
+  const version = useRef(0);
+  const previousRoster = useRef(devices);
   const running = useRef<AbortController | null>(null);
   const currentRefresh = useRef<((more?: Catalog[]) => Promise<void>) | null>(null);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+  const retryFleet = () => { unavailable.current = true; setRetry(n => n + 1); };
+  // Poll the inexpensive runtime projection even after a history page was expanded.
+  // Never replace a newer catalog, resurrect a detached handle or mix device identities.
+  useEffect(() => whileAvailable(() => {
+    const controller = new AbortController();
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    async function read(device: Device) {
+      const current = version.current;
+      let delay = 4000;
+      try {
+        const data = await apiFor(device.id).conversations(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]));
+        if (!Array.isArray(data.conversations)) throw new Error("Missing conversation list");
+        if (controller.signal.aborted || current !== version.current || running.current) return;
+        setLivePages(list => list.map(page => {
+          if (page.device.id !== device.id) return page;
+          if (!page.offline && JSON.stringify([page.handles, page.detached]) === JSON.stringify([data.conversations, data.detached])) return page;
+          return { ...page, handles: data.conversations, detached: data.detached, offline: false };
+        }));
+      } catch (error) {
+        if (controller.signal.aborted || current !== version.current || running.current) return;
+        if (isFleetUnavailable(error)) retryDiscovery();
+        delay = 10000;
+        setLivePages(list => list.map(page => page.device.id === device.id ? { ...page, offline: true } : page));
+      } finally {
+        if (!controller.signal.aborted) timers.set(device.id, setTimeout(() => read(device), delay));
+      }
+    }
+    for (const device of devices) timers.set(device.id, setTimeout(() => read(device), 4000));
+    return () => { controller.abort(); for (const id of timers.values()) clearTimeout(id); };
+  }), [devices]);
   const refresh = useCallback(async (more?: Catalog[]) => {
     // Completed actions can still hold a callback from a previous view or roster.
     if (currentRefresh.current !== refresh || !canPoll()) return;
     running.current?.abort();
     const controller = new AbortController();
+    version.current++;
     running.current = controller;
-    expanded.current = !!more;
+    expanded.current[view] = !!more;
     setPending(more ? "more" : "refresh");
     await Promise.all(devices.map(async device => {
       const prior = more?.find(page => page.device.id === device.id);
@@ -174,15 +223,23 @@ export function useFleet() {
     if (!controller.signal.aborted) { running.current = null; setPending(null); }
   }, [devices, archived]);
   const recent = useCallback(() => {
-    if (!expanded.current && !running.current) void refresh();
+    if (!expanded.current[view] && !running.current) void refresh();
   }, [refresh]);
   useEffect(() => {
-    expanded.current = false;
+    if (previousRoster.current !== devices) {
+      previousRoster.current = devices;
+      expanded.current = { live: false, archive: false };
+    }
     if (!canPoll()) setPending(null);
-    setPages(current => current.filter(p => devices.some(d => d.id === p.device.id)));
+    const connected = (p: Catalog) => devices.some(d => d.id === p.device.id);
+    setLivePages(current => current.filter(connected));
+    setArchives(current => current.filter(connected));
     return whileAvailable(() => {
       currentRefresh.current = refresh;
-      recent();
+      if (expanded.current[view]) {
+        // Keep loaded pages and their scroll anchor across view changes.
+        setPending(null);
+      } else recent();
       const timer = setInterval(recent, 30000);
       window.addEventListener("focus", recent);
       return () => {
@@ -197,8 +254,8 @@ export function useFleet() {
   }, [recent, refresh, devices]);
   // Attaching a stored thread changes its handle, not the catalog or its cursor.
   function attached(deviceId: string, handle: SurfaceConversation) {
-    if (archived) return;
-    setPages(current => current.map(page => {
+    version.current++;
+    setLivePages(current => current.map(page => {
       if (page.device.id !== deviceId || !page.threads.some(t => !t.archived && t.threadId === handle.threadId)) return page;
       return { ...page, handles: [...page.handles.filter(h => h.threadId !== handle.threadId), handle] };
     }));
@@ -206,7 +263,11 @@ export function useFleet() {
   function changeView(next: boolean) {
     if (archived === next) { void refresh(); return; }
     running.current?.abort();
-    setPages([]); setArchived(next);
+    running.current = null;
+    setArchived(next);
   }
-  return { devices, pages, archived, changeView, recent, refresh, attached, pending, rosterError };
+  function invalidateHistory() {
+    expanded.current = { archive: false, live: false };
+  }
+  return { devices, pages, livePages, archives, retryFleet, online, invalidateHistory, archived, changeView, recent, refresh, attached, pending, rosterError };
 }

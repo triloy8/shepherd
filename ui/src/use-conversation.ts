@@ -245,7 +245,7 @@ export function useConversation(conversation: SurfaceConversation | null) {
   return { capabilities: selected ? capabilities : null, modelCapabilities: selected && capabilities?.modelCatalog ? (chat.activeTurnId ? modelCapabilities?.current : modelCapabilities?.next) ?? null : null, chat: selected ? chat : emptyChat(), approvals: selected ? approvals : [], connection: selected ? connection : "connecting" as Connection,
     error: selected ? error ?? syncError ?? olderError : null, busy: selected && busy, historyCursor: selected ? historyCursor : null, loadingHistory: selected && loadingHistory, send, loadOlder,
     interrupt: () => action((id) => api.interrupt(id)),
-    decide: (approvalId: string, decision: string, answers?: UserQuestionAnswers) => action((id) => api.decide(id, approvalId, decision, answers)),
+    decide: (approvalId: string, decision: string, answers?: UserQuestionAnswers, reason?: string) => action((id) => api.decide(id, approvalId, decision, answers, reason)),
     revert: async (beforeTurnId: string) => {
       const id = conversation?.id;
       if (!capabilities?.revert) throw new ApiError(422, "unsupported_provider_operation", "Revert is unavailable for this agent.");

@@ -114,7 +114,7 @@ protocol files. Error responses are `{ "error": { "code": "...", "message": "...
 | GET | `/limits?provider=<id>&refresh=true` | `ProviderAccountLimits` for any registered provider. Provider defaults to the configured default provider; refresh is optional. No conversation needed. |
 | POST | `/limits/reset` | `{ provider, idempotencyKey, creditId? }` → `{ outcome }`; requires the provider’s reset capability (`422 unsupported_capability` otherwise). Query parameters are ignored. |
 | GET | `/threads?cursor=...&limit=20&archived=false` | Stored thread summaries and pagination cursors; archived defaults to false |
-| GET | `/conversations` | `{ conversations: [{ id, threadId, project, provider?, name?, activity? }] }` with optional `running`, `review` or `waiting` activity |
+| GET | `/conversations` | `{ conversations: [{ id, threadId, project, provider?, name?, activity? }] }` with optional `review`, `waiting`, `failed`, `running` or `background` activity and team counts |
 | POST | `/conversations` | `{ project, provider? }` creates a thread (provider defaults to the configured default provider); `{ threadId }` resumes its saved workspace/provider; 201 with `{ id, threadId, project }` |
 | GET | `/conversations/:id` | Handle summary plus `state` with active-turn/session state |
 | DELETE | `/conversations/:id` | Detaches the handle and closes streams; `{ ok: true }` |
@@ -468,7 +468,11 @@ Git checkout. Checkout status also reflects deployments started on other surface
 
 `POST /api/host/actions` accepts `{ "requestId": "unique-id", "action": "restart" }`
 or `{ "requestId": "unique-id", "action": "deploy", "branch": "optional-preview" }`.
-Omit branch to deploy stable main. The response is 202 with a `WebHostOperation`;
+Omit branch to deploy stable main. To roll back, send `action` set to `rollback`
+with a new `requestId`, the current checkout hash in `checkout` and the advertised
+`rollbackCommit` in `commit`. The previous running commit must match the record
+saved by a successful deployment in this worktree. Stale pairs are rejected.
+Rollback uses the same validation and drain flow as deployment. The response is 202 with a `WebHostOperation`;
 clients poll host status for starting, validating, draining, restarting, and finished
 phases. `draining` waits for running turns, background tasks and pending approvals to
 finish; its message says what it waits for. Meanwhile new messages and compactions
@@ -530,8 +534,18 @@ currently running.
 
 Stored-thread summaries include `provider` and `canUnarchive`; Restore is disabled
 when the owning provider cannot unarchive. Stored-thread listings can return
-`unavailableProviders` with partial results; `/conversations` lists only attached
-web handles and does not include provider-availability notices. Stored-list cursors retain that notice
+`unavailableProviders` with partial results. The `conversations` array lists attached web
+handles. An optional `detached` array contains visible unbound activity and team summaries
+without a surface ID. Both arrays may include `workers`, `approvals` and `decisions`.
+Each decision identifies a worker by thread ID, manager thread ID and name. These
+summaries come from runtime state and do not read provider transcripts.
+
+Archived listings may include `previews` mapping each `threadId` to an opaque `id`.
+Use the ID for GET requests to the standard conversation turns and images routes.
+The host checks membership again on each read. A preview grants no live conversation
+actions. Refresh the listing after a restart or preview eviction.
+
+Stored-list cursors retain the provider availability notice
 until the first page is reloaded, which retries the unavailable providers.
 
 ## Independent provider metadata
@@ -541,3 +555,14 @@ Provider descriptors expose `accountReporting`; a provider without an account re
 Conversation model discovery uses the attached session. Model/effort selection does not require discovery: clients can submit opaque selections to adapters without catalogs. Unknown current/default models remain null, `supportedEfforts: null` means effort metadata is unreported, and `effortOptionsKnown: false` distinguishes unknown options from a reported empty set. Known catalog constraints remain enforced. `modelCatalogAuthoritative` determines whether unlisted selections are rejected by shared controls; advisory catalogs also permit custom IDs in the picker. `modelCatalogScope` specifies whether bootstrap can validate before provider execution or needs the newly established conversation context.
 
 Token input/output/total counts may be null. `last` and `total` token breakdowns may each be null; cumulative-only reports remain usable. Thread IDs exposed to clients are application identities, not native provider handles. Provider-local IDs are scoped at registration; approval IDs are scoped to their thread.
+
+### Worker actions
+
+The web surface accepts POST requests to `/api/swarms/{groupId}/worker-interrupt`,
+`worker-decide` and `worker-retire`. Each requires the current `revision`,
+`managerThreadId` and worker `threadId`. Interrupt also requires the active
+`turnId`. A decision requires the pending `approvalId`, an offered `decision`
+and, for a question being answered, validated `answers`. Retirement requires
+an idle leaf worker with no unresolved requests or pending dispatch.
+These endpoints recheck membership under the manager lock. They do not grant
+ordinary conversation writes to hidden workers.

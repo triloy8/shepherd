@@ -1,13 +1,16 @@
 # Teams in web conversations
 
 The ordinary web conversation is the manager. No team record is allocated by
-opening a chat or asking for status. The first valid delegation creates the team.
+opening a chat or asking for status. Create one explicitly with **New team** or let the first valid delegation create it.
 Workers belong to that parent and do not appear in the main active/archive lists.
 The Swarm panel shows status, assignments and read-only worker history. Normal
 chat, models, approvals and history continue through the existing web interface.
 After a dispatch, the roster shows the task and status for its exact turn using
 worker history and live state. The worker inspector keeps the original assignment
-alongside the full conversation.
+alongside the full conversation. Inspectors can answer pending questions, choose
+offered approval decisions, interrupt active turns and retire idle leaf workers.
+The manager handles requests to add or redirect a worker and retire a sub-manager.
+The inspector has no general message composer for worker threads.
 
 A [Fleet worker](fleet.md) is a device. A Swarm worker is a delegated
 conversation. A team runs on the manager’s device, even when the dashboard
@@ -21,7 +24,7 @@ is on another machine. Select the device when creating the manager.
   installs watches before dispatch, and handles reports, decisions and interruption.
 - Shared browser transport supplies history, controls, assets and SSE.
 - The web surface composition supplies `FileSwarmStore`; core depends on its port.
-- `ui/src/swarm` contains only the panel, worker inspector, modal, API and roster hook.
+- `ui/src/swarm` contains the workspace, graph, list, inspector, team creation, API and roster hooks.
 
 The separate Orbit application, surface registration, listener, configuration
 example, font bundle and UI entry point are removed. No forwarding modules or
@@ -52,8 +55,8 @@ Fresh workers use the host's default provider when `provider` is omitted. Shephe
 watches the new worker before sending its real assignment as the first turn with
 that model. Retries with the same request ID return the existing receipt.
 
-See [worker retirement](future-implementations.md#retire-an-individual-worker)
-for a proposed way to replace one worker within an active team.
+Retired workers stay hidden from the main conversation list. Use **Show retired**
+to inspect them in the team.
 
 ## Verification boundaries
 

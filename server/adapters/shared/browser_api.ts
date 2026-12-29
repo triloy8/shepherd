@@ -1,3 +1,6 @@
+import { activityReader } from "./browser_activity.js";
+import type { DetachedConversation } from "../../../shared/protocol/web.js";
+import type { SwarmGroup } from "../../../shared/protocol/swarm.js";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation.js";
 import type { BridgeEvent } from "../../../shared/protocol/events.js";
 import { Buffer } from "node:buffer";
@@ -87,6 +90,9 @@ export class WebSurfaceApi {
   private readonly host: WebHostControls;
   readonly application: SurfaceApplicationContext;
   private readonly entries = new Map<string, Entry>();
+  private readonly failures = new Set<string>();
+  private readonly detached = new Map<string, DetachedConversation>();
+  private readonly previews = new Map<string, { threadId: string; images: WebImages }>();
   private readonly resuming = new Set<string>();
   private stopping = false;
   private requests = 0;
@@ -97,7 +103,8 @@ export class WebSurfaceApi {
       adapter?: string;
       instructions?: (threadId?: string) => string;
       visible?: (threadId: string) => boolean;
-      hiddenThreadIds?: () => ReadonlySet<string>;
+      teams?: () => SwarmGroup[];
+      hiddenThreadIds?: (teams?: SwarmGroup[]) => ReadonlySet<string>;
       mutationAllowed?: (threadId: string) => boolean;
       maxConversations?: number;
       route?: (request: Request, api: WebSurfaceApi) => Promise<Response | null>;
@@ -108,6 +115,8 @@ export class WebSurfaceApi {
       const entry = this.entries.get(id);
       if (!entry) return;
       this.options.onEvent?.(event.threadId, event);
+      if (event.type === "turn.failed") this.failures.add(event.threadId);
+      if (event.type === "turn.started" || event.type === "thread.reverted" || event.type === "turn.completed") this.failures.delete(event.threadId);
       if (event.type === "thread.reverted") {
         entry.historyRevision++;
         entry.feed.invalidateHistory();
@@ -160,9 +169,18 @@ export class WebSurfaceApi {
       }
       if (url.pathname === `${WEB_API_PREFIX}/host/battery` && request.method === "GET") return json(200, { battery: await readHostBattery() });
       if (url.pathname === `${WEB_API_PREFIX}/host/actions` && request.method === "POST") {
-        const data = await body(request, ["requestId", "action", "branch"]);
+        const data = await body(request, ["requestId", "action", "branch", "checkout", "commit"]);
         const requestId = requiredString(data, "requestId", 100);
-        if (!/^[A-Za-z0-9_-]+$/.test(requestId) || (data.action !== "restart" && data.action !== "deploy")) throw new WebRequestError(400, "invalid_request", "Expected a valid requestId and restart or deploy action.");
+        if (data.action === "rollback") {
+          const checkout = requiredString(data, "checkout", 64);
+          const commit = requiredString(data, "commit", 64);
+          if (!/^[A-Za-z0-9_-]+$/.test(requestId) || data.branch !== undefined ||
+              ![checkout, commit].every(id => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) || checkout === commit) {
+            throw new WebRequestError(400, "invalid_request", "Expected a valid rollback request.");
+          }
+          return json(202, this.host.start({ requestId, action: "rollback", checkout, commit }));
+        }
+        if (data.checkout !== undefined || data.commit !== undefined || !/^[A-Za-z0-9_-]+$/.test(requestId) || (data.action !== "restart" && data.action !== "deploy")) throw new WebRequestError(400, "invalid_request", "Expected a valid requestId and restart or deploy action.");
         const branch = optionalString(data, "branch", 256);
         if (branch && (data.action !== "deploy" || branch.startsWith("-") || /[\s\x00-\x1f]/.test(branch))) throw new WebRequestError(400, "invalid_request", "Invalid deployment branch.");
         return json(202, this.host.start({ requestId, action: data.action, ...(branch ? { branch } : {}) }));
@@ -191,19 +209,51 @@ export class WebSurfaceApi {
         if (archived !== null && archived !== "true" && archived !== "false") throw new WebRequestError(400, "invalid_query", "archived must be true or false.");
         const visible = this.listVisibility();
         const page = await this.application.conversation.listStoredThreads({ ...pagination(url, ["archived"]), archived: archived === "true", sortKey: "updated_at", sortDirection: "desc" }, visible);
-        return json(200, { ...page, threads: page.threads.filter(t => visible(t.threadId)) });
+        const threads = page.threads.filter(t => visible(t.threadId));
+        if (archived !== "true") return json(200, { ...page, threads });
+        // These capabilities grant GET access to listed history only, never a live surface.
+        const cached = new Map(Array.from(this.previews, ([id, entry]) => [entry.threadId, { id, entry }]));
+        const previews = threads.map(({ threadId }) => {
+          const previous = cached.get(threadId);
+          if (previous && this.previews.has(previous.id)) {
+            this.previews.delete(previous.id);
+            this.previews.set(previous.id, previous.entry);
+            return { threadId, id: previous.id };
+          }
+          const id = "archive-" + randomUUID();
+          if (this.previews.size >= 2048) this.previews.delete(this.previews.keys().next().value!);
+          this.previews.set(id, { threadId, images: new WebImages(id) });
+          return { threadId, id };
+        });
+        return json(200, { ...page, threads, previews });
       }
       if (url.pathname === `${WEB_API_PREFIX}/conversations`) {
         if (request.method === "GET") {
-          const visible = this.listVisibility();
-          const conversations = [...this.entries.values()].filter(e => e.threadId && visible(e.threadId)).map(entry => {
-            const id = entry.threadId!;
+          if (!this.entries.size && !this.detached.size) return json(200, { conversations: [] });
+          const teams = this.options.teams?.();
+          const visible = this.listVisibility(teams);
+          const activity = activityReader(teams ?? [], id => {
             const pending = this.context.approvals.listApprovals(id).filter(item => item.status === "pending");
-            const activity = pending.some(item => item.userInput?.isBlocking) ? "waiting"
-              : pending.length ? "review" : this.context.ingress.getThreadState(id).activeTurnId ? "running" : undefined;
-            return { ...this.summary(entry), activity };
+            const questions = pending.filter(item => item.kind === "question").length;
+            let state;
+            try { state = this.context.ingress.getThreadState(id); } catch { /* No live session for a stored member. */ }
+            return { running: !!state?.activeTurnId, background: !!state?.backgroundTaskCount,
+              failed: this.failures.has(id), questions, reviews: pending.length - questions };
           });
-          return json(200, { conversations });
+          const seen = new Set<string>();
+          const conversations = [...this.entries.values()].filter(e => e.threadId && visible(e.threadId)).map(entry => {
+            seen.add(entry.threadId!);
+            return { ...this.summary(entry), ...activity(entry.threadId!) };
+          });
+          const detached: DetachedConversation[] = [];
+          for (const entry of [...this.detached.values(), ...(teams ?? []).filter(g => g.lifecycle === "active").map(g =>
+            ({ threadId: g.managerThreadId, project: g.project, name: g.name }))]) {
+            if (seen.has(entry.threadId) || !visible(entry.threadId)) continue;
+            seen.add(entry.threadId);
+            const summary = activity(entry.threadId);
+            if (summary.activity || summary.workers !== undefined) detached.push({ ...entry, ...summary });
+          }
+          return json(200, { conversations, ...(detached.length && { detached }) });
         }
         if (request.method === "POST") {
           const data = await body(request, ["project", "threadId", "provider"]);
@@ -226,10 +276,21 @@ export class WebSurfaceApi {
         const attached = [...this.entries.values()].find((entry) => entry.threadId === threadId);
         const operation = () => webControl(this.application, { type: "thread.unarchive", threadId });
         if (attached) await this.mutate(attached, operation); else await operation();
+        for (const [id, entry] of this.previews) if (entry.threadId === threadId) this.previews.delete(id);
         return json(200, { ok: true });
       }
       const match = /^\/api\/conversations\/([^/]+)(?:\/(messages|interrupt|turns|approvals|events|images|settings|models|model|effort|context|skills|skills-reload|rename|archive|fork|compact|revert)(?:\/([^/]+))?)?$/.exec(url.pathname);
       if (!match) return fail(404, "not_found", "Route not found.");
+      const preview = this.previews.get(match[1]!);
+      if (preview && request.method === "GET" && this.listVisibility()(preview.threadId)) {
+        if (match[2] === "images" && match[3]) return await preview.images.response(match[3], headers, request.headers);
+        if (match[2] === "turns" && !match[3]) {
+          const history = await this.application.conversation.listThreadTurns(preview.threadId, { ...pagination(url), itemsView: "full", sortDirection: "desc" });
+          if (this.previews.get(match[1]!) !== preview || !this.listVisibility()(preview.threadId)) throw new WebRequestError(404, "conversation_not_found", "Conversation is no longer available.");
+          return json(200, { ...history, revision: 0, data: history.data.map(turn => ({ ...turn,
+            items: turn.items.map(item => presentHistoryItem(item, turn.id, preview.images)) })) });
+        }
+      }
       const entry = this.entries.get(match[1]!);
       if (!entry?.threadId) return fail(404, "conversation_not_found", "Conversation not found. Resume its stored thread after a host restart.");
       const threadId = entry.threadId;
@@ -237,7 +298,12 @@ export class WebSurfaceApi {
       if (match[3] && action !== "approvals" && action !== "images") return fail(404, "not_found", "Route not found.");
       if (!action && request.method === "GET") return json(200, { ...this.summary(entry), state: this.context.ingress.getThreadState(threadId) });
       if (!action && request.method === "DELETE") {
-        await this.mutate(entry, async () => this.remove(entry));
+        await this.mutate(entry, async () => {
+          const { id: _id, ...summary } = this.summary(entry);
+          this.remove(entry);
+          if (this.detached.size >= 256) this.detached.delete(this.detached.keys().next().value!);
+          this.detached.set(threadId, summary);
+        });
         return json(200, { ok: true });
       }
       if ((action === "rename" || action === "archive" || action === "fork") && request.method === "POST") {
@@ -403,11 +469,11 @@ export class WebSurfaceApi {
     if (failures.length) throw new AggregateError(failures, "Web conversation cleanup failed.");
   }
 
-  private listVisibility() {
+  private listVisibility(teams?: SwarmGroup[]) {
     // Defer the snapshot until the first row and never reuse it for mutations.
     let hidden: ReadonlySet<string> | undefined;
     return (threadId: string) => {
-      hidden ??= this.options.hiddenThreadIds?.();
+      hidden ??= this.options.hiddenThreadIds?.(teams);
       return !hidden?.has(threadId) && this.options.visible?.(threadId) !== false;
     };
   }
@@ -483,6 +549,7 @@ export class WebSurfaceApi {
         : await this.application.createSurfaceThread(entry.id, provider, instructions);
       this.available();
       if (threadId) entry.project = this.application.getSurfaceProject(entry.id) ?? "";
+      this.detached.delete(entry.threadId);
       return this.summary(entry);
     } catch (error) { this.remove(entry); throw error; }
     finally { if (threadId) this.resuming.delete(threadId); }

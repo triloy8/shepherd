@@ -6,7 +6,7 @@ export type WebHostBattery = {
 export type WebHostBatteryResponse = { battery: WebHostBattery | null };
 export type WebHostOperation = {
   id: string;
-  action: "restart" | "deploy";
+  action: "restart" | "deploy" | "rollback";
   /** `draining` waits for running work to finish before restarting; new turns wait meanwhile. */
   phase: "starting" | "validating" | "draining" | "restarting" | "finished";
   message: string;
@@ -18,7 +18,9 @@ export type WebHostStatus = {
   startedAt: string;
   available: boolean;
   runningCommit: string | null;
-  checkout: { deployedCommit: string; matchingRemoteRefs: string[]; deploymentInProgress: boolean } | null;
+  checkout: { deployedCommit: string; rollbackCommit?: string; matchingRemoteRefs: string[]; deploymentInProgress: boolean } | null;
   operation: WebHostOperation | null;
 };
-export type WebHostAction = { requestId: string; action: "restart" | "deploy"; branch?: string };
+export type WebHostAction =
+  | { requestId: string; action: "restart" | "deploy"; branch?: string }
+  | { requestId: string; action: "rollback"; checkout: string; commit: string };

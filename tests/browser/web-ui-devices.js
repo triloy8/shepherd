@@ -39,7 +39,8 @@ async page => {
   await row("shepherd-laptop").click();
   if (await battery.count() || reads !== 1) throw Error("Battery shown on a worker");
   await button("Start on shepherd-laptop").click();
-  const picker = page.getByRole("dialog").getByLabel("Execution device");
-  if (await picker.inputValue() !== "laptop") throw Error("Wrong start destination");
+  await button("Choose device").click();
+  const picker = page.getByRole("dialog").getByRole("button", { pressed: true });
+  if (!(await picker.innerText()).includes("shepherd-laptop")) throw Error("Wrong start destination");
   return "Device layout, readings, battery isolation and start destination passed";
 }

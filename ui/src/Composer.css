@@ -47,7 +47,7 @@
   border-radius: 10px;
   background: var(--bg, var(--color-canvas));
 }
-.composer-images button {
+.composer-images .remove-image {
   position: absolute;
   right: -5px;
   top: -5px;
@@ -188,4 +188,95 @@
 }
 @media (max-width: 390px) {
   .context-choice span { display: none; }
+}
+
+/* Home and chat share the draft tools, sheet controls and task selectors. */
+.home .home-inner { max-width: 850px; }
+.home .launch {
+  padding: 19px 16px 7px;
+  border-color: #42454a;
+  box-shadow: 0 10px 24px #0002, inset 0 1px #ffffff08;
+}
+.home .launch:focus-within { border-color: var(--accent); }
+.home .launch textarea { min-height: 27px; max-height: 140px; padding: 1px 5px; line-height: 1.45; }
+.launch .launch-tools { gap: 6px; margin-top: 21px; }
+.launch .launch-meta { padding: 4px 0 0; gap: 2px; margin-top: 11px; height: auto; }
+.launch-tools button, .launch-meta button, .draft-tools button, .composer-event {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 9px;
+  text-align: left;
+}
+.launch-tools button:not(.send-task) { min-height: 36px; color: var(--text); }
+.launch-meta button { min-height: 35px; gap: 6px; padding-block: 4px; }
+.launch-meta button:first-child { max-width: 46%; }
+.launch .send-task { justify-content: center; border-radius: 50%; }
+.launch-tools button span, .launch-meta button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.launch-tools svg, .launch-meta svg, .composer-event svg { flex: none; }
+.launch-tools button:hover:enabled:not(.send-task), .launch-meta button:hover:enabled, .composer-event:hover:enabled {
+  background: #ffffff09;
+}
+.launch-tools .model-choice, .launch-tools button[aria-expanded=true],
+.shepherd-composer .attach-button[aria-expanded=true] { background: var(--line); }
+.launch-tools .model-choice { gap: 3px; }
+.launch-tools .model-choice svg { color: var(--muted); }
+.launch-tools .icon-button { height: 36px; }
+.home .home-section { margin-top: 32px; }
+.home-section > header { margin-bottom: 9px; }
+.home-section > p { color: var(--muted); }
+.draft-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.draft-tools button {
+  background: var(--line);
+  padding: 10px;
+  min-height: 40px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.draft-tools button:hover:enabled { filter: brightness(1.25); }
+.draft-tools button[aria-pressed=true] { color: var(--accent); background: #303a44; }
+.composer-eyebrow { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+.composer-sheet label { display: block; margin-block: 14px; font-size: 14px; }
+.composer-sheet label input { margin-top: 8px; }
+.composer-sheet .button-primary { width: 100%; justify-content: center; margin-top: 16px; }
+.conversation-sheet .composer-event {
+  width: 100%;
+  gap: 14px;
+  padding: 16px 5px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.composer-event > svg:first-child { color: var(--accent); }
+.composer-event > svg:last-child { margin-left: auto; }
+.conversation-sheet .skill-option {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (min-width: 761px) and (min-height: 501px) {
+  .home > canvas { height: clamp(238px, 31vh, 350px); }
+  .home .greeting { height: calc(clamp(238px, 31vh, 350px) - 62px); padding-top: clamp(54px, 7vh, 83px); }
+  .home .greeting h2 { font-size: clamp(35px, 4vw, 60px); line-height: 1.12; font-weight: 480; margin-top: 13px; }
+}
+@media (max-width: 760px) {
+  .home .launch { padding: 15px 11px 7px; border-radius: 18px; }
+  .launch .launch-tools { gap: 1px; margin-top: 15px; font-size: 12px; }
+  .launch .launch-tools button { padding: 6px; gap: 5px; min-height: 40px; }
+  .home .home-section { margin-top: 22px; }
+  .home-section > header { margin-bottom: 5px; }
+  .draft-tools { gap: 5px; }
+  .draft-tools button { font-size: 12px; padding: 7px; gap: 4px; }
 }

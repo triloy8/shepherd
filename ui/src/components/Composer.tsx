@@ -1,9 +1,12 @@
+import type { ProviderCapabilities } from "../../../shared/protocol/provider_capabilities";
+import { ComposerSheet, DraftContent, DraftGallery, DraftTools, SkillsSheet } from "./DraftTools";
 import type { DraftImage } from "../image-input";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ClipboardEvent } from "react";
-import { ArrowRight, ArrowUp, Plus, Square, X } from "../icons";
+import { ArrowRight, ArrowUp, Plus, Square } from "../icons";
 import "../Composer.css";
 
-export function Composer({ draft, draftRevision, onDraft, onAccepted, images, removeImage, reading, imageError, addFiles: readFiles, send, disabled, busy, active, interrupt, imageSupported = true, steerSupported = true, interruptSupported = true, placeholder, sendIcon = "arrow" }: {
+export function Composer({ conversationId, capabilities, draft, draftRevision, onDraft, onAccepted, images, removeImage, reading, imageError, addFiles: readFiles, send, disabled, busy, active, interrupt, imageSupported = true, steerSupported = true, interruptSupported = true, placeholder, sendIcon = "arrow" }: {
+  conversationId?: string; capabilities?: ProviderCapabilities | null;
   placeholder?: string; sendIcon?: "arrow" | "arrowRight";
   draft: string; draftRevision: number; onDraft: (value: string) => void; onAccepted: (revision: number, images: DraftImage[]) => void;
   images: DraftImage[]; removeImage: (id: string) => void; send: (text: string, images: string[]) => Promise<boolean>;
@@ -14,7 +17,10 @@ export function Composer({ draft, draftRevision, onDraft, onAccepted, images, re
   const picker = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const hasExtras = Boolean(images.length || imageError || reading);
+  const [extras, toggle] = useState(false);
+  const [sheet, show] = useState<"skills" | "preview" | null>(null);
+  const hasExtras = Boolean(images.length || imageError || reading || extras);
+  const close = () => show(null);
   const resize = useEffectEvent(() => {
     const element = textarea.current;
     if (!element) return;
@@ -68,6 +74,7 @@ export function Composer({ draft, draftRevision, onDraft, onAccepted, images, re
     sendingRef.current = true; setSending(true);
     try {
       if (await send(value, images.map((image) => image.url))) {
+        if (mounted.current) toggle(false);
         onAccepted(revision, images);
       }
     } finally { sendingRef.current = false; if (mounted.current) setSending(false); }
@@ -75,18 +82,13 @@ export function Composer({ draft, draftRevision, onDraft, onAccepted, images, re
   const stop = active && !draft.trim() && !images.length && !reading;
   const actionLabel = stop ? "Interrupt response" : active ? "Send follow-up" : "Send message";
   const multiline = expanded || hasExtras;
-  return <form className="composer shepherd-composer" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => { const files = Array.from(event.dataTransfer.files); if (files.length) { event.preventDefault(); void addFiles(files); } }} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-    <input ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Choose images" className="sr-only" disabled={!imageSupported || sending || reading} onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
+  return <>
+  <form className="composer shepherd-composer" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => { const files = Array.from(event.dataTransfer.files); if (files.length) { event.preventDefault(); void addFiles(files); } }} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <input ref={picker} type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Choose images" className="sr-only" disabled={!imageSupported || sending || reading} onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; toggle(false); }} />
     <div className={multiline ? "composer-input composer-expanded" : undefined}>
       <div className="composer-body">
         {disabled && <p role="status" className="px-4 pb-2 text-xs text-dim">Waiting for connection</p>}
-        {images.length > 0 && <div className="composer-images" aria-label="Attached images">
-          {images.map(image => <figure key={image.id}>
-            <img src={image.url} alt={image.name} />
-            <figcaption className="truncate text-xs text-muted">{image.name}</figcaption>
-            <button type="button" aria-label={`Remove ${image.name}`} disabled={sending || reading} onClick={() => removeImage(image.id)}><X size={16} /></button>
-          </figure>)}
-        </div>}
+        <DraftGallery images={images} disabled={sending || reading} remove={removeImage} />
         {images.length > 0 && !imageSupported && <p role="alert" className="notice m-3">The selected model cannot accept these images. Remove them or choose a model that supports images.</p>}
         {imageError && <p role="alert" className="notice m-3">{imageError}</p>}
         {reading && <p role="status" className="px-3 text-xs text-muted">Reading images…</p>}
@@ -99,14 +101,26 @@ export function Composer({ draft, draftRevision, onDraft, onAccepted, images, re
             }
           }} />
         <span id="composer-help" className="sr-only">Enter to send on a keyboard. Shift + Enter for a new line. Follow-ups steer the active turn.</span>
+        {extras && <DraftTools
+          attach={imageSupported && !sending && !reading && images.length < 4 ? () => picker.current?.click() : undefined}
+          skills={conversationId && capabilities?.skills && !disabled && !busy ? () => show("skills") : undefined}
+          preview={draft.trim() || images.length ? () => show("preview") : undefined} />}
       </div>
       <div className={multiline ? "composer-actions" : "composer-actions composer-input"}>
-        <button type="button" className="icon-button attach-button" aria-label="Attach images" title={imageSupported ? "Attach images (PNG, JPEG, GIF, WebP)" : "Image messages are unavailable for this agent"} disabled={!imageSupported || sending || reading || images.length >= 4} onClick={() => picker.current?.click()}><Plus size={18} /></button>
+        <button type="button" className="icon-button attach-button" aria-label="More tools" aria-expanded={extras}
+          onClick={() => toggle(!extras)}><Plus size={16} /></button>
         <button type={stop ? "button" : "submit"} className={`send-button${stop ? " stop-button" : ""}`} aria-label={actionLabel} title={actionLabel}
           disabled={disabled || (!stop && images.length > 0 && !imageSupported) || (stop ? !interruptSupported : active && !steerSupported) || busy || sending || reading || (!stop && !draft.trim() && !images.length)} onClick={stop ? interrupt : undefined}>
           {stop ? <Square size={18} fill="currentColor" /> : sendIcon === "arrowRight" ? <ArrowRight size={21} /> : <ArrowUp size={21} />}
         </button>
       </div>
     </div>
-  </form>;
+  </form>
+  {sheet === "skills" && conversationId && <SkillsSheet id={conversationId} disabled={disabled || busy || !capabilities?.skills}
+    configSupported={capabilities?.skillConfig === true} close={close} />}
+  {sheet === "preview" && <ComposerSheet title="Draft preview" close={close}>
+    <DraftContent text={draft} images={images} />
+    <button className="button-secondary mt-5" onClick={() => { close(); requestAnimationFrame(() => textarea.current?.focus()); }}>Back to editing</button>
+  </ComposerSheet>}
+  </>;
 }

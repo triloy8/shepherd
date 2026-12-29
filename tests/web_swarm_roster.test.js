@@ -178,3 +178,24 @@ test("failed lists back off through event bursts and recover without a new event
     expect(roster.getSnapshot().groups).toEqual([group]);
     expect(roster.getSnapshot().error).toBeUndefined();
   }));
+
+test("device-scoped team trees keep nested observations, ownership and retired workers distinct", async () => {
+  const { teamsFor } = await import("../ui/src/swarm/team");
+  const manager = { threadId: "sub", role: "manager", name: "Sub" };
+  const leaf = { threadId: "leaf", name: "Worker", assignment: "Initial assignment" };
+  const root = { ...group, members: [manager] };
+  const child = { ...group, id: "child", managerThreadId: "sub", members: [leaf] };
+  const observation = { threadId: "leaf", state: "running", pendingApprovals: 1, latestDispatch: { task: "Follow-up", state: "needs-attention" } };
+  const state = { groups: [child, root], details: new Map([["child", { snapshot: { workers: [observation] } }]]) };
+  const source = { state, device: { id: "one" } };
+  const teams = teamsFor(source, null, false);
+  expect(teams).toHaveLength(1);
+  expect(teams[0].workers.map(w => w.id)).toEqual(["sub", "leaf"]);
+  expect(teams[0].pending[0]).toMatchObject({ task: "Follow-up", status: "Needs a decision", group: child });
+  expect(teamsFor(source, "sub", false)[0].parent).toBe(root);
+  expect(teamsFor({ state, device: { id: "two" } }, null, false)[0].key).not.toBe(teams[0].key);
+  manager.retiredAt = "2026-01-02";
+  child.lifecycle = "closed";
+  expect(teamsFor(source, null, false)[0].workers).toHaveLength(0);
+  expect(teamsFor(source, null, true)[0].workers).toHaveLength(2);
+});

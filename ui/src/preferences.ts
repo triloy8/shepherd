@@ -25,3 +25,10 @@ export async function applyDefaults(client: Pick<ReturnType<typeof apiFor>, "dev
   if (defaults.model) await client.setModel(id, defaults.model);
   if (defaults.effort) await client.setEffort(id, defaults.effort);
 }
+
+// A Home override belongs only to one device/agent pair and never changes saved defaults.
+export function taskDefaults(defaults: Defaults, device: string, agent: string, project: string, override?: Defaults): Defaults {
+  const matches = (entry?: Defaults) => entry?.device === device && entry.agent === agent;
+  const source = matches(override) ? override : matches(defaults) ? defaults : undefined;
+  return { device, agent, project: project.trim(), model: source?.model ?? "", effort: source?.effort ?? "" };
+}

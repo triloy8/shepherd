@@ -1,11 +1,14 @@
+import { validProject } from "../home-options";
 import { useEffect, useState } from "react";
 import type { ProviderDescriptor } from "../../../shared/protocol/providers";
 import type { ModelSummary } from "../../../shared/protocol/requests";
 import { apiFor, explainError } from "../api";
 import type { Device } from "../fleet";
+import type { ConversationRow } from "../catalog";
 import type { Defaults } from "../preferences";
 
-export function NewConversationDefaults({ devices, current, defaults, save }: {
+export function NewConversationDefaults({ devices, current, defaults, save, rows, done }: {
+  rows: ConversationRow[]; done: () => void;
   devices: Device[]; current: string; defaults: Defaults; save: (defaults: Defaults) => void;
 }) {
   const [value, set] = useState(defaults);
@@ -54,12 +57,20 @@ export function NewConversationDefaults({ devices, current, defaults, save }: {
     return () => abort.abort();
   }, [agent, catalog, target]);
   const efforts = model?.supportedEfforts ?? [];
-  const valid = devices.some(device => device.id === target) && !!value.project.trim() &&
+  const valid = devices.some(device => device.id === target) && validProject(value.project) &&
     (!value.agent || !!agent) && (!value.model || !!model) && (!value.effort || efforts.some(e => e.value === value.effort));
-  return <form onSubmit={event => {
-    event.preventDefault();
-    if (valid) save({ ...value, project: value.project.trim() });
-  }}>
+  const projects = new Set(["~", "~/workspace"]);
+  for (const row of rows) {
+    if (row.device.id !== target) continue;
+    const project = row.handle?.project || row.thread?.cwd;
+    if (project && validProject(project)) projects.add(project);
+  }
+  useEffect(() => {
+    if (!valid) return;
+    const next = { ...value, project: value.project.trim() };
+    if ((Object.keys(next) as (keyof Defaults)[]).some(key => next[key] !== defaults[key])) save(next);
+  }, [value, valid, defaults, save]);
+  return <form onSubmit={event => { event.preventDefault(); if (valid) done(); }}>
     <label>Default device
       <select value={value.device ?? "*"} onChange={event => {
         setError(""); set({ ...value, device: event.target.value === "*" ? null : event.target.value, agent: "", model: "", effort: "" });
@@ -92,10 +103,14 @@ export function NewConversationDefaults({ devices, current, defaults, save }: {
       </select>
     </label>
     <label>Default project
-      <input value={value.project} required maxLength={4096} placeholder="owner/repo or ~/path" onChange={event => set({ ...value, project: event.target.value })} />
+      <input list="centre-projects" value={value.project} required maxLength={4096} placeholder="owner/repo or ~/path" onChange={event => set({ ...value, project: event.target.value })} />
     </label>
-    <p className="centre-hint">{!agent ? "Choosing an agent pins these defaults to its device." : !catalog ? "Choose model settings in the conversation if available." : "These defaults apply to new chats on this device with this agent."}</p>
+    {!validProject(value.project) && <small>Use owner/repo, ~ or ~/path. Your last valid project remains saved.</small>}
+    <datalist id="centre-projects">{[...projects].map(path => <option key={path} value={path} />)}</datalist>
+    <div className="device-choices">{[...projects].slice(0, 5).map(project =>
+      <button type="button" key={project} onClick={() => set({ ...value, project })}>{project}</button>)}</div>
+    <p className="centre-hint mt-3">{!agent ? "Choosing an agent pins these defaults to its device." : !catalog ? "Choose model settings in the conversation if available." : "These defaults apply to new chats on this device with this agent."}</p>
     {error && <p className="notice" role="alert">{error} <button type="button" onClick={() => retry(n => n + 1)}>Retry</button></p>}
-    <button className="button-primary mt-4" disabled={!valid}>Save defaults</button>
+    <button className="button-primary mt-4" disabled={!valid}>Done</button>
   </form>;
 }

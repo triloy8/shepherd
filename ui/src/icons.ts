@@ -1,5 +1,6 @@
 // Direct imports keep the full icon catalog out of the build graph.
 export { default as Activity } from "lucide-react/dist/esm/icons/activity.js";
+export { default as ArrowLeft } from "lucide-react/dist/esm/icons/arrow-left.js";
 export { default as Archive } from "lucide-react/dist/esm/icons/archive.js";
 export { default as ArrowRight } from "lucide-react/dist/esm/icons/arrow-right.js";
 export { default as ArrowUpRight } from "lucide-react/dist/esm/icons/arrow-up-right.js";

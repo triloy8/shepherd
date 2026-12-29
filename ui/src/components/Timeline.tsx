@@ -2,7 +2,7 @@ import { FileCode, Globe, Hourglass, ImageIcon, ListChecks, Terminal, Users, Wre
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { WebImage } from "../../../shared/protocol/web";
 import type { TurnTrigger } from "../../../shared/protocol/requests";
-import { RevertDialog } from "./RevertDialog";
+import { RevertDialog, type RestoreDraft } from "./RevertDialog";
 import { messageKey, type ActivityStep as Step, type ChatMessage, type ChatState } from "../chat-state";
 import { timelineGroups, type TimelineGroup } from "../timeline";
 import { ImageArtifact } from "./ImageArtifact";
@@ -14,7 +14,7 @@ import { describeActivity } from "../../../shared/protocol/activity";
 const FIRST_GROUPS = 6;
 const NO_ROWS: readonly ChatMessage[] = [];
 
-export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true, replyDisabled = true, onReply, onRevert, onReload }: { chat: ChatState; waitingForAnswer?: boolean; revertDisabled?: boolean; replyDisabled?: boolean; onReply?: (text: string) => Promise<boolean>; onRevert?: (turnId: string) => Promise<void>; onReload?: () => Promise<void> }) {
+export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true, replyDisabled = true, onReply, onRevert, onReload, onRestoreDraft }: { chat: ChatState; waitingForAnswer?: boolean; revertDisabled?: boolean; replyDisabled?: boolean; onReply?: (text: string) => Promise<boolean>; onRevert?: (turnId: string) => Promise<void>; onReload?: () => Promise<void>; onRestoreDraft?: RestoreDraft }) {
   const [target, setTarget] = useState<ChatMessage | null>(null);
   const images = useMemo(() => chat.messages.flatMap((message) => message.image ? [message.image] : []), [chat.messages]);
   const groups = useMemo(() => timelineGroups(chat), [chat.messages, chat.turns, chat.activeTurnId]);
@@ -97,7 +97,7 @@ export function Timeline({ chat, waitingForAnswer = false, revertDisabled = true
     trigger={groups[index - 1]?.messages[0]?.turnId === group.messages[0]!.turnId ? undefined : chat.turns[group.messages[0]!.turnId]?.trigger} revertDisabled={revertDisabled} canRevert={canRevert} setTarget={setTarget}
     answered={index < lastUserGroupIndex} replyDisabled={replyDisabled} onReply={onReply} />)}</div>{onRevert && onReload && <RevertDialog target={target} disabled={revertDisabled}
     available={!!target && chat.messages.some((message) => message.id === target.id && message.turnId === target.turnId)}
-    onClose={() => setTarget(null)} revert={onRevert} reload={onReload} />}</>;
+    onClose={() => setTarget(null)} revert={onRevert} reload={onReload} onRestoreDraft={onRestoreDraft} />}</>;
 }
 
 const TimelineGroupView = memo(function TimelineGroupView({ group, subagentRows, images, waiting, turnStatus, trigger, revertDisabled, canRevert, setTarget, answered, replyDisabled, onReply }: {

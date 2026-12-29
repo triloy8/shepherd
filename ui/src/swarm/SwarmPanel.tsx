@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
-import { ChevronDown, History, List, Network, UserRound, Workflow } from "../icons";
+import { useEffect, useState, useRef } from "react";
+import { Plus, ChevronDown, History, List, Network, UserRound, Workflow } from "../icons";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
-import type { SwarmGroup } from "../../../shared/protocol/swarm";
-import { useSwarms } from "./use-swarms";
-import { useSwarmApi } from "./api";
-import { explainError } from "../api";
+import { NewTeam } from "./NewTeam";
+import type { Device } from "../fleet";
+import { useDeviceRosters, useSwarms } from "./use-swarms";
+import { swarmApi } from "./api";
+import { ApiContext, explainError, useApi } from "../api";
 import { SwarmDialog } from "./SwarmDialog";
 import { WorkerInspector } from "./WorkerInspector";
 import { SwarmGraph } from "./SwarmGraph";
-import { makeTeam, tone, type Team, type Worker, type PickAgent } from "./team";
+import { teamsFor, tone, type Team, type Worker, type PickAgent } from "./team";
 import type { SwarmRoster } from "./roster";
 import "../Swarm.css";
 
@@ -28,88 +29,131 @@ function Observation({ id, roster }: { id: string; roster: SwarmRoster }) {
   return null;
 }
 
-type Selection = { group: SwarmGroup; worker?: Worker; conversation: SurfaceConversation };
+type Selection = { key: string; id?: string; conversation: SurfaceConversation };
+type WorkspaceProps = {
+  manager?: string | null;
+  workerId?: string;
+  devices?: Device[];
+  close: () => void;
+  openManager?: (threadId: string, deviceId: string) => void;
+};
 
-export function SwarmWorkspace({ manager = null, close }: { manager?: string | null; close: () => void }) {
-  const api = useSwarmApi();
-  const { roster, state, group } = useSwarms(manager, true);
+export function SwarmWorkspace({ manager = null, workerId, devices, openManager, close }: WorkspaceProps) {
+  const local = useApi();
+  const sources = useDeviceRosters(manager === null ? devices : devices?.filter(d => d.id === local.deviceId));
   const [scope, focus] = useState("");
   const [list, setList] = useState(false);
   const [history, toggleHistory] = useState(false);
+  const [creating, create] = useState(false);
   const [selected, select] = useState<Selection>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const groups = manager === null ? state.groups?.filter(g => g.lifecycle === "active") ?? [] : group ? [group] : [];
-  const focused = manager === null ? groups.find(g => g.id === scope) : group;
-  const visible = focused ? [focused] : groups;
-  const teams = visible.map(g => {
-    const team = makeTeam(g, state.details.get(g.id)?.snapshot);
-    if (!history) team.workers = team.workers.filter(w => !w.member.retiredAt);
-    return team;
-  });
+  const deepLink = useRef<string | undefined>(undefined);
+  const all = sources.flatMap(source => teamsFor(source, manager, history));
+  const focused = all.find(team => team.key === scope) ?? (manager === null ? undefined : all[0]);
+  const teams = focused ? [focused] : all;
   const pending = teams.flatMap(team => team.pending.map(worker => ({ team, worker })));
   const count = teams.reduce((sum, team) => sum + team.workers.length, 0);
-  const failure = error || state.error || visible.map(g => state.details.get(g.id)?.error).find(Boolean);
-  async function pick({ group }: Team, worker?: Worker) {
+  const chosen = all.find(team => team.key === selected?.key);
+  const worker = chosen?.workers.find(w => w.id === selected?.id);
+  const refresh = () => sources.forEach(s => s.roster.refresh());
+  const loading = sources.some(s => !s.state.groups && !s.state.error);
+  const detailError = teams.flatMap(t => t.branch.map(g => t.source.state.details.get(g.id)?.error)).find(Boolean);
+  async function pick(team: Team, worker?: Worker) {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const conversation = await api.open(group.id, worker?.id ?? group.managerThreadId);
-      select({ group, worker, conversation });
+      const group = worker?.group ?? team.group;
+      const conversation = await swarmApi(team.source.client).open(group.id, worker?.id ?? group.managerThreadId);
+      select({ key: team.key, id: worker?.id, conversation });
     } catch (e) { setError(explainError(e)); }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    if (!workerId || busy) return;
+    const link = JSON.stringify([local.deviceId, manager, workerId]);
+    if (deepLink.current === link) return;
+    const source = sources.find(s => s.client === local);
+    if (!source?.state.groups) return;
+    const team = teamsFor(source, manager, true).find(t => t.workers.some(w => w.id === workerId));
+    const target = team?.workers.find(w => w.id === workerId);
+    if (!team || !target) {
+      if (!error) setError("This worker is no longer available in this swarm.");
+      return;
+    }
+    deepLink.current = link;
+    if (target.member.retiredAt || !all.some(t => t.workers.some(w => w.id === workerId && t.source.client === local))) toggleHistory(true);
+    focus(team.key);
+    void pick(team, target);
+  }, [workerId, manager, local, sources, busy]);
   const dismiss = () => select(undefined);
+  const global = manager === null;
+  const current = sources.find(s => s.client === local)!;
+  const canCreate = global || (!focused && !current.state.groups?.some(g => g.members.some(m => m.threadId === manager)));
   return <>
-    <SwarmDialog title={manager === null ? "Swarms" : "Swarm"} close={close}>
-      {visible.map(g => <Observation key={g.id} id={g.id} roster={roster} />)}
-      {failure && <p role="alert" className="notice">{failure}<button className="button-secondary" onClick={() => {
-        setError(undefined);
-        roster.refresh();
+    <SwarmDialog title={global ? "Swarms" : "Swarm"} close={close} workspace={global}
+      actions={canCreate && <button className="createTeam" onClick={() => create(true)}><Plus size={16}/> New team</button>}>
+      {teams.flatMap(t => t.branch.map(g => <Observation key={JSON.stringify([t.key, g.id])} id={g.id} roster={t.source.roster} />))}
+      {sources.map(s => s.state.error ? <p key={s.device.id} role="alert">{s.device.name} · {s.state.error}
+        <button className="button-secondary" onClick={s.roster.refresh}>Retry</button></p> : !s.state.online && s.state.groups &&
+        <p key={s.device.id} role="status">{s.device.name} · Reconnecting to team updates…</p>)}
+      {(error || detailError) && <p role="alert">{error || detailError}<button className="button-secondary" onClick={() => {
+        setError(undefined); refresh();
       }}>Retry</button></p>}
-      {!state.online && <p role="status">Reconnecting to team updates…</p>}
       {busy && <p role="status">Opening conversation…</p>}
-      {group?.lifecycle === "closed" && <p role="status">This team is closed. Its workers remain available for inspection.</p>}
-      {teams.length ? <>
-        <div className="mapBar">
-          <div className="scope">
-            <strong>{focused?.name ?? "All swarms"}{manager === null && <ChevronDown />}</strong>
-            {manager === null && <select aria-label="Focus swarm" value={focused?.id ?? ""} onChange={event => focus(event.target.value)}>
-              <option value="">All swarms</option>
-              {groups.map(g => <option key={g.id} value={g.id}>{g.name} · {g.project}</option>)}
-            </select>}
-            <small>{!focused && groups.length + (groups.length === 1 ? " team · " : " teams · ")}{count} {count === 1 ? "worker" : "workers"}</small>
+      {focused?.group.lifecycle === "closed" && <p role="status">This team is closed. Its workers remain available for inspection.</p>}
+      {all.length ? <div className="swarmBody">
+        {global && <nav aria-label="Swarms" className="swarmNav">
+          <button aria-pressed={!focused} onClick={() => focus("")}><Network size={17}/>All swarms</button>
+          {all.map(t => <button key={t.key} aria-pressed={t === focused} onClick={() => focus(t.key)}>
+            <Network size={16}/><span>{t.group.name}<small>{t.source.device.name} · {t.workers.length} workers</small></span>
+          </button>)}
+        </nav>}
+        <section className="swarmStage" aria-label="Swarm workspace">
+          <div className="mapBar">
+            <div className="scope">
+              <strong>{focused?.group.name ?? "All swarms"}{global && <ChevronDown />}</strong>
+              {global && <select aria-label="Focus swarm" value={focused?.key ?? ""} onChange={event => focus(event.target.value)}>
+                <option value="">All swarms</option>
+                {all.map(t => <option key={t.key} value={t.key}>{t.group.name} · {t.source.device.name} · {t.group.project}</option>)}
+              </select>}
+              <small>{!focused && all.length + (all.length === 1 ? " team · " : " teams · ")}{count} {count === 1 ? "worker" : "workers"}</small>
+            </div>
+            {pending.length > 0 && <button className="pendingCount" onClick={() => void pick(pending[0].team, pending[0].worker)}>
+              {pending.length} review{pending.length > 1 ? "s" : ""}
+            </button>}
+            <div className="viewSwitch">
+              <button title="Graph" aria-label="Graph" aria-pressed={!list} onClick={() => setList(false)}><Workflow /></button>
+              <button title="List" aria-label="List" aria-pressed={list} onClick={() => setList(true)}><List /></button>
+            </div>
           </div>
-          {pending.length > 0 && <button className="pendingCount" onClick={() => void pick(pending[0].team, pending[0].worker)}>
-            {pending.length} review{pending.length > 1 ? "s" : ""}
-          </button>}
-          <div className="viewSwitch">
-            <button title="Graph" aria-label="Graph" aria-pressed={!list} onClick={() => setList(false)}><Workflow /></button>
-            <button title="List" aria-label="List" aria-pressed={list} onClick={() => setList(true)}><List /></button>
+          <div className="swarmCanvas" aria-busy={busy}>
+            {list ? <div className="rosters">{teams.map(team => <RosterList key={team.key} team={team} pick={pick} />)}</div>
+              : <SwarmGraph key={JSON.stringify([focused?.key, history])} teams={teams} pick={pick} focus={focus} />}
+            {teams.some(t => t.branch.some(g => g.members.some(m => m.retiredAt))) &&
+              <button className="retiredSwitch" onClick={() => toggleHistory(!history)}><History />{history ? "Hide retired" : "Show retired"}</button>}
           </div>
-        </div>
-        <div className="swarmCanvas" aria-busy={busy}>
-          {list ? <div className="rosters">{teams.map(team => <RosterList key={team.group.id} team={team} pick={pick} />)}</div>
-            : <SwarmGraph key={JSON.stringify([focused?.id, history])} teams={teams} pick={pick} focus={focus} />}
-          {visible.some(g => g.members.some(m => m.retiredAt)) &&
-            <button className="retiredSwitch" onClick={() => toggleHistory(!history)}><History />{history ? "Hide retired" : "Show retired"}</button>}
-        </div>
-      </> : !failure && <p className="swarmEmpty" role="status">{!state.groups ? "Loading team…" :
-        manager === null ? "No active swarms on this device." : "No workers yet. Ask in the chat to split work across a team."}</p>}
+        </section>
+      </div> : <p className="swarmEmpty" role="status">{loading ? "Loading team…" :
+        global ? "No active swarms. Choose New team to start from a conversation." : "No workers yet. Ask in the chat to split work across a team."}</p>}
     </SwarmDialog>
-    {selected && <WorkerInspector conversation={selected.conversation} member={selected.worker?.member} group={selected.group}
-      close={dismiss} subSwarm={selected.worker?.member.role === "manager" ? <SwarmPanel conversation={selected.conversation} /> : undefined}
-      focus={!focused ? () => { focus(selected.group.id); dismiss(); } : undefined} />}
+    {creating && <NewTeam sources={sources} manager={manager} close={() => create(false)}
+      created={key => { refresh(); focus(key); create(false); }} />}
+    {chosen && selected && (!selected.id || worker) && <ApiContext.Provider value={chosen.source.client}>
+      <WorkerInspector key={selected.conversation.id} conversation={selected.conversation} worker={worker} team={chosen} close={dismiss}
+        subSwarm={worker?.member.role === "manager" ? <SwarmPanel conversation={selected.conversation} /> : undefined}
+        openManager={openManager && (() => { close(); openManager(chosen.parent?.managerThreadId ?? chosen.group.managerThreadId, chosen.source.device.id); })}
+        focus={!focused ? () => { focus(chosen.key); dismiss(); } : undefined} />
+    </ApiContext.Provider>}
   </>;
 }
 
 function RosterList({ team, pick }: { team: Team; pick: PickAgent }) {
-  return <div className="tree">
-    <button onClick={() => pick(team)}>
-      <Network /><span>{team.group.name}<small>{team.group.project} · Manager · {team.status}</small></span>
-    </button>
-    <ul>{team.workers.map(w => <li key={w.id}>
+  function branch(id: string): React.ReactNode {
+    const children = team.workers.filter(w => w.group.managerThreadId === id);
+    if (!children.length) return null;
+    return <ul>{children.map(w => <li key={w.id}>
       <button onClick={() => pick(team, w)}>
         <UserRound />
         <span>{w.name}<small>{w.agent}</small></span>
@@ -117,6 +161,13 @@ function RosterList({ team, pick }: { team: Team; pick: PickAgent }) {
         <small>{w.task}</small>
         {w.pending && w.status !== "Needs a decision" && <small>Worker needs a decision</small>}
       </button>
-    </li>)}</ul>
+      {branch(w.id)}
+    </li>)}</ul>;
+  }
+  return <div className="tree">
+    <button onClick={() => pick(team)}>
+      <Network /><span>{team.group.name}<small>{team.source.device.name} · {team.group.project} · Manager · {team.status}</small></span>
+    </button>
+    {branch(team.group.managerThreadId)}
   </div>;
 }

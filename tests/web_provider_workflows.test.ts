@@ -43,7 +43,7 @@ test("web reopens registered native identities after detach and restart without 
     id: "third", displayName: "Third", capabilities, hasStoredThreads: () => true, ownsStoredThread: value => value === nativeId,
     provider: sessionProvider(() => {
       const s = new LocalSession(capabilities);
-      s.startThread = async () => ({ threadId: nativeId, cwd: root, model: null, effort: null, approvalPolicy: "provider_default" });
+      s.startThread = async () => ({ threadId: nativeId, cwd: root, model: null, effort: null, profile: null });
       s.resumeThread = async value => { s.readIds.push(value); return s.startThread(); };
       s.readThread = async value => { s.readIds.push(value); return { thread: { id: value, cwd: root } }; };
       s.listStoredThreads = async () => ({ data: [{ id: nativeId, cwd: root }], nextCursor: null });
@@ -122,7 +122,7 @@ test("web writes explicit skill paths without discovery and rejects unavailable 
       const conversation = create(supported); const h = webRuntime(conversation, root);
       try {
         const c = await h.create({ project: "fixture" });
-        for (const path of ["/skills/review/SKILL.md", "C:\\skills\\review\\SKILL.md", "review", "skill:build"]) {
+        for (const path of ["/skills/review/SKILL.md", "C:\\skills\\review\\SKILL.md", "review", "skill:build", "/workspace/Case  Sensitive"]) {
           const response = await h.request(`/conversations/${c.id}/skills`, "POST", { path, enabled: false });
           expect(response.status).toBe(supported ? 200 : 422);
           if (supported) expect(await response.json()).toEqual({ enabled: false });
@@ -130,7 +130,7 @@ test("web writes explicit skill paths without discovery and rejects unavailable 
       } finally { h.api.dispose(); conversation.stopAll(); }
     }
     expect(listings).toBe(0);
-    expect(writes).toEqual([{ path: "/skills/review/SKILL.md", enabled: false }, { path: "C:\\skills\\review\\SKILL.md", enabled: false }, { path: "review", enabled: false }, { path: "skill:build", enabled: false }]);
+    expect(writes).toEqual([{ path: "/skills/review/SKILL.md", enabled: false }, { path: "C:\\skills\\review\\SKILL.md", enabled: false }, { path: "review", enabled: false }, { path: "skill:build", enabled: false }, { path: "/workspace/Case  Sensitive", enabled: false }]);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

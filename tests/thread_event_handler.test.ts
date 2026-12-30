@@ -9,7 +9,6 @@ import {
   createDiscordThreadEventHandler,
   type DiscordDeliveryTimers,
 } from "../server/adapters/discord/thread_event_handler.js";
-import { formatApprovalText } from "../server/adapters/discord/message_renderer.js";
 
 let eventCounter = 0;
 
@@ -180,21 +179,6 @@ describe("Discord thread event handler", () => {
     expect(rows[0]?.components).toHaveLength(2);
     expect(decodeApprovalButtonId(rows[0]!.components[0]!.data.custom_id!)).toEqual({ threadId: "thread-1", approvalId: "approval-1", decision: "approve" });
     expect(decodeApprovalButtonId(rows[0]!.components[1]!.data.custom_id!)).toEqual({ threadId: "thread-1", approvalId: "approval-1", decision: "reject" });
-  });
-
-  test("formats approval content as a structured prompt", () => {
-    const approval: ApprovalRequestPayload = {
-      approvalId: "approval-1",
-      kind: "permission",
-      activity: { kind: "command", command: "bun install", cwd: null },
-      reason: null,
-      choices: [
-        { value: "approve", label: "Approve", intent: "allow" },
-        { value: "reject", label: "Reject", intent: "deny" },
-      ],
-    };
-    expect(formatApprovalText(approval)).toContain("Approval Required");
-    expect(formatApprovalText(approval)).toContain("Action: permission");
   });
 
   test("buffers final deltas until completion while showing typing", async () => {

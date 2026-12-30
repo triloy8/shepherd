@@ -4,7 +4,6 @@ import { ShepherdRuntime } from "../server/runtime/shepherd_runtime.js";
 
 function makeRuntime(options: { restartDelayMs?: number; shutdownTimeoutMs?: number; exitProcess?: (code: number) => void } = {}) {
   return new ShepherdRuntime({
-    approvalPolicy: "review_sensitive",
     restartDelayMs: options.restartDelayMs,
     shutdownTimeoutMs: options.shutdownTimeoutMs,
     exitProcess: options.exitProcess,

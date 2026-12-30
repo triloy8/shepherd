@@ -43,7 +43,7 @@ function makeConversation() {
         threadCwds.push({ threadId, cwd });
       },
       getThreadState() {
-        return { threadId: "thread-1", sessionId: "session-1", activeTurnId: null, approvalPolicy: "review_sensitive" };
+        return { threadId: "thread-1", sessionId: "session-1", activeTurnId: null, policy: null };
       },
     },
   };

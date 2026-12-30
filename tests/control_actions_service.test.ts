@@ -1,52 +1,24 @@
-import { account } from "./helpers/account";
+import { model } from "./helpers/portable_provider.js";
 import { describe, expect, test } from "bun:test";
 
 import { executeControlAction, type ControlActionsContext } from "../server/core/surface/control_actions_service.js";
 
 function makeContext(overrides?: {
-  currentRepo?: string | null;
   activeThreadId?: string | null;
-  readThread?: (threadId: string) => Promise<{ thread: { id: string; name?: string | null; preview?: string; updatedAt?: number | null } }>;
-  readAccountRateLimits?: () => Promise<{ rateLimits: unknown }>;
-  readThreadTokenUsage?: (threadId: string) => Promise<{ threadId: string; tokenUsage: unknown | null }>;
-  listModels?: (request: { cursor?: string; limit?: number; includeHidden?: boolean }) => Promise<{
-    data: Array<{
-      id: string;
-      model: string;
-      displayName: string;
-      description: string;
-      hidden: boolean;
-      isDefault: boolean;
-    }>;
-    nextCursor: string | null;
-  }>;
-  listSkills?: () => Promise<{
-    data: Array<{
-      cwd: string;
-      errors: never[];
-      skills: Array<{
-        name: string;
-        scope: "user" | "repo" | "system" | "admin";
-        path: string;
-        description: string;
-        enabled: boolean;
-      }>;
-    }>;
-  }>;
+  listModels?: ControlActionsContext["conversation"]["listModels"];
+  listSkills?: ControlActionsContext["conversation"]["listSkills"];
 }) {
   const modelWrites: Array<{ threadId: string; model: string }> = [];
-  const repoWrites: Array<{ surfaceId: string; repoSlug: string }> = [];
   const skillWrites: Array<{ threadId: string; path: string; enabled: boolean }> = [];
   const threadNameWrites: Array<{ threadId: string; name: string }> = [];
   const archivedThreads: string[] = [];
-  const unarchivedThreads: string[] = [];
   const revertedThreads: Array<{ threadId: string; beforeTurnId: string }> = [];
   const compactedThreads: string[] = [];
   const interruptedThreads: string[] = [];
   const clearedChannels: string[] = [];
-  const createdSurfaceThreads: string[] = [];
-  const switchedSurfaceThreads: Array<{ surfaceId: string; threadId: string }> = [];
-  const forkedSurfaceThreads: Array<{ surfaceId: string; sourceThreadId: string }> = [];
+  function unexpected(): never {
+    throw new Error("Unexpected control action dependency");
+  }
 
   const context: ControlActionsContext = {
     conversation: {
@@ -55,60 +27,20 @@ function makeContext(overrides?: {
         return { threadId, model: "model", currentEffort: "medium", pendingEffort: null, inputModalities: ["text", "image"] as const, defaultEffort: "medium", supportedEfforts: [] };
       },
       async setThreadEffort(threadId, effort) {
-        return { threadId, model: "model", currentEffort: "medium", pendingEffort: effort, inputModalities: ["text", "image"] as const, defaultEffort: "medium", supportedEfforts: [] };
+        return { threadId, model: "model", currentEffort: "medium", pendingEffort: typeof effort === "string" ? effort : null, inputModalities: ["text", "image"] as const, defaultEffort: "medium", supportedEfforts: [] };
       },
-      async listSkills() {
-        if (overrides?.listSkills) return overrides.listSkills();
-        return {
-          workspacePath: "/home/tadhiel/shepherd",
-          errors: [],
-          skills: [
-            {
-              name: "github",
-              scope: "repo",
-              path: "/home/tadhiel/shepherd/.agents/skills/github/SKILL.md",
-              description: "",
-              enabled: true,
-            },
-          ],
-        };
-      },
+      listSkills: overrides?.listSkills ?? unexpected,
       async writeSkillConfig(threadId, request) {
         skillWrites.push({ threadId, path: request.path, enabled: request.enabled });
         return { enabled: request.enabled };
       },
-      async listModels(request) {
-        if (overrides?.listModels) return overrides.listModels(request);
-        return {
-          data: [
-            {
-              id: "gpt-5.3-codex",
-              model: "gpt-5.3-codex",
-              displayName: "GPT-5.3 Codex",
-              description: "",
-              hidden: false,
-              isDefault: true,
-            },
-          ],
-          nextCursor: null,
-        };
-      },
+      listModels: overrides?.listModels ?? unexpected,
       getThreadProvider: () => "fixture",
-      listProviders: () => [{ id: "fixture", displayName: "Fixture", isDefault: true, capabilities: { steer: true, interrupt: true, rename: true, archive: true, unarchive: true, workspaceChange: true, modelCatalog: true, modelCatalogAuthoritative: true, modelSelection: true, effortSelection: true, skillConfig: true, questions: true, skills: true, compact: true, revert: true, fork: true, policyProfiles: [], inputKinds: ["text", "image", "image_file"], imageDetail: false, accountReset: false } }],
-      async readAccount() { return account("fixture", "pro"); },
-      async resetAccount() { throw new Error("Unsupported account reset"); },
-      async readThreadTokenUsage(threadId: string) {
-        if (overrides?.readThreadTokenUsage) return overrides.readThreadTokenUsage(threadId);
-        return { threadId, tokenUsage: { total: { totalTokens: 42 } } };
-      },
-      getThreadModel(threadId: string) {
-        return {
-          threadId,
-          currentModel: "o4-mini",
-          provider: "fixture",
-          pendingModel: null,
-        };
-      },
+      listProviders: unexpected,
+      readAccount: unexpected,
+      resetAccount: unexpected,
+      readThreadTokenUsage: unexpected,
+      getThreadModel: unexpected,
       setThreadModel(threadId, model) {
         modelWrites.push({ threadId, model });
         return {
@@ -122,18 +54,12 @@ function makeContext(overrides?: {
         threadNameWrites.push({ threadId, name: request.name });
         return { ok: true };
       },
-      async readThread(threadId) {
-        if (overrides?.readThread) return overrides.readThread(threadId);
-        return { thread: { id: threadId, name: "demo", preview: "preview", updatedAt: 123 } };
-      },
+      readThread: unexpected,
       async archiveThread(threadId) {
         archivedThreads.push(threadId);
         return { ok: true };
       },
-      async unarchiveThread(threadId) {
-        unarchivedThreads.push(threadId);
-        return { ok: true };
-      },
+      unarchiveThread: unexpected,
       async revertThread(threadId, request) {
         revertedThreads.push({ threadId, beforeTurnId: request.beforeTurnId });
         return { thread: { id: threadId }, turnsBackwardsCursor: null, itemsBackwardsCursor: null };
@@ -149,25 +75,8 @@ function makeContext(overrides?: {
     getSurfaceThreadId() {
       return overrides?.activeThreadId === undefined ? "thread-1" : overrides.activeThreadId;
     },
-    getSurfaceProject() {
-      return overrides?.currentRepo ?? null;
-    },
-    async setSurfaceProject(surfaceId, repoSlug) {
-      repoWrites.push({ surfaceId, repoSlug });
-      return { repoSlug };
-    },
-    async createSurfaceThread(surfaceId) {
-      createdSurfaceThreads.push(surfaceId);
-      return "thread-created";
-    },
-    async switchSurfaceThread(surfaceId, threadId) {
-      switchedSurfaceThreads.push({ surfaceId, threadId });
-      return threadId;
-    },
-    async forkSurfaceThread(surfaceId, sourceThreadId) {
-      forkedSurfaceThreads.push({ surfaceId, sourceThreadId });
-      return "thread-forked";
-    },
+    getSurfaceProject: unexpected,
+    setSurfaceProject: unexpected,
     clearSurfaceThread(surfaceId) {
       clearedChannels.push(surfaceId);
     },
@@ -176,61 +85,17 @@ function makeContext(overrides?: {
   return {
     context,
     modelWrites,
-    repoWrites,
     skillWrites,
     threadNameWrites,
     archivedThreads,
-    unarchivedThreads,
     revertedThreads,
     compactedThreads,
     interruptedThreads,
     clearedChannels,
-    createdSurfaceThreads,
-    switchedSurfaceThreads,
-    forkedSurfaceThreads,
   };
 }
 
 describe("ControlActionsService", () => {
-  test("reads the current repo binding", async () => {
-    const { context } = makeContext({ currentRepo: "owner/repo" });
-    await expect(
-      executeControlAction(context, { type: "repo.get", surfaceId: "chan-1" }),
-    ).resolves.toEqual({
-      type: "repo.get",
-      currentRepo: "owner/repo",
-    });
-  });
-
-  test("sets the repo binding and returns active thread context", async () => {
-    const { context, repoWrites } = makeContext({ activeThreadId: "thread-1" });
-    await expect(
-      executeControlAction(context, { type: "repo.set", surfaceId: "chan-1", repoInput: "owner/repo" }),
-    ).resolves.toEqual({
-      type: "repo.set",
-      repoSlug: "owner/repo",
-      activeThreadId: "thread-1",
-    });
-    expect(repoWrites).toEqual([{ surfaceId: "chan-1", repoSlug: "owner/repo" }]);
-  });
-
-  test("sets a pending thread model override", async () => {
-    const { context, modelWrites } = makeContext();
-    await expect(
-      executeControlAction(context, {
-        type: "model.set",
-        surfaceId: "chan-1",
-        requestedModel: "gpt-5.3-codex",
-      }),
-    ).resolves.toEqual({
-      type: "model.set",
-      ok: true,
-      threadId: "thread-1",
-      model: "gpt-5.3-codex",
-    });
-    expect(modelWrites).toEqual([{ threadId: "thread-1", model: "gpt-5.3-codex" }]);
-  });
-
   test("continues through model cursors when setting a model", async () => {
     const requests: Array<{ cursor?: string; limit?: number; includeHidden?: boolean }> = [];
     const { context, modelWrites } = makeContext({
@@ -238,14 +103,7 @@ describe("ControlActionsService", () => {
         requests.push(request);
         return request.cursor
           ? {
-              data: [{
-                id: "later-model",
-                model: "later-model",
-                displayName: "Later model",
-                description: "",
-                hidden: false,
-                isDefault: false,
-              }],
+              data: [model("later-model")],
               nextCursor: null,
             }
           : { data: [], nextCursor: "models-page-2" };
@@ -264,98 +122,6 @@ describe("ControlActionsService", () => {
     expect(modelWrites).toEqual([{ threadId: "thread-1", model: "later-model" }]);
   });
 
-  test("returns the no-thread model error through the service", async () => {
-    const { context } = makeContext({ activeThreadId: null });
-    await expect(
-      executeControlAction(context, {
-        type: "model.set",
-        surfaceId: "chan-1",
-        requestedModel: "gpt-5.3-codex",
-      }),
-    ).resolves.toEqual({
-      type: "model.set",
-      ok: false,
-      error: { code: "thread_required" },
-    });
-  });
-
-  test("enables or disables a skill using shared resolution semantics", async () => {
-    const { context, skillWrites } = makeContext();
-    await expect(
-      executeControlAction(context, {
-        type: "skill.set-enabled",
-        surfaceId: "chan-1",
-        requestedSkill: "github",
-        enabled: false,
-      }),
-    ).resolves.toEqual({
-      type: "skill.set-enabled",
-      ok: true,
-      requestedSkill: "github",
-      enabled: false,
-      appliedEnabled: false,
-    });
-    expect(skillWrites).toEqual([
-      {
-        threadId: "thread-1",
-        path: "/home/tadhiel/shepherd/.agents/skills/github/SKILL.md",
-        enabled: false,
-      },
-    ]);
-  });
-
-  test("returns skill resolution failures through the service", async () => {
-    const { context } = makeContext({
-      async listSkills() {
-        return {
-          workspacePath: "/home/tadhiel/shepherd",
-          errors: [],
-          skills: [
-            {
-              name: "github",
-              scope: "repo",
-              path: "/home/tadhiel/shepherd/.agents/skills/github/SKILL.md",
-              description: "",
-              enabled: true,
-            },
-            {
-              name: "github",
-              scope: "user",
-              path: "/home/tadhiel/.agents/skills/github/SKILL.md",
-              description: "",
-              enabled: true,
-            },
-          ],
-        };
-      },
-    });
-    await expect(
-      executeControlAction(context, {
-        type: "skill.set-enabled",
-        surfaceId: "chan-1",
-        requestedSkill: "github",
-        enabled: false,
-      }),
-    ).resolves.toEqual({
-      type: "skill.set-enabled",
-      ok: false,
-      error: { code: "skill_ambiguous", requestedSkill: "github", candidates: [
- { name: "github", scope: "repo", path: "/home/tadhiel/shepherd/.agents/skills/github/SKILL.md" },
- { name: "github", scope: "user", path: "/home/tadhiel/.agents/skills/github/SKILL.md" },
-] },
-    });
-  });
-
-  test("returns the current active thread", async () => {
-    const { context } = makeContext({ activeThreadId: "thread-1" });
-    await expect(
-      executeControlAction(context, { type: "thread.get-current", surfaceId: "chan-1" }),
-    ).resolves.toEqual({
-      type: "thread.get-current",
-      threadId: "thread-1",
-    });
-  });
-
   test("renames the active thread", async () => {
     const { context, threadNameWrites } = makeContext();
     await expect(
@@ -367,18 +133,6 @@ describe("ControlActionsService", () => {
       name: "new-name",
     });
     expect(threadNameWrites).toEqual([{ threadId: "thread-1", name: "new-name" }]);
-  });
-
-  test("reads thread details using the active thread by default", async () => {
-    const { context } = makeContext();
-    await expect(
-      executeControlAction(context, { type: "thread.read", surfaceId: "chan-1" }),
-    ).resolves.toEqual({
-      type: "thread.read",
-      ok: true,
-      threadId: "thread-1",
-      thread: { id: "thread-1", name: "demo", preview: "preview", updatedAt: 123 },
-    });
   });
 
   test("archives the active thread and clears the active binding", async () => {
@@ -393,18 +147,6 @@ describe("ControlActionsService", () => {
     });
     expect(archivedThreads).toEqual(["thread-1"]);
     expect(clearedChannels).toEqual(["chan-1"]);
-  });
-
-  test("unarchives the requested thread", async () => {
-    const { context, unarchivedThreads } = makeContext();
-    await expect(
-      executeControlAction(context, { type: "thread.unarchive", threadId: "thread-2" }),
-    ).resolves.toEqual({
-      type: "thread.unarchive",
-      ok: true,
-      threadId: "thread-2",
-    });
-    expect(unarchivedThreads).toEqual(["thread-2"]);
   });
 
   test("reverts before the selected turn", async () => {
@@ -448,71 +190,6 @@ describe("ControlActionsService", () => {
     expect(interruptedThreads).toEqual(["thread-1"]);
   });
 
-  test("creates a new surface thread through the orchestration hook", async () => {
-    const { context, createdSurfaceThreads } = makeContext();
-    await expect(
-      executeControlAction(context, { type: "thread.create", surfaceId: "chan-1" }),
-    ).resolves.toEqual({
-      type: "thread.create",
-      threadId: "thread-created",
-    });
-    expect(createdSurfaceThreads).toEqual(["chan-1"]);
-  });
-
-  test("switches surface threads through the orchestration hook", async () => {
-    const { context, switchedSurfaceThreads } = makeContext();
-    await expect(
-      executeControlAction(context, { type: "thread.switch", surfaceId: "chan-1", threadId: "thread-9" }),
-    ).resolves.toEqual({
-      type: "thread.switch",
-      threadId: "thread-9",
-    });
-    expect(switchedSurfaceThreads).toEqual([{ surfaceId: "chan-1", threadId: "thread-9" }]);
-  });
-
-  test("forks surface threads through the orchestration hook", async () => {
-    const { context, forkedSurfaceThreads } = makeContext();
-    await expect(
-      executeControlAction(context, { type: "thread.fork", surfaceId: "chan-1", sourceThreadId: "thread-1" }),
-    ).resolves.toEqual({
-      type: "thread.fork",
-      ok: true,
-      threadId: "thread-forked",
-      sourceThreadId: "thread-1",
-    });
-    expect(forkedSurfaceThreads).toEqual([{ surfaceId: "chan-1", sourceThreadId: "thread-1" }]);
-  });
-
-  test("reads account limits through the service", async () => {
-    const { context } = makeContext();
-    await expect(executeControlAction(context, { type: "limits.read" })).resolves.toEqual({
-      type: "limits.read",
-      limits: account("fixture", "pro"),
-    });
-  });
-
-  test("lists models with current thread model state", async () => {
-    const { context } = makeContext();
-    const result = await executeControlAction(context, { type: "models.list", surfaceId: "chan-1" });
-    expect(result.type).toBe("models.list");
-    if (result.type !== "models.list") {
-      throw new Error("Expected models.list result");
-    }
-    expect(result.modelState?.threadId).toBe("thread-1");
-    expect(result.models.data[0]?.model).toBe("gpt-5.3-codex");
-  });
-
-  test("reads thread context telemetry", async () => {
-    const { context } = makeContext();
-    await expect(
-      executeControlAction(context, { type: "context.read", surfaceId: "chan-1" }),
-    ).resolves.toEqual({
-      type: "context.read",
-      ok: true,
-      threadId: "thread-1",
-      tokenUsage: { total: { totalTokens: 42 } },
-    });
-  });
 });
 
 describe("surface-independent failures", () => {

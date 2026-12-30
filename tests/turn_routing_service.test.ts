@@ -1,133 +1,56 @@
-import { describe, expect, test } from "bun:test";
-
-import { executeTurnRouting } from "../server/core/surface/turn_routing_service.js";
+import { expect, mock, test } from "bun:test";
+import { classifySurfaceInput } from "../server/core/surface/turn_routing_policy.js";
+import { executeTurnRouting, type TurnRoutingExecutionInput } from "../server/core/surface/turn_routing_service.js";
 import { toTextUserInput } from "../shared/protocol/user_input.js";
+import { descriptor } from "./helpers/independent_provider.js";
 
-function makeInput(overrides?: Partial<Parameters<typeof executeTurnRouting>[1]>) {
-  return {
-    surface: {
-      adapter: "discord",
-      surfaceId: "chan-1",
-      content: "hello",
-      input: [toTextUserInput("hello")],
-      isCommand: false,
-      isDirectAddressed: true,
-    },
-    handled: false,
-    threadId: "thread-1",
-    input: [toTextUserInput("hello")],
-    ...overrides,
+const surface = {
+  adapter: "discord", surfaceId: "chan-1", content: "hello",
+  input: [toTextUserInput("hello")], isCommand: false, isDirectAddressed: true,
+};
+
+test("classification trims commands and ignores empty or unaddressed messages", () => {
+  const indirect = { ...surface, isDirectAddressed: false };
+  expect(classifySurfaceInput(indirect)).toEqual({ type: "ignore" });
+  expect(classifySurfaceInput({ ...surface, content: "  ", input: [] })).toEqual({ type: "ignore" });
+  const command = { ...indirect, content: " !models ", input: [toTextUserInput("!models")], isCommand: true };
+  expect(classifySurfaceInput(command)).toEqual({ type: "process", surface: { ...command, content: "!models" } });
+});
+
+function router(activeTurnId: string | null) {
+  const submitTurn = mock(async () => ({ ok: true as const, turnId: "submitted" }));
+  const steerTurn = mock(async () => ({ ok: true as const, turnId: "steered" }));
+  const conversation = {
+    getThreadState: (threadId: string) => ({ threadId, sessionId: "session", activeTurnId, policy: null, provider: descriptor.id, capabilities: descriptor.capabilities }),
+    submitTurn, steerTurn,
   };
+  const route = (changes: Partial<TurnRoutingExecutionInput> = {}) => executeTurnRouting({ conversation }, {
+    surface, handled: false, threadId: "thread", input: [toTextUserInput("processed")], ...changes,
+  });
+  return { route, submitTurn, steerTurn };
 }
 
-describe("TurnRoutingService", () => {
-  test("ignores handled inputs without calling conversation", async () => {
-    let calls = 0;
-    const result = await executeTurnRouting(
-      {
-        conversation: {
-          getThreadState() {
-            calls += 1;
-            return { threadId: "thread-1", sessionId: "session-1", activeTurnId: null, policy: null };
-          },
-          async submitTurn() {
-            calls += 1;
-            return { ok: true, turnId: "turn-1" };
-          },
-          async steerTurn() {
-            calls += 1;
-            return { ok: true, turnId: "turn-1" };
-          },
-        },
-      },
-      makeInput({ handled: true }),
-    );
+test("handled or incomplete messages never submit or steer", async () => {
+  const { route, submitTurn, steerTurn } = router("active");
+  for (const change of [{ handled: true }, { threadId: null }, { input: null }, { input: [] }]) {
+    expect(await route(change)).toEqual({ type: "ignore" });
+  }
+  expect(submitTurn).not.toHaveBeenCalled();
+  expect(steerTurn).not.toHaveBeenCalled();
+});
 
-    expect(result).toEqual({ type: "ignore" });
-    expect(calls).toBe(1);
-  });
+test("only a direct message during an active turn steers, using the processed input", async () => {
+  const { route, submitTurn, steerTurn } = router("active");
+  expect(await route()).toEqual({ type: "steer", threadId: "thread", turnId: "steered" });
+  expect(steerTurn.mock.calls).toEqual([["thread", { input: [toTextUserInput("processed")], turnId: "active" }]]);
+  expect(submitTurn).not.toHaveBeenCalled();
+});
 
-  test("submits turns when there is no active turn", async () => {
-    const submits: Array<{ threadId: string; input: unknown }> = [];
-    const result = await executeTurnRouting(
-      {
-        conversation: {
-          getThreadState() {
-            return { threadId: "thread-1", sessionId: "session-1", activeTurnId: null, policy: null };
-          },
-          async submitTurn(threadId, request) {
-            submits.push({ threadId, input: request.input });
-            return { ok: true, turnId: "turn-submit" };
-          },
-          async steerTurn() {
-            throw new Error("unexpected steer");
-          },
-        },
-      },
-      makeInput(),
-    );
-
-    expect(result).toEqual({ type: "submit", threadId: "thread-1", turnId: "turn-submit" });
-    expect(submits).toEqual([
-      { threadId: "thread-1", input: [toTextUserInput("hello")] },
-    ]);
-  });
-
-  test("steers direct-addressed input into the active turn", async () => {
-    const steers: Array<{ threadId: string; input: unknown; turnId?: string }> = [];
-    const result = await executeTurnRouting(
-      {
-        conversation: {
-          getThreadState() {
-            return { threadId: "thread-1", sessionId: "session-1", activeTurnId: "turn-active", policy: null };
-          },
-          async submitTurn() {
-            throw new Error("unexpected submit");
-          },
-          async steerTurn(threadId, request) {
-            steers.push({ threadId, input: request.input, turnId: request.turnId });
-            return { ok: true, turnId: "turn-active" };
-          },
-        },
-      },
-      makeInput(),
-    );
-
-    expect(result).toEqual({ type: "steer", threadId: "thread-1", turnId: "turn-active" });
-    expect(steers).toEqual([{ threadId: "thread-1", input: [toTextUserInput("hello")], turnId: "turn-active" }]);
-  });
-
-  test("submits command input even when a turn is active", async () => {
-    const submits: Array<{ threadId: string; input: unknown }> = [];
-    const result = await executeTurnRouting(
-      {
-        conversation: {
-          getThreadState() {
-            return { threadId: "thread-1", sessionId: "session-1", activeTurnId: "turn-active", policy: null };
-          },
-          async submitTurn(threadId, request) {
-            submits.push({ threadId, input: request.input });
-            return { ok: true, turnId: "turn-submit" };
-          },
-          async steerTurn() {
-            throw new Error("unexpected steer");
-          },
-        },
-      },
-      makeInput({
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "!models",
-          input: [toTextUserInput("!models")],
-          isCommand: true,
-          isDirectAddressed: false,
-        },
-        input: [toTextUserInput("!models")],
-      }),
-    );
-
-    expect(result).toEqual({ type: "submit", threadId: "thread-1", turnId: "turn-submit" });
-    expect(submits).toEqual([{ threadId: "thread-1", input: [toTextUserInput("!models")] }]);
-  });
+test("idle threads, commands and accepted indirect input submit a new turn", async () => {
+  for (const [active, flags] of [[null, {}], ["active", { isCommand: true }], ["active", { isDirectAddressed: false }]] as const) {
+    const { route, submitTurn, steerTurn } = router(active);
+    expect(await route({ surface: { ...surface, ...flags } })).toEqual({ type: "submit", threadId: "thread", turnId: "submitted" });
+    expect(submitTurn.mock.calls).toEqual([["thread", { input: [toTextUserInput("processed")] }]]);
+    expect(steerTurn).not.toHaveBeenCalled();
+  }
 });

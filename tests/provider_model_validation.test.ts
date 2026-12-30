@@ -10,7 +10,7 @@ for (const lifecycle of ["create", "resume", "fork"] as const) {
   test(`${lifecycle} validates model and effort before invoking provider lifecycle`, async () => {
     const session = new IndependentSession(); let calls = 0;
     session.listModels = async () => ({ data: [row], nextCursor: null });
-    const start = async () => { calls++; return { threadId: "thread", cwd: "/tmp", model: row.id, effort: "focused", approvalPolicy: "provider_default" as const }; };
+    const start = async () => { calls++; return { threadId: "thread", cwd: "/tmp", model: row.id, effort: "focused", profile: null }; };
     Object.assign(session, { startThread: start, resumeThread: start, forkThread: start, capabilities: { ...session.capabilities, fork: true } });
     const manager = new SessionManager(undefined, sessionProviders(() => session));
     const run = (request: { model?: string; effort?: string }) => lifecycle === "create" ? manager.createThread(request) : lifecycle === "resume" ? manager.resumeThread("saved", request) : manager.forkThread("saved", request);

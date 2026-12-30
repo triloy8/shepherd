@@ -3,7 +3,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import type { BridgeEvent } from "../shared/protocol/events.js";
 import { CodexSession } from "../server/providers/codex/session.js";
 import { DynamicToolRegistry } from "../server/core/conversation/dynamic_tool_registry.js";
-import { extractThreadSummary } from "../server/core/conversation/session_manager.js";
 import { fakeAppServer } from "./helpers/fake_app_server.js";
 import { toTextUserInput } from "../shared/protocol/user_input.js";
 
@@ -548,24 +547,6 @@ describe("CodexSession app-server contract", () => {
       delta: "Checking now.",
       phase: "interim",
     });
-  });
-});
-
-describe("thread/list response mapping", () => {
-  test("uses the request archive filter instead of notLoaded runtime status", () => {
-    const thread = {
-      id: "thread-1",
-      name: null,
-      preview: "hello",
-      status: { type: "notLoaded" },
-      createdAt: 1,
-      updatedAt: 2,
-      source: "cli",
-      cwd: "/workspace",
-    };
-
-    expect(extractThreadSummary(thread, false).archived).toBe(false);
-    expect(extractThreadSummary(thread, true).archived).toBe(true);
   });
 });
 

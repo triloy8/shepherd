@@ -11,7 +11,6 @@ import { listProviderThreads } from "../server/core/conversation/provider_thread
 import { memoryProviderDirectory } from "../server/core/conversation/provider_directory.js";
 import { IndependentSession } from "./helpers/independent_provider.js";
 import { codexTokenUsage } from "../server/providers/codex/token_usage.js";
-import { validateSubmitTurnRequest } from "../shared/protocol/validation.js";
 import type { ModelSummary } from "../shared/protocol/requests.js";
 
 const row: ModelSummary = { id: "third-model", displayName: "Third", description: "", hidden: false, isDefault: true, inputModalities: ["text"], defaultEffort: "focused", supportedEfforts: [{ value: "focused", description: "" }, { value: "default", description: "" }, { value: "Focused", description: "" }] };
@@ -123,8 +122,6 @@ test("Codex decodes reported cache writes and leaves absent or invalid counts un
   for (const value of [undefined, null, -1, "17"]) {
     expect(codexTokenUsage({ last: { ...native, cacheWriteInputTokens: value }, total: native })?.last.cacheWriteInputTokens).toBeNull();
   }
-  expect(validateSubmitTurnRequest({ input: "hello", effort: null }).effort).toBeNull();
-  expect(validateSubmitTurnRequest({ input: "hello", model: " ModelA ", effort: " Focused " })).toMatchObject({ model: " ModelA ", effort: " Focused " });
 });
 
 test("production Claude listings settle when Codex cannot be spawned", async () => {

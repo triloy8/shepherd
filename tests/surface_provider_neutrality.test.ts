@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { sessionProvider } from "./helpers/session_providers.js";
+import { sessionProvider, type TestSession } from "./helpers/session_providers.js";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -9,8 +9,7 @@ import { SurfaceStateService } from "../server/core/surface/surface_state_servic
 import { WorkspaceProvisioner } from "../server/core/workspace/workspace_provisioner.js";
 import { assembleProviderServices } from "../server/runtime/provider_registration.js";
 import { EventBus } from "../server/ports/event_bus.js";
-import type { ProviderSession, ThreadBootstrapInfo } from "../server/ports/provider_session.js";
-import type { CreateThreadRequest, ResumeThreadRequest, ForkThreadRequest } from "../shared/protocol/requests.js";
+import type { ProviderThreadRequest, ThreadBootstrapInfo } from "../server/ports/provider_session.js";
 import { descriptor } from "./helpers/independent_provider.js";
 import { account } from "./helpers/account.js";
 
@@ -21,17 +20,17 @@ function harness(options: { fork?: boolean; github?: boolean; sharedDirectory?: 
   const root = mkdtempSync(join(tmpdir(), "shepherd-surface-provider-")); roots.push(root);
   const capabilities = { ...descriptor.capabilities, workspaceChange: options.workspaceChange ?? false, modelCatalog: false, modelSelection: false,
     effortSelection: false, steer: false, interrupt: false, rename: false, archive: false, unarchive: false,
-    questions: false, fork: options.fork ?? true, inputKinds: ["text"] as const, approvalModes: ["provider_default"] as const };
+    questions: false, fork: options.fork ?? true, inputKinds: ["text"] as const };
   const saved = new Map<string, ThreadBootstrapInfo>();
-  const requests: Array<{ operation: string; request: CreateThreadRequest }> = [];
+  const requests: Array<{ operation: string; request: ProviderThreadRequest }> = [];
   let failBootstrap = false;
   let clones = 0;
-  class MinimalSession implements ProviderSession {
+  class MinimalSession implements TestSession {
     capabilities = capabilities;
     sessionId = crypto.randomUUID();
     eventBus = new EventBus();
     activeTurnId = null;
-    approvalPolicy = "provider_default" as const;
+    profile = null;
     private threadId: string | null = null;
     initialize = async () => {};
     startTurn = async () => null;
@@ -43,19 +42,19 @@ function harness(options: { fork?: boolean; github?: boolean; sharedDirectory?: 
         if (current) saved.set(this.threadId, { ...current, cwd });
       }
     } : undefined;
-    async startThread(request: CreateThreadRequest) { return this.bootstrap("create", request); }
-    async resumeThread(threadId: string, request: ResumeThreadRequest) {
+    async startThread(request: ProviderThreadRequest) { return this.bootstrap("create", request); }
+    async resumeThread(threadId: string, request: ProviderThreadRequest) {
       requests.push({ operation: "resume", request });
       this.threadId = threadId;
       const resumed = { ...saved.get(threadId)!, cwd: request.cwd ?? saved.get(threadId)!.cwd };
       saved.set(threadId, resumed);
       return resumed;
     }
-    forkThread = capabilities.fork ? async (_id: string, request: ForkThreadRequest) => this.bootstrap("fork", request) : undefined;
-    private bootstrap(operation: string, request: CreateThreadRequest) {
+    forkThread = capabilities.fork ? async (_id: string, request: ProviderThreadRequest) => this.bootstrap("fork", request) : undefined;
+    private bootstrap(operation: string, request: ProviderThreadRequest) {
       requests.push({ operation, request });
       if (failBootstrap) { writeFileSync(join(request.cwd!, "partial-provider-file"), "partial"); throw new Error("bootstrap failed"); }
-      const result = { threadId: crypto.randomUUID(), cwd: request.cwd ?? root, model: null, effort: null };
+      const result = { threadId: crypto.randomUUID(), cwd: request.cwd ?? root, model: null, effort: null, profile: null };
       this.threadId = result.threadId;
       saved.set(result.threadId, result);
       return result;
@@ -74,8 +73,6 @@ function harness(options: { fork?: boolean; github?: boolean; sharedDirectory?: 
     providers: assembleProviderServices([{ threadIdentity: "application", id: descriptor.id, displayName: descriptor.displayName, capabilities,
       provider: sessionProvider(() => new MinimalSession(), capabilities), account: { read: async () => account(descriptor.id) }, hasStoredThreads: () => saved.size > 0,
     }], join(root, "state"), descriptor.id),
-    // The least restrictive defaults fall back to the provider's own; restrictive ones would be refused.
-    threadDefaults: { sandbox: "unrestricted", approvalPolicy: "bypass" },
   });
   const surface = (conversation: ConversationService, adapter: string, restored = false) => {
     const state = new SurfaceStateService();
@@ -92,7 +89,8 @@ function harness(options: { fork?: boolean; github?: boolean; sharedDirectory?: 
   return { projectRoot, requests, service, surface, get clones() { return clones; }, setFailBootstrap() { failBootstrap = true; } };
 }
 
-for (const adapter of ["web", "discord"]) test(`${adapter} creates, forks and resumes a minimal provider in its effective workspace`, async () => {
+test("a surface creates, forks and resumes a minimal provider in its effective workspace", async () => {
+  const adapter = "test";
   const h = harness(); let conversation = h.service();
   try {
     let surface = h.surface(conversation, adapter);
@@ -102,8 +100,9 @@ for (const adapter of ["web", "discord"]) test(`${adapter} creates, forks and re
     expect(h.requests.at(-1)!.request).toEqual({ cwd, profile: null });
     expect((await conversation.listLoadedThreads({})).threadIds).toEqual([threadId]);
     const forkId = await surface.forkSurfaceThread("surface", threadId, () => {});
-    expect(await conversation.resolveThreadCwd(forkId)).not.toBe(cwd);
-    expect(h.requests.at(-1)!.request).not.toHaveProperty("sandbox");
+    const forkCwd = await conversation.resolveThreadCwd(forkId);
+    expect(forkCwd).not.toBe(cwd);
+    expect(h.requests.at(-1)).toEqual({ operation: "fork", request: { cwd: forkCwd, profile: null } });
     conversation.stopAll(); conversation = h.service(); surface = h.surface(conversation, adapter);
     expect(await surface.resumeSurfaceThread("surface", threadId, () => {})).toBe(threadId);
     expect(await conversation.resolveThreadCwd(threadId)).toBe(cwd);

@@ -10,7 +10,7 @@ import type { TurnSettings } from "../server/ports/provider_session.js";
 function reportSettings(session: CodexSession, applied: { model: string | null; effort: string | null }, settings: TurnSettings) {
   if (settings.model) applied.model = settings.model;
   if (settings.effort !== undefined) applied.effort = settings.effort;
-  session.eventBus.publish(bridgeEvent({ id: crypto.randomUUID(), type: "thread.settings.changed", threadId: "thread-1", sessionId: session.sessionId, ts: "now", payload: { ...applied, cwd: "/repo", approvalPolicy: "review_sensitive" } }));
+  session.eventBus.publish(bridgeEvent({ id: crypto.randomUUID(), type: "thread.settings.changed", threadId: "thread-1", sessionId: session.sessionId, ts: "now", payload: { ...applied, cwd: "/repo", profile: null } }));
 }
 
 async function setup() {
@@ -18,7 +18,7 @@ async function setup() {
   const session = new CodexSession();
   session.initialize = async () => {};
   const applied = { model: "test-model" as string | null, effort: "low" as string | null };
-  session.startThread = async () => ({ threadId: "thread-1", cwd: "/repo", ...applied, approvalPolicy: "review_sensitive" });
+  session.startThread = async () => ({ threadId: "thread-1", cwd: "/repo", ...applied, profile: null });
   session.startTurn = async (_input, settings = {}) => { starts.push(settings); reportSettings(session, applied, settings); return "turn-1"; };
   const manager = new SessionManager(undefined, sessionProviders(() => session));
   const model = {

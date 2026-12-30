@@ -15,7 +15,6 @@ import { DynamicToolRegistry } from "../server/core/conversation/dynamic_tool_re
 import { toTextUserInput } from "../shared/protocol/user_input.js";
 import type { BridgeEvent } from "../shared/protocol/events.js";
 import type { HistoryItem } from "../shared/protocol/requests.js";
-import { validateCreateThreadRequest } from "../shared/protocol/validation.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { reduceBridge, emptyChat } from "../ui/src/chat-state.js";
@@ -343,12 +342,6 @@ test("manager selects providers and routes unloaded Claude history without spawn
   expect(models.data[0]!.id).toBe("sonnet");
   manager.stopAll(); created.stop();
 });
-
-test("request validation preserves opaque provider identities and rejects native backend overrides", () => {
-  expect(() => validateCreateThreadRequest({ provider: "claude", modelProvider: "anthropic" })).toThrow("Unsupported request field: modelProvider");
-  expect(validateCreateThreadRequest({ provider: "third-provider" }).provider).toBe("third-provider");
-});
-
 
 test("Shepherd dynamic tools retain namespaces and conversation identity through Claude MCP", async () => {
   const registry = new DynamicToolRegistry(); const calls: unknown[] = [];

@@ -25,7 +25,7 @@ for (const operation of ["create", "resume", "fork"] as const) {
 
 test("core uses the provider's effective workspace without reading history, and turns run in the session's workspace", async () => {
   const session = new IndependentSession();
-  session.startThread = async () => ({ threadId: "thread", cwd: "/effective", model: null, effort: null, approvalPolicy: "provider_default" });
+  session.startThread = async () => ({ threadId: "thread", cwd: "/effective", model: null, effort: null, profile: null });
   session.readThread = async () => { throw new Error("Should use bootstrapped workspace"); };
   let settings: object | undefined;
   session.onTurn = (_input, applied) => { settings = applied; };

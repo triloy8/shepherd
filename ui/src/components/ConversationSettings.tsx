@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { WebSettingsResponse } from "../../../shared/protocol/web";
 import type { ModelSummary } from "../../../shared/protocol/requests";
 import { useApi, explainError } from "../api";
-import { Icon } from "./Icon";
+import { ChevronRight, Settings, Wand2, X } from "../icons";
 
 const effortOption = (value: string) => JSON.stringify(["effort", value]);
 
-export function ConversationSettings({ id, activeTurnId, disabled, open: controlledOpen, onOpenChange, onSaved, modelSelection = true, effortSelection = true, modelCatalog = true, modelCatalogAuthoritative = true }: { id: string; activeTurnId: string | null; disabled: boolean; open?: boolean; onOpenChange?: (open: boolean) => void; onSaved?: () => void; modelSelection?: boolean; effortSelection?: boolean; modelCatalog?: boolean; modelCatalogAuthoritative?: boolean }) {
+export function ConversationSettings({ agent, onSkills, id, activeTurnId, disabled, open: controlledOpen, onOpenChange, onSaved, modelSelection = true, effortSelection = true, modelCatalog = true, modelCatalogAuthoritative = true }: { agent?: string; onSkills?: () => void; id: string; activeTurnId: string | null; disabled: boolean; open?: boolean; onOpenChange?: (open: boolean) => void; onSaved?: () => void; modelSelection?: boolean; effortSelection?: boolean; modelCatalog?: boolean; modelCatalogAuthoritative?: boolean }) {
   const api = useApi();
   const modelOptions = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -78,7 +78,7 @@ export function ConversationSettings({ id, activeTurnId, disabled, open: control
     } catch (error) { if (version === generation.current) setErrors((current) => ({ ...current, models: explainError(error) })); }
     finally { if (version === generation.current) setPaging(false); }
   }
-  async function save(kind: "model" | "effort") {
+  async function save(kind: "model" | "effort", closeAfter = false) {
     if (mutation.current || (kind === "model" ? !modelSelection : !effortSelection)) return;
     const version = session.current;
     const edit = edits.current[kind];
@@ -91,6 +91,7 @@ export function ConversationSettings({ id, activeTurnId, disabled, open: control
       onSaved?.();
       setNotice("Saved. Applies to the next new turn and subsequent turns.");
       setRevision((value) => value + 1);
+      if (closeAfter && !dirty.current.effort) setOpen(false);
     } catch (error) { if (version === session.current) setErrors((current) => ({ ...current, save: explainError(error) })); }
     finally { mutation.current = false; setSaving(false); }
   }
@@ -100,10 +101,14 @@ export function ConversationSettings({ id, activeTurnId, disabled, open: control
   const optionsKnown = settings?.effort.supportedEfforts !== null && settings?.effort.effortOptionsKnown !== false;
   const customEffort = effort.startsWith("[") ? JSON.parse(effort)[1] as string : "";
   const defaultSupported = supported.some((option) => option.value === settings?.effort.defaultEffort);
+  const effortBlocked = blocked || !effortSelection || !settings || model !== effectiveModel || !(effort === "clear" || (effort === "default" ? defaultSupported : (optionsKnown ? supported.some((option) => effortOption(option.value) === effort) : !!customEffort.trim())));
+  const pending = model !== effectiveModel ? "model" : dirty.current.effort ? "effort" : null;
+  const cannotFinish = pending === "model" ? blocked || !modelSelection || !model : pending === "effort" ? effortBlocked : saving;
   return <>
-    {controlledOpen === undefined && <button className="icon-button" aria-label="Conversation settings" disabled={disabled} onClick={() => setOpen(true)}><Icon name="settings" /></button>}
-    <dialog ref={dialog} className="project-dialog settings-dialog" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} aria-labelledby="settings-title">
-      <div className="mb-5 flex items-center justify-between"><h2 id="settings-title" className="text-lg font-medium">Model and effort</h2><button className="icon-button" aria-label="Close settings" onClick={() => setOpen(false)}><Icon name="close" /></button></div>
+    {controlledOpen === undefined && <button className="icon-button" aria-label="Conversation settings" disabled={disabled} onClick={() => setOpen(true)}><Settings size={18} /></button>}
+    <dialog ref={dialog} className="conversation-sheet project-dialog settings-dialog" onCancel={() => setOpen(false)} onClose={() => setOpen(false)} aria-labelledby="settings-title">
+      <div className="mb-5 flex items-center justify-between"><h2 id="settings-title" className="text-lg font-medium">Model and effort</h2><button className="icon-button" aria-label="Close settings" onClick={() => setOpen(false)}><X size={18} /></button></div>
+      {agent && <p className="composer-eyebrow">{agent} · Next turn</p>}
       <p className="mb-5 text-xs text-muted">Model and effort changes apply to the next new turn, including while a response is running.</p>
       {notice && <p role="status" className="mb-4 text-xs text-muted">{notice}</p>}
       {errors.save && <p role="alert" className="notice mb-4">{errors.save}</p>}
@@ -130,10 +135,14 @@ export function ConversationSettings({ id, activeTurnId, disabled, open: control
         {!optionsKnown && <label className="block text-xs text-muted">Custom effort for next turn<input aria-label="Custom effort for next turn" value={customEffort} disabled={blocked || !effortSelection || model !== effectiveModel} onChange={event => { edits.current.effort++; dirty.current.effort = true; setEffort(effortOption(event.target.value)); }} /></label>}
         {optionsKnown && settings?.effort.pendingEffort && !supported.some((option) => option.value === settings.effort.pendingEffort) && <p className="notice">The pending effort is not supported by the next model. Choose a supported effort or clear the override before starting the next turn.</p>}
         {optionsKnown && !supported.length && !loading && <p className="text-xs text-muted">No effort controls available for this model.</p>}
-        <button className="button-secondary" disabled={blocked || !effortSelection || !settings || model !== effectiveModel || !(effort === "clear" || (effort === "default" ? defaultSupported : (optionsKnown ? supported.some((option) => effortOption(option.value) === effort) : !!customEffort.trim())))} onClick={() => void save("effort")}>Use effort</button>
+        <button className="button-secondary" disabled={effortBlocked} onClick={() => void save("effort")}>Use effort</button>
       </section>
       {settings && <details className="mt-5 border-t border-line pt-4"><summary className="cursor-pointer text-xs text-muted">Current and pending values</summary><dl className="settings-facts mt-3"><dt>Current model</dt><dd>{settings.model.currentModel ?? "Default"}</dd><dt>Next model</dt><dd>{settings.model.pendingModel ?? "Unchanged"}</dd><dt>Current effort</dt><dd>{settings.effort.currentEffort ?? "Unknown"}</dd><dt>Next effort</dt><dd>{settings.effort.pendingEffortClear ? "Clear override" : settings.effort.pendingEffort ?? "Unchanged"}</dd><dt>Default effort</dt><dd>{settings.effort.defaultEffort ?? "Unknown"}</dd></dl></details>}
       <button className="button-secondary mt-5" disabled={saving || loading} onClick={() => setRevision((value) => value + 1)}>Refresh settings</button>
+      {onSkills && <button className="composer-event" disabled={saving || disabled || !!pending} title={pending ? "Apply your changes before opening skills" : undefined} onClick={onSkills}>
+        <Wand2 size={18} />Skills<ChevronRight size={16} />
+      </button>}
+      <button className="button-primary mt-4 w-full justify-center" disabled={cannotFinish} onClick={() => pending ? void save(pending, true) : setOpen(false)}>Done</button>
     </dialog>
   </>;
 }

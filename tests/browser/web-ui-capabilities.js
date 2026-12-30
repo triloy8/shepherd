@@ -6,6 +6,7 @@ async (page) => {
   async function create(provider) {
     if (!(await page.getByRole('button', { name: 'New conversation', exact: true }).isVisible())) await page.getByRole('button', { name: 'Open conversations', exact: true }).click();
     await page.getByRole('button', { name: 'New conversation', exact: true }).click();
+  await page.getByRole('button', { name: 'Start a conversation', exact: true }).click();
     const project = page.locator('dialog[open]');
     await project.getByLabel('Agent', { exact: true }).selectOption(provider);
     await project.getByLabel('Project', { exact: true }).fill('~');
@@ -17,6 +18,7 @@ async (page) => {
     await page.getByText('Connected', { exact: true }).waitFor();
   }
   await create('fixture-text-only');
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
   if (!(await page.getByRole('button', { name: 'Attach images', exact: true }).isDisabled())) throw Error('Unsupported image attachment enabled');
   if (!(await page.getByRole('button', { name: 'Revert from here', exact: true }).first().isDisabled())) throw Error('Unsupported revert enabled');
   await page.getByRole('button', { name: 'Conversation menu', exact: true }).click();
@@ -29,6 +31,7 @@ async (page) => {
   if (!(await context.getByRole('button', { name: 'Compact conversation', exact: true }).isDisabled())) throw Error('Unsupported context compaction enabled');
   await context.getByRole('button', { name: 'Close context', exact: true }).click();
   await create('codex');
+  await page.getByRole('button', { name: 'More tools', exact: true }).click();
   await page.getByRole('button', { name: 'Attach images', exact: true }).waitFor();
   if (await page.getByRole('button', { name: 'Attach images', exact: true }).isDisabled()) throw Error('Supported image attachment disabled after switching');
   if (await page.getByRole('button', { name: 'Revert from here', exact: true }).first().isDisabled()) throw Error('Supported revert disabled after switching');

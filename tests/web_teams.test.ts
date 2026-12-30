@@ -242,9 +242,13 @@ test("observations keep active turns, pending decisions and terminal history dis
     const response = await h.request(`/swarms/${group.id}/members`, "POST", { revision: 1, name: "Solu", assignment: "First line\nSecond line" });
     expect(response.status).toBe(201);
     const worker = (await response.json()).group.members[0].threadId;
-    h.application.conversation.listThreadTurns = async () => ({ data: [{ id: "finished", status: "completed", items: [] }], nextCursor: null, backwardsCursor: null });
+    const getState = h.context.ingress.getThreadState.bind(h.context.ingress);
+    h.context.ingress.getThreadState = id => ({ ...getState(id), backgroundTaskCount: id === worker ? 2 : 0 });
+    h.application.conversation.listThreadTurns = async () => ({ data: [{ id: "finished", status: "completed", completedAt: 1704067200, items: [] }], nextCursor: null, backwardsCursor: null });
     let snapshot = await (await h.request(`/swarms/${group.id}`)).json();
     expect(snapshot.workers[0].state).toBe("completed");
+    expect(snapshot.workers[0].lastActivityAt).toBe("2024-01-01T00:00:00.000Z");
+    expect(snapshot.workers[0].backgroundTaskCount).toBe(2);
     h.active.set(worker, "next-turn");
     snapshot = await (await h.request(`/swarms/${group.id}`)).json();
     expect(snapshot.workers[0].state).toBe("running");
@@ -1052,5 +1056,70 @@ test("top-level director can delegate a sub-manager that delegates leaf workers,
     await expect(h.manage(sub.threadId, "swarm_delegate", {
       name: "LateLeaf", assignment: "Too late", requestId: "late-1",
     })).rejects.toThrow("active manager turn");
+  } finally { h.dispose(); }
+});
+
+test("web actions are revision, manager, member and current turn scoped and leave workers hidden", async () => {
+  const h = harness();
+  try {
+    const initial = await h.create();
+    const response = await h.request(`/swarms/${initial.id}/members`, "POST", { revision: 1, name: "Solu" });
+    const { group } = await response.json() as { group: SwarmGroup };
+    const threadId = group.members[0]!.threadId;
+    const action = (name: string, data = {}) => h.request(`/swarms/${group.id}/worker-${name}`, "POST", {
+      managerThreadId: group.managerThreadId, revision: group.revision, threadId, ...data,
+    });
+    h.active.set(threadId, "now");
+    expect((await action("interrupt", { turnId: "then" })).status).toBe(409);
+    expect((await action("interrupt", { turnId: "now", revision: 1 })).status).toBe(409);
+    expect((await action("interrupt", { turnId: "now", managerThreadId: "other" })).status).toBe(404);
+    expect((await action("interrupt", { turnId: "now", threadId: group.managerThreadId })).status).toBe(404);
+    expect((await action("retire")).status).toBe(409);
+    expect(h.active.get(threadId)).toBe("now");
+    expect((await action("interrupt", { turnId: "now" })).status).toBe(200);
+    expect(h.active.get(threadId)).toBeNull();
+    const { approvalId } = h.approvals.create({ approvalId: "review", kind: "permission", activity: { kind: "command", command: "bun test", cwd: null, result: null }, reason: null, choices: [{ value: "deny", label: "Deny", intent: "deny" }] }, { threadId, sessionId: "session" });
+    expect((await action("retire")).status).toBe(409);
+    expect((await action("decide", { approvalId, decision: "approve" })).status).toBe(409);
+    expect((await action("decide", { approvalId, decision: "deny" })).status).toBe(200);
+    expect((await action("decide", { approvalId, decision: "deny" })).status).toBe(409);
+    expect((await action("retire")).status).toBe(200);
+    expect((await action("retire", { revision: group.revision + 1 })).status).toBe(409);
+    const worker = h.api.browser.listConversations().find(c => c.threadId === threadId)!;
+    expect((await h.request(`/conversations/${worker.id}/messages`, "POST", { text: "direct" })).status).toBe(403);
+    expect((await (await h.request("/conversations")).json()).conversations.map((c: {threadId:string}) => c.threadId)).not.toContain(threadId);
+  } finally { h.dispose(); }
+});
+
+test("web provisioning honors provider, role, nested manager limits and authority", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const group = await h.create();
+    const add = (g: SwarmGroup, role: string, provider = "fixture") => h.request(`/swarms/${g.id}/members`, "POST", {
+      revision: g.revision, role, provider, name: "Layout", assignment: "Check responsive behavior.",
+    });
+    expect((await add(group, "manager", "missing")).status).toBe(400);
+    expect((await add(group, "director")).status).toBe(400);
+    const result = await add(group, "manager");
+    expect(result.status).toBe(201);
+    const { group: parent } = await result.json() as { group: SwarmGroup };
+    const sub = parent.members[0]!;
+    expect(sub.role).toBe("manager");
+    expect(h.instructions.get(sub.threadId)).toContain("delegated manager");
+    expect(h.calls.some(c => c.startsWith("submit:"))).toBe(false);
+    const child = await h.api.groups.create({ managerThreadId: sub.threadId, name: "Child", project: "owner/repo", strategy: "" });
+    expect((await add(child, "manager")).status).toBe(403);
+    const response = await add(child, "worker");
+    expect(response.status).toBe(201);
+    const { group: updated } = await response.json() as { group: SwarmGroup };
+    const threadId = updated.members[0]!.threadId;
+    const retire = (g: SwarmGroup) => h.request(`/swarms/${g.id}/worker-retire`, "POST", {
+      threadId, managerThreadId: g.managerThreadId, revision: g.revision,
+    });
+    expect((await retire(parent)).status).toBe(404);
+    await h.api.groups.close(parent.id, parent.revision);
+    expect((await retire(updated)).status).toBe(409);
+    expect((await add(updated, "worker")).status).toBe(403);
+    expect(h.api.groups.read(child.id).members[0]!.retiredAt).toBeUndefined();
   } finally { h.dispose(); }
 });

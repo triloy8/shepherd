@@ -29,7 +29,8 @@ async (page) => {
   if (await composer.inputValue() !== 'Keep this draft on resume') throw Error('Draft lost on recovery');
   if ('project' in payload) throw Error('Recovery submitted a project override');
   await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-  await page.getByLabel('Project', { exact: true }).fill('~/new-project');
+  await page.getByRole('button', { name: 'Start a conversation', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Project', exact: true }).fill('~/new-project');
   await page.getByRole('button', { name: 'Create conversation', exact: true }).click();
   await online.waitFor();
   if (payload.project !== '~/new-project' || 'threadId' in payload) throw Error('New conversation project selection changed');

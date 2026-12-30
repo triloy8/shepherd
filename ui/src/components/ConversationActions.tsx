@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
 import { useApi, explainError } from "../api";
-import { Icon } from "./Icon";
+import { X } from "../icons";
 
 export function ConversationActions({ conversation, title, disabled, active, action, onHistoryChange, onRename, onArchive, onOpenChange }: {
   conversation: SurfaceConversation; title: string; disabled: boolean; active: boolean;
@@ -20,9 +20,12 @@ export function ConversationActions({ conversation, title, disabled, active, act
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => {
+    dialog.current?.showModal();
+    if (action === "rename") dialog.current?.querySelector("input")?.select();
+  }, [action]);
   async function run() {
-    if (lock.current) return;
+    if (lock.current || disabled || (action === "rename" ? !name.trim() : active || uncertain || notice)) return;
     lock.current = true; setBusy(true); setError(null); setNotice(null); setOperation(action);
     try {
       if (action === "rename") { await api.rename(conversation.id, name.trim()); onRename(name.trim()); }
@@ -38,12 +41,12 @@ export function ConversationActions({ conversation, title, disabled, active, act
     }
     finally { lock.current = false; setBusy(false); }
   }
-  return <dialog ref={dialog} className="project-dialog" aria-labelledby="actions-title" onCancel={(event) => { if (busy) event.preventDefault(); else setOpen(false); }} onClose={() => { if (!busy) setOpen(false); }}>
-      <div className="mb-5 flex items-center justify-between"><h2 id="actions-title" className="text-lg font-medium">{heading}</h2><button className="icon-button" aria-label={`Close ${heading.toLowerCase()}`} disabled={busy} onClick={() => setOpen(false)}><Icon name="close" /></button></div>
+  return <dialog ref={dialog} className="conversation-sheet project-dialog" aria-labelledby="actions-title" onCancel={(event) => { if (busy) event.preventDefault(); else setOpen(false); }} onClose={() => { if (!busy) setOpen(false); }}>
+      <div className="mb-5 flex items-center justify-between"><h2 id="actions-title" className="text-lg font-medium">{heading}</h2><button className="icon-button" aria-label={`Close ${heading.toLowerCase()}`} disabled={busy} onClick={() => setOpen(false)}><X size={18} /></button></div>
       {action === "rename" ? <form onSubmit={(event) => { event.preventDefault(); void run(); }}><label htmlFor="conversation-name" className="mb-2 block text-sm">Conversation name</label><input id="conversation-name" value={name} maxLength={200} required disabled={busy || disabled} onChange={(event) => setName(event.target.value)} /><button className="button-primary mt-4" disabled={busy || disabled || !name.trim()}>Save name</button></form>
         : <>
-          <p className="mb-5 text-sm leading-6 text-muted">{action === "archive" ? "Archive this conversation? It will leave the active list and detach from the web UI. You can restore it from Archived." : "Reduce the context used by this conversation. Compaction runs in the background; follow its activity in the conversation."}</p>
-          <div className="flex gap-2"><button className="button-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button><button className="button-primary" disabled={busy || active || disabled || uncertain || !!notice} onClick={() => void run()}>{action === "archive" ? "Confirm archive" : "Compact conversation"}</button></div>
+          <p className="mb-5 text-sm leading-6 text-muted">{action === "archive" ? "Archive this conversation? It will leave the active list and detach from the web UI. You can restore it from Archived." : "Compaction summarizes earlier turns for the model. Follow its progress in the conversation."}</p>
+          <div className="flex flex-wrap gap-2"><button className="button-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button><button className="button-primary" disabled={busy || active || disabled || uncertain || !!notice} onClick={() => void run()}>{action === "archive" ? "Confirm archive" : "Compact conversation"}</button></div>
           {active && <p className="mt-3 text-xs text-muted">Stop the active turn and resolve approvals first.</p>}
         </>}
       {busy && <p role="status" className="mt-4 text-xs text-muted">{operation === "compact" ? "Starting compaction…" : "Updating conversation…"}</p>}

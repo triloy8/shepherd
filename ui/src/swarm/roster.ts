@@ -15,7 +15,7 @@ export function selectedGroup(groups: SwarmGroup[] = [], manager: string | null)
 // One feed and one serialized list reader per mounted API client. Only open
 // dialogs retain observations, and each group can have one detail read in flight.
 export class SwarmRoster {
-  constructor(private prefix: string, private api: Reads) {}
+  constructor(private prefix: string, private api: Reads, private pollOnly = false) {}
   private state: State = { online: false, details: new Map() };
   private listeners = new Set<() => void>();
   private observers = new Map<string, Observer>();
@@ -114,13 +114,13 @@ export class SwarmRoster {
           const { groups } = await this.api.list(lifetime.signal);
           if (lifetime.signal.aborted) return;
           retryDelay = 2_000;
-          this.publish({ groups, error: undefined });
+          this.publish({ groups, error: undefined, online: this.pollOnly || this.state.online });
           for (const [id, observer] of this.observers) {
             if (groups.some(group => group.id === id)) void this.read(id, observer);
           }
         } catch (error) {
           if (lifetime.signal.aborted) return;
-          this.publish({ error: explainError(error) });
+          this.publish({ error: explainError(error), online: !this.pollOnly && this.state.online });
           retry = setTimeout(() => { retry = undefined; schedule(); }, retryDelay);
           retryDelay = Math.min(retryDelay * 2, 30_000);
         } finally {
@@ -137,11 +137,11 @@ export class SwarmRoster {
     // Batch the initial list with the connection and bounded SSE replay.
     // A slow or unavailable stream must not block the first count.
     schedule();
-    const poll = setInterval(schedule, 60_000);
-    const disconnect = connect(this.prefix, lifetime.signal, online => this.publish({ online }), schedule);
+    const poll = setInterval(schedule, this.pollOnly ? 10_000 : 60_000);
+    const disconnect = this.pollOnly ? undefined : connect(this.prefix, lifetime.signal, online => this.publish({ online }), schedule);
     return () => {
       lifetime.abort();
-      disconnect();
+      disconnect?.();
       clearTimeout(timer);
       clearInterval(poll);
       clearTimeout(retry);

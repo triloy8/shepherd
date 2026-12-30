@@ -7,7 +7,8 @@ import rehypeKatex from "rehype-katex";
 import type { ChatMessage } from "../chat-state";
 import { CodeBlock } from "./CodeBlock";
 import { MermaidBlock } from "./MermaidBlock";
-import { Icon } from "./Icon";
+import { Check, Copy, Undo2, X } from "../icons";
+import "../Transcript.css";
 import type { WebImage } from "../../../shared/protocol/web";
 import type { MessageSource } from "../../../shared/protocol/message_source";
 import { resolveImageArtifact } from "../image-artifacts";
@@ -135,11 +136,12 @@ export function Message({ message, images = emptyImages, progress = false, showA
     try { await navigator.clipboard.writeText(message.text); setCopied(true); setCopyError(false); setCopyNotice(value => value + 1); }
     catch { setCopied(false); setCopyError(true); }
   }
+  const CopyIcon = copyError ? X : copied ? Check : Copy;
   const prefix = footnotePrefix(message);
   const renderedText = useDeferredValue(message.text);
-  const actions = <div className="message-actions mt-3 flex flex-wrap items-center gap-4">
-      {!copyOnClick && showCopy && message.complete && message.text && <button className="message-copy flex items-center gap-1.5 text-xs text-dim hover:text-ink" data-copy-state={copyError ? "error" : copied ? "copied" : "idle"} title={copyError ? "Could not copy. Try again." : copied ? "Copied" : "Copy"} aria-label={message.role === "user" ? "Copy message" : "Copy response"} onClick={() => void copyMessage()}><Icon name={copyError ? "close" : copied ? "check" : "copy"} className="size-3.5" /><span className="message-copy-label">{copyError ? "Could not copy" : copied ? "Copied" : "Copy"}</span></button>}
-      {onRevert && message.role === "user" && message.complete && message.turnId && !message.optimistic && <button className="flex items-center gap-1.5 text-xs text-dim hover:text-ink disabled:opacity-50" disabled={revertDisabled} onClick={onRevert}><Icon name="revert" className="size-3.5" />Revert from here</button>}
+  const actions = <div className="message-actions">
+      {!copyOnClick && showCopy && message.complete && message.text && <button className="message-copy" data-copy-state={copyError ? "error" : copied ? "copied" : "idle"} title={copyError ? "Could not copy. Try again." : copied ? "Copied" : "Copy"} aria-label={message.role === "user" ? "Copy message" : "Copy response"} onClick={() => void copyMessage()}><CopyIcon size={14} aria-hidden="true" /><span className="message-copy-label">{copyError ? "Could not copy" : copied ? "Copied" : "Copy"}</span></button>}
+      {onRevert && message.role === "user" && message.complete && message.turnId && !message.optimistic && <button disabled={revertDisabled} onClick={onRevert}><Undo2 size={14} aria-hidden="true" />Revert from here</button>}
     </div>;
   return <article className={`message timeline-entry ${message.role === "user" ? "message-user" : "message-assistant"}${automated ? " message-automated" : ""}${progress ? " message-progress" : ""}`} data-copy-on-click={copyOnClick && canCopy || undefined}
     tabIndex={copyOnClick && canCopy ? 0 : undefined}
@@ -155,17 +157,16 @@ export function Message({ message, images = emptyImages, progress = false, showA
       void copyMessage();
     } : undefined}>
     {identity && !progress && <span className="message-identity" aria-hidden="true">{identity(message.role)}</span>}
-    {!progress && showAuthor && <div className="mb-3 flex items-center gap-2 text-xs font-medium text-muted">
-      {message.role === "user" && !automated && <span className="flex size-6 items-center justify-center rounded-full bg-raised text-[10px] text-ink">Y</span>}
-      <span>{author}</span>
-      {!message.complete && !writingPaused && <span className="ml-1 text-dim">Writing…</span>}
+    {!progress && (showAuthor || (!message.complete && !writingPaused)) && <div className="message-owner">
+      {showAuthor && <span>{author}</span>}
+      {!message.complete && !writingPaused && <small>Writing…</small>}
     </div>}
     {message.role === "user" && message.attachments?.map((url, index) => <AttachedImage key={index} url={url} index={index} />)}
     {renderAsMarkdown ? <MessageMarkdown text={renderedText} images={images} prefix={prefix} complete={message.complete && renderedText === message.text} />
-      : <div className="whitespace-pre-wrap break-words text-[15px] leading-7">{message.text}</div>}
+      : <div className="message-plain whitespace-pre-wrap">{message.text}</div>}
     {!progress && (!copyOnClick || onRevert) && actions}
     {copyOnClick && canCopy && (copied || copyError) && <span className={`message-copy-feedback ${copyError ? "copy-failed" : ""}`} role="status" data-copy-state={copyError ? "error" : "copied"}>
-      <Icon name={copyError ? "close" : "check"} /><span className={copyError ? undefined : "sr-only"}>{copyError ? "Could not copy" : "Copied"}</span>
+      <CopyIcon size={16} aria-hidden="true" /><span className={copyError ? undefined : "sr-only"}>{copyError ? "Could not copy" : "Copied"}</span>
     </span>}
 
   </article>;

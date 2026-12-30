@@ -6,11 +6,65 @@ the HTTP and event contract, limits, and error codes are in [Web API](web-api.md
 the UI uses only that API. Differences from Discord are in the
 [surface parity matrix](surface-parity-matrix.md).
 
+## Home and navigation
+
+Choose **shepherd** to return Home. **New conversation** focuses the task composer.
+Pick a device, agent, project, model and effort before sending. The plus menu opens image and skill tools. Home inserts skill requests into the draft. **Start a conversation** creates an
+empty chat. If creation succeeds and the first send fails, the new chat opens with
+the draft and attachments intact. Check history before retrying.
+
+**All**, **Active** and **Archived** keep separate sidebar positions. **Active** includes
+running chats, pending decisions and questions, and background work reported by the host.
+On a phone, swipe from the left edge to open navigation and swipe the drawer left to dismiss it.
+**View all** opens detailed history. Filter by Review, Waiting, Failed, Running, Background,
+Offline, Idle or Archived. The refresh button reloads the catalog. Scroll down to load older
+pages or choose **Load more conversations**.
+
+Ctrl+K or ⌘K opens search. Enter a title, agent, device, project or text from a conversation
+preview. Search checks loaded rows first, then reads older pages of unarchived history.
+Closing search cancels outstanding requests and preserves your place in the sidebar.
+
+Open the bell to see worker decisions and updated conversations. A decision links to the
+worker inspector. Open the network button beside **New conversation** to browse swarms.
+The selector opens on **Active swarms** for running turns, background work and pending decisions.
+**Needs attention** narrows this to pending decisions. **History** lists inactive and closed teams
+by latest known turn or team update. Open a card to inspect the graph or list, including retired workers.
+Resuming work moves an open team back to Active automatically. Filtering never retires workers or closes teams.
+**All swarms** includes every root team across devices.
+Teams with the default name **Team** display their manager conversation title,
+including archived titles when available. Custom team names stay unchanged.
+If the title is unavailable, the project and a short team ID identify the team.
+
+From a conversation, open the three-dot menu and choose **View swarm** or **Start swarm**. The graph
+supports pan, pinch, zoom and fit. **List** shows the hierarchy and short assignment previews. Select a worker to read the full assignment. **Show retired** includes
+former workers. Inspecting worker history keeps the manager's draft separate.
+Choose **New team** to select a manager. The inspector lets you respond to pending
+decisions, interrupt active work and retire idle workers. The manager handles
+delegation, redirection and sub-manager retirement. Check the roster for the outcome.
+
+## Control Centre
+
+Select the **User** row at the bottom of the sidebar to open **Control Centre**. Expand a device under **Devices**
+to see registered agents and workspace paths from the loaded conversation list.
+Choose a chat to open it or jump to **Host controls** or **Usage & limits** for
+that device. The device selector in usage lets you check another machine without
+switching chats. Account resets remain available only on the hub.
+
+Under **New conversations**, choose a device, agent and project. Picking an agent
+pins the defaults to its device. Where the agent reports a model catalog, choose
+a model and one of its supported reasoning levels. Valid changes update Home and the creation dialog immediately in this browser. Choose **Done** to return. Model and effort apply only to new chats
+with that device and agent. If either setting fails, Shepherd opens the new chat
+without sending your task. Check **Model and effort** before sending.
+
+**Display & alerts** controls theme, motion, text size and the unread dot on the
+notifications bell.
+**Diagnostics** lets you reset these browser preferences and conversation defaults
+without deleting conversations or drafts.
+
 ## Fleet devices
 
 The [Fleet dashboard](fleet.md) combines the hub and connected workers in
-**Active** and **Archived**. With multiple devices, each row shows the
-machine name and agent. Choose a device in **New conversation** to use that
+**All**, **Active** and **Archived**. Detailed history rows show the machine name and agent. Choose a device in **New conversation** to use that
 device’s providers and project paths. Opening an existing conversation selects
 its owner. A disconnected worker’s chats never run on the hub as a fallback.
 
@@ -66,7 +120,7 @@ images work when their artifact metadata is loaded in the current conversation.
 
 ## Usage and limits
 
-The sidebar **Usage & limits** panel has an agent selector from the registered providers. It opens on the
+The **Usage & limits** panel in Control Centre has an agent selector from the registered providers. It opens on the
 selected conversation provider, or on the provider with a reset request that needs recovery.
 The values are host account allowances shared across conversations, not
 per-conversation budgets. Use **Refresh usage** to fetch fresh allowances.
@@ -86,22 +140,22 @@ visible with **Last known data** and an error. Switching agents clears those val
 an initial failed load never substitutes another account's data. Closing the panel aborts
 pending reads.
 
-**Conversation context**, below the composer, shows context telemetry, which can be
+**Conversation context**, in the composer, shows context telemetry, which can be
 empty before the first turn.
 
 ## Conversation management
 
-Click the conversation title to rename it; **Conversation menu** provides
-**Fork conversation** and **Archive conversation**. Renaming updates the title and list. Forking selects the
+Click the title to see conversation details. **Conversation menu** includes
+**Rename**, **Fork conversation** and **Archive conversation**. Renaming updates the title and list. Forking selects the
 new conversation while preserving the source, its handle and its draft. Archive
 asks for confirmation, clears the local selection and detaches the web handle;
 it does not delete history. Archive and fork are disabled during active work or
 pending approvals, with the same check enforced by the API.
 
-The sidebar has Active and Archived views. Choose **Restore** on an
-archived row to return to Active. Select the restored chat there to resume it.
-If the request fails, the error appears inside the open drawer. Retry there
-or refresh the conversation list to clear the error.
+Open an archived row for a read-only history preview. The preview does not resume a
+session. Select **Restore conversation** to return it to **All**, then select the chat
+to resume it. A provider or older host without archived history support may show only
+the saved preview. Refresh the archive if a preview has expired.
 Pagination and delayed responses are scoped to the chosen
 view so switching filters cannot mix lists. The currently open conversation keeps
 its title while browsing the other view. Other clients sharing an archived handle
@@ -168,25 +222,20 @@ reviewed on 2026-10-09 against `7e30d66` in
 
 ## Compact layout and navigation
 
-The header has a sidebar toggle, a single-line conversation title, a connection
-status dot, and **Conversation menu**. Tap the dot to open **Conversation details**
-and see connection state, project path, and thread ID. Fork, compact, archive, Skills,
-and detach are in that menu. Model and effort settings and context usage open from
-the controls below the composer; clicking the title opens Rename. Arrow keys, Home/End, Enter, and Escape work in the
-menu; dialogs return focus to the opener. The desktop sidebar can collapse. On
-mobile, the navigation drawer traps focus and hides the transcript from interaction.
-Host controls are in the sidebar footer, including when no conversation is selected.
-The top bar shows the host battery percentage and charging indicator on Linux/Android
-hosts with a readable system battery. It refreshes every 30 seconds while visible
-and when returning to the page. Low discharging batteries (20% or less) appear in
-amber; unavailable readings are hidden. The tooltip and accessible label identify
-this as the host battery, rather than the browser device's battery.
+The conversation title and the device/project line open **Conversation details**.
+Connection status appears above the transcript. The options sheet supports arrow
+keys, Home, End, Enter and Escape. On desktop, the back arrow returns to history.
+On phones the drawer traps focus. Drag a sheet handle down to dismiss it.
+
+Open **Control Centre → Devices** and expand the hub to see its battery percentage
+and charging state on supported Linux and Android hosts. Low discharging batteries
+(20% or less) appear in amber. The indicator refreshes every 30 seconds while
+the details are visible. Unavailable readings are hidden.
 
 The composer floats over the transcript with inset edges and a subtle bottom fade.
-It starts as a single row in a box with rounded corners, with an attachment plus
-button on the left and a rounded-square send/interrupt action on the right. Wrapped drafts and image attachments
-expand the text area above the controls; long drafts scroll internally at the height
-limit. The attachment and send/interrupt buttons retain 44px touch targets. Routine helper copy is screen-reader-only;
+The draft appears above a row of controls with an attachment button on the left
+and a circular send or interrupt button on the right. Long drafts scroll internally
+at the height limit. The attachment and send/interrupt buttons retain 44px touch targets. Routine helper copy is screen-reader-only;
 connection state remains visible, and the placeholder identifies follow-up drafts. Images, image errors, and send failures remain visible.
 
 The transcript reserves the measured composer height so the last message is not
@@ -209,7 +258,8 @@ Each persisted user message has **Revert from here** under its text beside **Cop
 Image-only messages also have revert. The action opens a confirmation with the
 selected message preview and explains that this turn (including its response) and
 all later turns will be removed. File edits, commands, and other side effects are
-not undone. Fork first to preserve a copy. Cancel is focused by default.
+not undone. After a successful revert the selected text and available inline images
+replace the draft. Fork first to preserve a copy. Cancel is focused by default.
 Optimistic messages without persisted history do not offer revert.
 
 Both compact and revert are disabled during an active turn or pending approvals,
@@ -227,8 +277,8 @@ pending. Discord `!rollback` is retired with a notice pointing to this web actio
 
 ## Host controls
 
-The sidebar’s **Host controls** opens host status, running and checkout commits,
-remote refs, restart, and deploy. These controls work without selecting a conversation.
+In Control Centre, **Host controls** opens host status, running and checkout commits,
+remote refs, restart, and deploy. Rollback appears when a validated deployment recorded a previous running revision for this checkout. These controls work without selecting a conversation.
 In Fleet, use the device selector to confirm the target independently of
 the open chat. Foreground workers expose status only. Both actions require
 confirmation because they affect every surface on the selected device. Leave the
@@ -286,7 +336,7 @@ For a backend-error banner after a new Codex conversation's first message, see t
 ## Conversation list freshness
 
 The conversation list shows the most recently updated conversations first, in
-both the Active and Archived views. It refreshes after selected-turn activity, when
+the All, Active and Archived views. It refreshes after selected-turn activity, when
 the page regains focus/visibility, and every 30 seconds while visible. Refresh shows a
 busy indicator. Automatic refresh pauses after loading more conversations to avoid
 collapsing older pages; manual Refresh returns to the newest page and resumes it.

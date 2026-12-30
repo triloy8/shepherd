@@ -4,20 +4,20 @@ import type { WebContextResponse, WebSettingsResponse } from "../../../shared/pr
 import type { ProviderCapabilities } from "../../../shared/protocol/provider_capabilities";
 import { useApi, explainError } from "../api";
 import { LocalErrorBoundary } from "./LocalErrorBoundary";
-import { Icon } from "./Icon";
-import { MessageMarkdown } from "./Message";
-import { ContextUsage } from "./Usage";
-
-const noImages = [] as const;
+import { ChartNoAxesColumn, ChevronDown, ChevronRight, CircleGauge, Eye, X } from "../icons";
+import { DraftContent, SkillsSheet } from "./DraftTools";
+import type { DraftImage } from "../image-input";
+import { contextPercent, ContextUsage } from "./Usage";
 
 const ConversationSettings = lazy(() => import("./ConversationSettings").then((module) => ({ default: module.ConversationSettings })));
 const ConversationActions = lazy(() => import("./ConversationActions").then((module) => ({ default: module.ConversationActions })));
 
-export function ConversationControls({ conversation, capabilities, activeTurnId, disabled, active, draft, onHistoryChange }: {
+export function ConversationControls({ conversation, capabilities, activeTurnId, disabled, active, draft, images = [], onUsage, onHistoryChange }: {
+  images?: readonly DraftImage[]; onUsage?: () => void;
   conversation: SurfaceConversation; capabilities: ProviderCapabilities | null; activeTurnId: string | null; disabled: boolean; active: boolean; draft: string; onHistoryChange: () => Promise<void>;
 }) {
   const api = useApi();
-  const [panel, setPanel] = useState<"model" | "context" | "compact" | "preview" | null>(null);
+  const [panel, setPanel] = useState<"model" | "context" | "compact" | "preview" | "skills" | null>(null);
   const [settings, setSettings] = useState<WebSettingsResponse | null>(null);
   const [context, setContext] = useState<WebContextResponse | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
@@ -62,31 +62,39 @@ export function ConversationControls({ conversation, capabilities, activeTurnId,
   }
   function close() { setPanel(null); }
   const model = settings?.model.pendingModel ?? settings?.model.currentModel ?? settings?.effort.model;
-  const effort = settings?.effort.pendingEffort ?? settings?.effort.currentEffort ?? settings?.effort.defaultEffort;
-  const usage = context?.tokenUsage;
-  const percent = usage?.last?.totalTokens != null && usage.contextWindow != null && usage.contextWindow > 0 ? Math.round(100 * usage.last.totalTokens / usage.contextWindow) : null;
+  const effort = settings?.effort.pendingEffortClear ? settings.effort.defaultEffort :
+    settings?.effort.pendingEffort ?? settings?.effort.currentEffort ?? settings?.effort.defaultEffort;
+  const percent = contextPercent(context?.tokenUsage);
   return <>
-    <div className="mt-1 flex min-w-0 items-center justify-between gap-2" aria-label="Next turn controls">
-      <button ref={modelTrigger} className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 text-xs text-muted hover:bg-panel hover:text-ink" aria-label="Model and effort" title={model ? `${model} · ${effort ?? "Default effort"} — applies to the next turn` : "Choose model and effort for the next turn"} disabled={disabled || (!capabilities?.modelSelection && !capabilities?.effortSelection)} onClick={() => show("model")}>
-        <span className="truncate">{model ? `${model} · ${effort ?? "Default effort"}` : "Model and effort"}</span><Icon name="down" className="size-3" />
+    <div role="group" className="conversation-tools" aria-label="Next turn controls">
+      <button ref={modelTrigger} className="model-choice" aria-haspopup="dialog" aria-label="Model and effort" title={model ? `${model} · ${effort ?? "Default effort"} — applies to the next turn` : "Choose model and effort for the next turn"} disabled={disabled || (!capabilities?.modelSelection && !capabilities?.effortSelection)} onClick={() => show("model")}>
+        <span className="truncate">{model ? `${model} · ${effort ?? "Default effort"}` : "Model and effort"}</span><ChevronDown size={14} />
       </button>
-      <div className="flex shrink-0 items-center gap-1">
-        {!!draft.trim() && <button ref={previewTrigger} className="icon-button" aria-label="Preview draft" title="Preview Markdown" onClick={() => { returnFocus.current = previewTrigger.current; setPanel("preview"); }}><Icon name="eye" /></button>}
-      <button ref={contextTrigger} className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs text-dim hover:bg-panel hover:text-ink" aria-label="Conversation context" title="View context usage" disabled={disabled} onClick={() => show("context")}><Icon name="usage" className="size-3.5" /><span>{percent === null ? "Context" : `${percent}% context`}</span></button>
-      </div>
+      {(!!draft.trim() || images.length > 0) && <button ref={previewTrigger} className="preview-choice" aria-haspopup="dialog" aria-label="Preview draft" title="Preview Markdown" onClick={() => { returnFocus.current = previewTrigger.current; setPanel("preview"); }}><Eye size={16} /></button>}
+      <button ref={contextTrigger} className="context-choice" aria-haspopup="dialog" aria-label="Conversation context" title="View context usage" disabled={disabled} onClick={() => show("context")}><CircleGauge size={16} /><span>{percent === null ? "Context" : `${percent}%`}</span></button>
     </div>
-    <dialog ref={previewDialog} className="project-dialog settings-dialog draft-preview" aria-labelledby={previewId} onCancel={close} onClose={() => { if (panel === "preview") close(); }}>
-      <div className="mb-5 flex items-center justify-between"><h2 id={previewId} className="text-lg font-medium">Draft preview</h2><button className="icon-button" aria-label="Close draft preview" onClick={close}><Icon name="close" /></button></div>
-      {panel === "preview" && <MessageMarkdown text={draft} images={noImages} prefix={`preview-${previewId}-`} complete={false} />}
+    <dialog ref={previewDialog} className="conversation-sheet project-dialog settings-dialog draft-preview" aria-labelledby={previewId} onCancel={close} onClose={() => { if (panel === "preview") close(); }}>
+      <div className="mb-5 flex items-center justify-between"><h2 id={previewId} className="text-lg font-medium">Draft preview</h2><button className="icon-button" aria-label="Close draft preview" onClick={close}><X size={18} /></button></div>
+      {panel === "preview" && <DraftContent text={draft} images={images} />}
       <button className="button-secondary mt-5" onClick={() => { returnFocus.current = modelTrigger.current?.closest(".composer-dock")?.querySelector<HTMLTextAreaElement>("textarea") ?? previewTrigger.current; close(); }}>Back to editing</button>
     </dialog>
+    {panel === "skills" && <SkillsSheet id={conversation.id} disabled={disabled || !capabilities?.skills}
+      configSupported={capabilities?.skillConfig === true} close={close} />}
     {panel === "model" && <LocalErrorBoundary key={conversation.id} label="Model and effort" onClose={close}>
-      <Suspense fallback={null}><ConversationSettings modelCatalogAuthoritative={capabilities?.modelCatalogAuthoritative !== false} modelCatalog={capabilities?.modelCatalog === true} modelSelection={capabilities?.modelSelection === true} effortSelection={capabilities?.effortSelection === true} id={conversation.id} activeTurnId={activeTurnId} disabled={disabled} open onOpenChange={value => { if (!value) close(); }} onSaved={() => { setRevision(value => value + 1); void onHistoryChange(); }} /></Suspense>
+      <Suspense fallback={null}><ConversationSettings agent={conversation.provider} onSkills={capabilities?.skills ? () => setPanel("skills") : undefined}
+        modelCatalogAuthoritative={capabilities?.modelCatalogAuthoritative !== false} modelCatalog={capabilities?.modelCatalog === true} modelSelection={capabilities?.modelSelection === true} effortSelection={capabilities?.effortSelection === true} id={conversation.id} activeTurnId={activeTurnId} disabled={disabled} open onOpenChange={value => { if (!value) close(); }} onSaved={() => { setRevision(value => value + 1); void onHistoryChange(); }} /></Suspense>
     </LocalErrorBoundary>}
-    <dialog ref={contextDialog} className="project-dialog settings-dialog" aria-labelledby="context-title" onCancel={close} onClose={() => { if (panel === "context") close(); }}>
-      <div className="mb-5 flex items-center justify-between"><h2 id="context-title" className="text-lg font-medium">Conversation context</h2><button className="icon-button" aria-label="Close context" onClick={close}><Icon name="close" /></button></div>
+    <dialog ref={contextDialog} className="conversation-sheet project-dialog settings-dialog" aria-labelledby="context-title" onCancel={close} onClose={() => { if (panel === "context") close(); }}>
+      <div className="mb-5 flex items-center justify-between"><h2 id="context-title" className="text-lg font-medium">Conversation context</h2><button className="icon-button" aria-label="Close context" onClick={close}><X size={18} /></button></div>
       {contextError ? <p role="alert" className="notice">{contextError}</p> : context ? <ContextUsage usage={context.tokenUsage} /> : <p className="text-xs text-muted">Loading context…</p>}
-      <div className="mt-5 flex flex-wrap gap-2"><button className="button-secondary" disabled={disabled || active || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => setPanel("compact")}>Compact conversation</button><button className="button-secondary" disabled={disabled} onClick={() => setRevision(value => value + 1)}>Refresh context</button></div>
+      {onUsage && <button className="composer-event" onClick={() => {
+        returnFocus.current = null;
+        contextDialog.current?.close();
+        close();
+        onUsage();
+      }}><ChartNoAxesColumn size={18} />Usage &amp; limits<ChevronRight size={16} /></button>}
+      <p className="mt-4 text-sm text-muted">Compaction summarizes earlier turns for the model. The visible history stays intact.</p>
+      <div className="mt-5 flex flex-wrap gap-2"><button className="button-primary" disabled={disabled || active || !capabilities?.compact} title={!capabilities?.compact ? "Compaction is unavailable for this agent" : undefined} onClick={() => setPanel("compact")}>Compact conversation</button><button className="button-secondary" disabled={disabled} onClick={() => setRevision(value => value + 1)}>Refresh context</button></div>
       {active && capabilities?.compact && <p className="mt-3 text-xs text-muted">Compaction is available after the current turn and approvals finish.</p>}
     </dialog>
     {panel === "compact" && <LocalErrorBoundary key={conversation.id} label="Compact conversation" onClose={close}>

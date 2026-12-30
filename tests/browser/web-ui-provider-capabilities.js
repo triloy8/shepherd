@@ -14,8 +14,9 @@ async page => {
   await page.getByRole('button', { name: 'A new home for Shepherd', exact: true }).click();
   await page.getByText('Connected', { exact: true }).waitFor();
   await page.waitForFunction(() => document.querySelector('button[aria-label="Model and effort"]')?.disabled, null, { timeout: 10000 });
-  if (!(await page.getByRole('button', { name: 'Rename conversation', exact: true }).isDisabled())) throw Error('Rename was enabled');
-  await page.getByRole('button', { name: 'Conversation menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Conversation details', exact: true }).click();
+  await page.getByRole('button', { name: 'Conversation options', exact: true }).click();
+  if (!(await page.getByRole('menuitem', { name: 'Rename', exact: true }).isDisabled())) throw Error('Rename was enabled');
   if (!(await page.getByRole('menuitem', { name: 'Archive conversation', exact: true }).isDisabled())) throw Error('Archive was enabled');
   await page.keyboard.press('Escape');
   await page.getByRole('textbox', { name: 'Message Shepherd' }).fill('provider question capability check');

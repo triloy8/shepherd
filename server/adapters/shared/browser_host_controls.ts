@@ -33,7 +33,7 @@ export class WebHostControls {
 
   start(request: WebHostAction): WebHostOperation {
     if (!this.lifecycle) throw new WebRequestError(409, "control_unavailable", "Host lifecycle controls are unavailable.");
-    const input = JSON.stringify([request.action, request.branch ?? null]);
+    const input = JSON.stringify(request.action === "rollback" ? [request.action, request.checkout, request.commit] : [request.action, request.branch ?? null]);
     const existing = this.requests.get(request.requestId);
     if (existing) {
       if (existing.input !== input) throw new WebRequestError(409, "request_conflict", "This request ID was already used for a different action.");
@@ -67,8 +67,10 @@ export class WebHostControls {
       };
       const result = request.action === "restart"
         ? await this.lifecycle!.restart({ announce, onDraining })
-        : await this.lifecycle!.deploy({ target: request.branch ? { kind: "branch", branch: request.branch } : { kind: "main" }, announce, onDraining,
-          onDeploymentStarted: async () => { operation.phase = "validating"; operation.message = `Fetching and validating origin/${request.branch ?? "main"}…`; },
+        : await this.lifecycle!.deploy({ target: request.action === "rollback"
+          ? { kind: "rollback", checkout: request.checkout, commit: request.commit }
+          : request.branch ? { kind: "branch", branch: request.branch } : { kind: "main" }, announce, onDraining,
+          onDeploymentStarted: async () => { operation.phase = "validating"; operation.message = request.action === "rollback" ? `Validating rollback to ${request.commit}…` : `Fetching and validating origin/${request.branch ?? "main"}…`; },
         });
       operation.phase = result.type === "restart-requested" || result.type === "restart-already-scheduled" ? "restarting" : "finished";
       // Keep validation details visible until the process restarts.

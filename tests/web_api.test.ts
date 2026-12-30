@@ -48,9 +48,11 @@ test("create, resume, list, send/steer, history, interrupt and detach use shared
     expect((await (await h.request("/conversations")).json()).conversations).toEqual([conversation]);
     expect((await (await h.request(path)).json()).state.threadId).toBe(conversation.threadId);
     expect((await (await h.request(`${path}/messages`, "POST", { text: "hello" })).json()).type).toBe("submit");
+    expect((await (await h.request("/conversations")).json()).conversations[0].activity).toBe("running");
     expect((await (await h.request(`${path}/messages`, "POST", { text: "follow up" })).json()).type).toBe("steer");
     expect((await h.request(`${path}/interrupt`, "POST", {})).status).toBe(200);
     expect(h.active.get(conversation.threadId)).toBeNull();
+    expect((await (await h.request("/conversations")).json()).conversations[0].activity).toBe(undefined);
     expect((await h.request(`${path}/turns?limit=10`)).status).toBe(200);
     expect((await h.request("/threads?limit=10")).status).toBe(200);
     expect((await h.request(path, "DELETE")).status).toBe(200);
@@ -78,6 +80,7 @@ test("approval choices are validated without consuming invalid requests; duplica
     const c = await h.create(); const path = `/conversations/${c.id}/approvals`;
     const approval = h.approvals.create({ approvalId: "approval:1", kind: "permission", activity: { kind: "command", command: "Allow?", cwd: null }, reason: null, choices: [{ value: "accept", label: "Accept", intent: "allow" }] }, { threadId: c.threadId, sessionId: "session" });
     expect((await (await h.request(path)).json()).approvals[0].status).toBe("pending");
+    expect((await (await h.request("/conversations")).json()).conversations[0].activity).toBe("review");
     expect((await h.request(`${path}/${approval.approvalId}`, "POST", { decision: "bogus" })).status).toBe(400);
     expect(h.approvals.listByThread(c.threadId)[0]!.status).toBe("pending");
     expect((await h.request(`${path}/${approval.approvalId}`, "POST", { decision: "accept" })).status).toBe(200);

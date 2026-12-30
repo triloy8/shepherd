@@ -123,8 +123,8 @@ Shepherd refuses to start while either is set. `bypass` + `unrestricted` becomes
 `SHEPHERD_POLICY=bypass`, and `review_sensitive` + `workspace_write` becomes
 `SHEPHERD_POLICY=workspace`.
 
-Choose a registered agent in the web UI's new-conversation dialog. The choice
-belongs to the conversation; resume and fork preserve it. Codex is the default
+Choose a registered agent on Home or in the web UI’s **New conversation** dialog.
+Resume and fork preserve the agent you chose. Codex is the default
 unless `SHEPHERD_DEFAULT_PROVIDER=claude` is set; the dialog preselects the default and
 Discord's `!newthread` uses it when no agent is named. Core/API callers can pass
 `provider: "claude"` in `CreateThreadRequest`.
@@ -299,8 +299,8 @@ surfaces. Configuration changes take effect when Shepherd restarts.
 ### Teams in web conversations
 
 Every web conversation starts with zero workers. Agree a team in chat and let the
-manager delegate, receive updates, and verify the results. The top-right **Swarm**
-button shows its roster and read-only worker history. Workers stay out of the main
+manager delegate, receive updates, and verify the results. Use the network icon beside **New conversation** to browse teams across devices.
+Open a worker from the graph or list to inspect its history and respond to pending decisions. Workers stay out of the main
 conversation list. Teams use the existing web listener and origin.
 See [team behavior and persistence](.docs/web-teams.md) and the
 [deployment migration](deploy/README.md#teams-in-the-web-interface).

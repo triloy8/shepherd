@@ -4,6 +4,7 @@ import { findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MA
 import type { SwarmStore } from "../../ports/swarm_store.js";
 import type { SwarmDispatchObservation, SwarmGroup, SwarmMember, SwarmMemberRole, SwarmObservation, SwarmSnapshot, SwarmEventData } from "../../../shared/protocol/swarm.js";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation.js";
+import { validateUserQuestionAnswers } from "../../../shared/protocol/user_questions.js";
 import type { TurnStatus } from "../../../shared/protocol/requests.js";
 import type { WebConfig } from "../shared/browser_config.js";
 import { WebSurfaceApi } from "../shared/browser_api.js";
@@ -32,7 +33,7 @@ function revision(data: Record<string, unknown>): number {
 const json = (status: number, value: unknown) => Response.json(value, { status });
 const errorStatuses: Record<string, number> = { swarm_not_found: 404, member_not_found: 404, nested_manager_forbidden: 403, worker_is_not_manager: 403, swarm_limit: 429, worker_limit: 429 };
 type DispatchHistory = { task: string | null; status: TurnStatus };
-type RecentTurn = { at: number; turnId: string | null; status: SwarmObservation["state"] };
+type RecentTurn = { lastActivityAt?: string; at: number; turnId: string | null; status: SwarmObservation["state"] };
 
 function terminalState(status: TurnStatus | SwarmObservation["state"] | undefined) {
   return status === "completed" || status === "interrupted" || status === "failed" ? status : undefined;
@@ -45,6 +46,7 @@ export class WebChatApi {
   private readonly feed = new WebEventFeed<SwarmEventData>();
   private readonly recent = new Map<string, RecentTurn>();
   private readonly dispatchHistory = new Map<string, { turnId: string; expiresAt: number; read: Promise<DispatchHistory | null> }>();
+  private readonly manager: SwarmManagerService;
   private readonly unregisterManager: () => void;
   private readonly opening = new Map<string, Promise<SurfaceConversation>>();
   /** Reservations remain read-only and hidden until the roster write succeeds. */
@@ -54,7 +56,8 @@ export class WebChatApi {
       maxConversations: 96,
       instructions: threadId => this.instructionsFor(threadId),
       mutationAllowed: threadId => !this.isManagedChild(threadId),
-      hiddenThreadIds: () => this.reconcileReservations(),
+      hiddenThreadIds: groups => this.reconcileReservations(groups),
+      teams: () => this.groups.list(),
       route: request => this.route(request),
       onEvent: (threadId, event) => {
         const observed = this.recent.has(threadId) || this.dispatchHistory.has(threadId);
@@ -66,22 +69,22 @@ export class WebChatApi {
           this.dispatchHistory.delete(threadId);
         }
         if (observed && event.type === "turn.completed") {
-          this.recent.set(threadId, { at: Date.now(), turnId: event.payload.turnId, status: event.payload.interrupted ? "interrupted" : "completed" });
+          this.recent.set(threadId, { at: Date.now(), lastActivityAt: new Date().toISOString(), turnId: event.payload.turnId, status: event.payload.interrupted ? "interrupted" : "completed" });
         }
         if (observed && event.type === "turn.failed") {
           try {
             if (!this.context.ingress.getThreadState(threadId).activeTurnId) {
-              this.recent.set(threadId, { at: Date.now(), turnId: event.payload.turnId, status: "failed" });
+              this.recent.set(threadId, { at: Date.now(), lastActivityAt: new Date().toISOString(), turnId: event.payload.turnId, status: "failed" });
             }
           } catch { /* A failure from a detached session is verified through history. */ }
         }
-        if (historyChanged || event.type.startsWith("approval.")) {
+        if (historyChanged || event.type === "thread.status.changed" || event.type.startsWith("approval.")) {
           this.feed.publish("swarm", { groupId: null });
         }
       },
     });
     this.groups = new SwarmService(store, this.browser.application.conversation);
-    const manager = new SwarmManagerService({
+    this.manager = new SwarmManagerService({
       groups: this.groups, managerConversation: threadId => this.canManageTeam(threadId) ? this.browser.listConversations().find(c => c.threadId === threadId) : undefined, conversation: this.browser.application.conversation,
       ingress: context.ingress, approvals: context.approvals, bridge: context.swarmManager,
       interrupt: (threadId, turnId) => this.browser.application.conversation.interruptTurn(threadId, turnId),
@@ -104,7 +107,7 @@ export class WebChatApi {
       observe: threadId => this.observe(threadId), snapshot: group => this.snapshot(group),
       onChange: groupId => this.feed.publish("swarm", { groupId }),
     });
-    this.unregisterManager = context.swarmManager?.connect(params => manager.manage(params)) ?? (() => {});
+    this.unregisterManager = context.swarmManager?.connect(params => this.manager.manage(params)) ?? (() => {});
   }
   private memberOf(threadId?: string): { group: SwarmGroup; member: SwarmMember } | undefined {
     if (!threadId) return undefined;
@@ -137,9 +140,9 @@ export class WebChatApi {
     return found.member.role === "manager" ? SWARM_SUBMANAGER_INSTRUCTIONS : SWARM_WORKER_INSTRUCTIONS;
   }
   /** Reconcile pending ownership and return the currently hidden thread IDs. */
-  private reconcileReservations(): ReadonlySet<string> {
+  private reconcileReservations(groups = this.groups.list()): ReadonlySet<string> {
     const children = new Set<string>();
-    for (const group of this.groups.list()) {
+    for (const group of groups) {
       // Durable ownership supersedes reservations. Keep all members hidden,
       // including retired workers and members of closed teams.
       this.pendingWorkers.delete(group.managerThreadId);
@@ -194,6 +197,7 @@ export class WebChatApi {
     try {
       const state = this.context.ingress.getThreadState(threadId);
       observation.activeTurnId = state.activeTurnId;
+      if (state.backgroundTaskCount) observation.backgroundTaskCount = state.backgroundTaskCount;
       observation.pendingApprovals = this.context.approvals.listApprovals(threadId).filter(a => a.status === "pending").length;
       if (observation.pendingApprovals) observation.state = "needs-attention";
       else if (state.activeTurnId) observation.state = "running";
@@ -203,11 +207,15 @@ export class WebChatApi {
           const page = await this.browser.application.conversation.listThreadTurns(threadId, { limit: 1, sortDirection: "desc", itemsView: "none" });
           const last = page.data[0];
           const status = terminalState(last?.status) ?? (last?.status === "in_progress" ? "unknown" : "idle");
+          const timestamp = last?.completedAt ?? last?.startedAt;
+          const date = timestamp == null ? null : new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
+          const lastActivityAt = date && Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
           const live = this.recent.get(threadId);
-          cached = live && live !== cached ? live : { at: Date.now(), turnId: last?.id ?? null, status };
+          cached = live && live !== cached ? live : { at: Date.now(), turnId: last?.id ?? null, status, lastActivityAt };
           this.recent.set(threadId, cached);
         }
         observation.state = cached.status;
+        if (cached.lastActivityAt) observation.lastActivityAt = cached.lastActivityAt;
       }
     } catch { /* An unavailable observation is never evidence of completion. */ }
     return observation;
@@ -252,6 +260,62 @@ export class WebChatApi {
     for (let i = 0; i < group.members.length; i += 4) workers.push(...await Promise.all(group.members.slice(i, i + 4).map(member => this.observeWorker(member))));
     return { group, manager: await this.observe(group.managerThreadId), workers };
   }
+  // The web user may act on a specific worker in this roster. Do not expose
+  // general conversation mutations, impersonate an active turn or accept tool calls.
+  private async workerAction(request: Request, group: SwarmGroup, action: string) {
+    const fields = action === "worker-interrupt" ? ["turnId"] : action === "worker-decide" ? ["approvalId", "decision", "answers"] : [];
+    const data = await body(request, ["revision", "managerThreadId", "threadId", ...fields]);
+    const manager = text(data, "managerThreadId", 256);
+    const threadId = text(data, "threadId", 256);
+    const check = () => {
+      const current = this.groups.read(group.id);
+      this.groups.checkRevision(current, revision(data));
+      const member = current.members.find(m => m.threadId === threadId);
+      if (current.managerThreadId !== manager || !member) throw new WebRequestError(404, "member_not_found", "Worker is not part of this swarm.");
+      if (current.lifecycle !== "active" || member.retiredAt || !this.canManageTeam(manager))
+        throw new WebRequestError(409, "worker_inactive", "This worker is no longer active in this team.");
+      if (this.context.isQuiescing() || this.context.signal.aborted) throw new WebRequestError(503, "host_stopping", "Host is stopping.");
+      return member;
+    };
+    check();
+    try {
+      return await this.manager.withManagerLock(manager, async () => {
+        await this.open(threadId);
+        const member = check();
+        const active = this.context.ingress.getThreadState(threadId).activeTurnId;
+        const pending = this.context.approvals.listApprovals(threadId).filter(a => a.threadId === threadId && a.status === "pending");
+        if (action === "worker-interrupt") {
+          if (text(data, "turnId", 256) !== active) throw new WebRequestError(409, "turn_changed", "This turn is no longer active.");
+          await this.browser.application.conversation.interruptTurn(threadId, active);
+        } else if (action === "worker-decide") {
+          const approvalId = text(data, "approvalId", 256), decision = text(data, "decision", 256);
+          const approval = pending.find(a => a.approvalId === approvalId);
+          const choice = approval?.choices.find(c => c.value === decision);
+          if (!approval || !choice) throw new WebRequestError(409, "decision_changed", "Choose an offered decision on a pending request.");
+          const answers = data.answers;
+          if (approval.kind === "question" && choice.intent === "answer") {
+            try { validateUserQuestionAnswers(approval.userInput.questions, answers); }
+            catch { throw new WebRequestError(400, "invalid_answers", "Check the answers to this request."); }
+            await this.context.approvals.applyApprovalDecision(threadId, approvalId, { decision, answers });
+          } else {
+            if (answers !== undefined) throw new WebRequestError(400, "invalid_answers", "This decision does not accept answers.");
+            await this.context.approvals.applyApprovalDecision(threadId, approvalId, { decision });
+          }
+        } else {
+          if (active || pending.length || member.dispatches?.at(-1)?.status === "pending")
+            throw new WebRequestError(409, "worker_busy", "Resolve outstanding work before retiring this worker.");
+          if (member.role === "manager") throw new WebRequestError(409, "manager_required", "Ask the parent manager to retire a sub-manager and its team.");
+          await this.groups.retireMember(group.id, threadId);
+          // Unwatch only removes this manager's subscription and needs no turn.
+          await this.context.swarmManager?.unwatch?.({ threadId: manager, turnId: "", namespace: null, tool: "worker-retire", callId: randomUUID(), arguments: {} }, group.id, [threadId]);
+        }
+        return json(200, { ok: true });
+      });
+    } catch (error) {
+      if (error instanceof WebRequestError || error instanceof SwarmError) throw error;
+      throw new WebRequestError(409, "worker_action_failed", "Unable to complete the worker action. Refresh the team and check its current state.");
+    } finally { this.feed.publish("swarm", { groupId: group.id }); }
+  }
   private async route(request: Request): Promise<Response | null> {
     const path = new URL(request.url).pathname;
     const mutation = /^\/api\/conversations\/([^/]+)/.exec(path);
@@ -288,11 +352,12 @@ export class WebChatApi {
         }
         throw new WebRequestError(405, "method_not_allowed", "Method is not supported for this route.");
       }
-      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(members|open|close|interrupt|rename))?$/.exec(path);
+      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide))?$/.exec(path);
       if (!match) throw new WebRequestError(404, "not_found", "Route not found.");
       const group = this.groups.read(match[1]!);
       if (!match[2] && request.method === "GET") return json(200, await this.snapshot(group));
       if (request.method !== "POST") throw new WebRequestError(405, "method_not_allowed", "Method is not supported for this route.");
+      if (match[2]?.startsWith("worker-")) return await this.workerAction(request, group, match[2]);
       if (match[2] === "open") {
         const data = await body(request, ["threadId"]), threadId = text(data, "threadId", 256);
         if (group.managerThreadId !== threadId && !group.members.some(m => m.threadId === threadId)) throw new WebRequestError(404, "member_not_found", "Conversation is not part of this swarm.");
@@ -309,11 +374,15 @@ export class WebChatApi {
         return json(200, { group: updated });
       }
       if (match[2] === "members") {
-        const data = await body(request, ["revision", "name", "assignment", "threadId", "provider"]);
+        const data = await body(request, ["revision", "name", "assignment", "threadId", "provider", "role"]);
         this.groups.checkRevision(group, revision(data));
         if (group.lifecycle !== "active") throw new SwarmError("swarm_closed", "Closed swarms cannot add workers.");
         if (group.members.length >= 64) throw new SwarmError("worker_limit", "A swarm supports at most 64 workers.");
         const name = text(data, "name", 80), assignment = text(data, "assignment", 4096, true), threadId = text(data, "threadId", 256, true), provider = text(data, "provider", 64, true);
+        const role = text(data, "role", 16, true);
+        if (role && (threadId || (role !== "worker" && role !== "manager"))) throw new WebRequestError(400, "invalid_request", "Choose a role for a new worker.");
+        if (!this.canManageTeam(group.managerThreadId)) throw new WebRequestError(403, "manager_inactive", "This manager cannot add workers.");
+        if (role === "manager" && this.isManagedChild(group.managerThreadId)) throw new WebRequestError(403, "nested_manager_forbidden", "Only top-level conversations can delegate managers.");
         if (group.members.some(m => m.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw new SwarmError("duplicate_name", "Choose a distinct worker name.");
         if (provider && (!this.browser.application.conversation.listProviders().some(p => p.id === provider) || threadId)) throw new WebRequestError(400, "invalid_request", "Choose an available provider for a new worker.");
         if (!threadId && !/^[\w.-]+\/[\w.-]+$/.test(group.project)) throw new SwarmError("isolated_workspace_required", "New workers require an owner/repo project for isolated workspaces. Attach an existing conversation instead.");
@@ -351,14 +420,15 @@ export class WebChatApi {
         }
         let worker: SurfaceConversation | undefined;
         try {
-          worker = await this.browser.create(group.project, undefined, undefined, undefined, provider || undefined, SWARM_WORKER_INSTRUCTIONS);
+          worker = await this.browser.create(group.project, undefined, undefined, undefined, provider || undefined, role === "manager" ? SWARM_SUBMANAGER_INSTRUCTIONS : SWARM_WORKER_INSTRUCTIONS);
           let resumedState: ReturnType<SurfaceAdapterContext["ingress"]["getThreadState"]> | undefined;
           try { resumedState = this.context.ingress.getThreadState(worker.threadId); } catch { /* A provider may not expose state until its next event. */ }
           if (resumedState?.activeTurnId || this.context.approvals.listApprovals(worker.threadId).some(approval => approval.status === "pending")) {
             throw new WebRequestError(409, "conversation_active", "Stop the conversation and resolve pending approvals before attaching it as a worker.");
           }
-          const reservation = this.reserveWorker(worker.threadId);
-          const updated = await this.groups.addMember(group.id, revision(data), { threadId: worker.threadId, name, assignment });
+          const reservation = this.reserveWorker(worker.threadId, role === "manager" ? role : undefined);
+          if (!this.canManageTeam(group.managerThreadId)) throw new WebRequestError(403, "manager_inactive", "This manager cannot add workers.");
+          const updated = await this.groups.addMember(group.id, revision(data), { threadId: worker.threadId, name, assignment, role: role === "manager" ? role : undefined });
           this.releaseWorker(worker.threadId, reservation);
           this.feed.publish("swarm", { groupId: group.id });
           return json(201, { group: updated });

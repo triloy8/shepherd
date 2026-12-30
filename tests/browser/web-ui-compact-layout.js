@@ -8,19 +8,23 @@ async page => {
   const composer = page.getByRole('textbox', { name: 'Message Shepherd', exact: true });
   const menuButton = page.getByRole('button', { name: 'Conversation menu', exact: true });
   const details = page.getByRole('dialog', { name: 'Conversation details', exact: true });
-  await page.locator('.main-header').getByRole('button', { name: 'Swarm · 0', exact: true }).waitFor();
-  await page.getByRole('img', { name: /^Host battery: 100%/ }).waitFor();
-  if (await page.locator('.main-header').getByRole('button').count() !== 5) throw Error('Unexpected header controls');
-  if (await page.locator('.main-header').getByText('Connected', { exact: true }).evaluate(el => !el.classList.contains('sr-only'))) throw Error('Status label still consumes header space');
+  const header = page.locator('.main-header');
+  const title = header.getByRole('button', { name: 'Conversation details', exact: true });
+  const metadata = page.locator('.conversation-meta');
+  await metadata.getByRole('status', { name: 'Connected', exact: true }).waitFor();
+  await title.waitFor();
+  if (await header.locator('[aria-label^="Host battery"], [aria-label^="Connection details"], [aria-label^="Swarm"]').count()) throw Error('Unexpected header controls');
   if (await page.getByText('A little context goes a long way', { exact: true }).count()) throw Error('Composer helper remains');
   await page.screenshot({ path: '/tmp/shepherd-layout-desktop.png' });
 
   // Keyboard navigation, Escape and focus restoration in the consolidated menu.
   await menuButton.focus(); await page.keyboard.press('ArrowDown');
-  if (!await page.getByRole('menuitem', { name: 'Skills', exact: true }).evaluate(el => el === document.activeElement)) throw Error('Menu did not focus first option');
+  if (!await page.getByRole('menuitem', { name: 'Details', exact: true }).evaluate(el => el === document.activeElement)) throw Error('Menu did not focus first option');
   await page.keyboard.press('End');
   if (!await page.getByRole('menuitem', { name: 'Archive conversation', exact: true }).evaluate(el => el === document.activeElement)) throw Error('Menu End navigation failed');
-  await page.keyboard.press('Home'); await page.keyboard.press('Enter');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
   const settings = page.getByRole('dialog', { name: 'Skills', exact: true });
   await settings.waitFor(); await settings.getByRole('button', { name: 'Close skills', exact: true }).click();
   if (!await menuButton.evaluate(el => el === document.activeElement)) throw Error('Settings did not restore menu focus');
@@ -30,10 +34,19 @@ async page => {
   await menuButton.focus(); await page.keyboard.press('ArrowUp');
   if (!await page.getByRole('menuitem', { name: 'Archive conversation', exact: true }).evaluate(el => el === document.activeElement)) throw Error('ArrowUp did not open at the final option');
   await page.keyboard.press('Shift+Tab');
-  if (!await page.getByRole('button', { name: 'Connection details: Connected', exact: true }).evaluate(el => el === document.activeElement)) throw Error('Menu Tab did not return to header navigation');
-  await menuButton.click(); await composer.click();
-  if (await page.getByRole('menu', { name: 'Conversation options', exact: true }).count()) throw Error('Outside click left menu open');
-  await page.getByRole('button', { name: 'Connection details: Connected', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Options', exact: true });
+  if (!await options.evaluate(el => el.contains(document.activeElement))) throw Error('Menu Tab escaped the dialog');
+  await page.mouse.click(1, 1);
+  await options.waitFor({ state: 'hidden' });
+  await title.click();
+  await details.waitFor();
+  await details.getByRole('button', { name: 'Conversation options' }).click();
+  await options.getByRole('menuitem', { name: /^(Start|View) swarm$/ }).waitFor();
+  await options.getByRole('menuitem', { name: 'Details' }).click();
+  await details.getByRole('button', { name: 'Close conversation details' }).click();
+  if (!await title.evaluate(el => el === document.activeElement)) throw Error('Lost title focus');
+  await metadata.getByRole('button').click();
+  await details.locator('dt').filter({ hasText: /^Host$/ }).waitFor();
   await details.getByText('stored', { exact: true }).waitFor();
   const project = await details.locator('dt').filter({ hasText: /^Project$/ }).locator('..').locator('dd').innerText();
   if (!project.trim()) throw Error('Conversation details omitted the project');
@@ -56,86 +69,34 @@ async page => {
       const headerElement = document.querySelector('.main-header');
       const header = headerElement.getBoundingClientRect();
       const items = [...headerElement.children].filter(el => el.getBoundingClientRect().width > 0).map(el => el.getBoundingClientRect());
-      const actionGroup = headerElement.querySelector('.conversation-header-actions');
-      const statusButton = headerElement.querySelector('[aria-label^="Connection details:"]');
-      const statusBounds = statusButton.getBoundingClientRect();
-      const dot = statusButton.querySelector('.status-dot').getBoundingClientRect();
-      const batteryIndicator = actionGroup.querySelector('[role="img"]');
-      const battery = batteryIndicator.getBoundingClientRect();
-      const sidebarButton = headerElement.querySelector('[aria-label="Open conversations"]');
-      const sidebarBounds = sidebarButton.getBoundingClientRect();
-      const hamburger = sidebarButton.querySelector('path').getBoundingClientRect();
-      const menuButton = actionGroup.querySelector('[aria-label="Conversation menu"]');
-      const menuBounds = menuButton.getBoundingClientRect();
-      const ellipsis = menuButton.querySelector('path').getBoundingClientRect();
-      const swarm = actionGroup.querySelector('button[aria-haspopup="dialog"]').getBoundingClientRect();
-      const compactWidths = new Map([[sidebarButton, 20], [statusButton, 16], [menuButton, 22]]);
-      const titleButton = headerElement.querySelector('h1 button');
-      const titleBounds = titleButton.getBoundingClientRect();
-      const rightControls = [statusButton, menuButton, actionGroup.querySelector('button[aria-haspopup="dialog"]'), batteryIndicator];
-      const rightPositions = () => rightControls.map(el => {
-        const { left, right, top, bottom } = el.getBoundingClientRect();
-        return [left, right, top, bottom];
-      });
-      const adjustedRight = rightPositions();
-      let edgeInsetMovesOnlyRightBlock = true;
-      if (innerWidth < 640) {
-        const samePosition = (a, b) => Math.abs(a - b) < 0.02;
-        headerElement.style.paddingRight = '4px';
-        edgeInsetMovesOnlyRightBlock = rightPositions().every(([left, right, top, bottom], index) => {
-          const [adjustedLeft, adjustedEnd, adjustedTop, adjustedBottom] = adjustedRight[index];
-          return samePosition(left - adjustedLeft, 4) && samePosition(right - adjustedEnd, 4) &&
-            samePosition(top, adjustedTop) && samePosition(bottom, adjustedBottom);
-        }) && samePosition(sidebarButton.getBoundingClientRect().left, sidebarBounds.left) &&
-          samePosition(titleButton.getBoundingClientRect().left, titleBounds.left);
-        headerElement.style.removeProperty('padding-right');
-      }
-      const labelInsets = [titleButton, batteryIndicator].flatMap(element => {
-        const { paddingLeft, paddingRight } = getComputedStyle(element);
-        return [parseFloat(paddingLeft), parseFloat(paddingRight)];
-      });
+      const controls = [...headerElement.querySelectorAll('button')].map(button => button.getBoundingClientRect())
+        .filter(rect => rect.width && rect.height).sort((a, b) => a.left - b.left);
+      const strip = document.querySelector('.conversation-meta');
+      const formControls = document.querySelectorAll('.composer .icon-button, .composer .send-button');
       const form = document.querySelector('.composer').getBoundingClientRect();
       const dock = document.querySelector('.composer-area').getBoundingClientRect();
       const stage = document.querySelector('.conversation-stage').getBoundingClientRect();
       return { headerHeight:header.height, inset:form.left - stage.left, bottom:form.bottom, stageBottom:stage.bottom,
-        headerGaps: items.slice(1).map((item, index) => item.left - items[index].right),
-        headerGap: parseFloat(getComputedStyle(headerElement).columnGap), edgeInsetMovesOnlyRightBlock,
-        mobileGaps: [sidebarBounds, titleBounds, statusBounds, menuBounds, swarm, battery].map((item, index, bounds) =>
-          item.left - (bounds[index - 1]?.right ?? header.left)
-        ).concat(header.right - battery.right),
-        iconInsets: [
-          hamburger.left - sidebarBounds.left, sidebarBounds.right - hamburger.right,
-          dot.left - statusBounds.left, statusBounds.right - dot.right,
-          ellipsis.left - menuBounds.left, menuBounds.right - ellipsis.right,
-          ...labelInsets,
-        ],
-        statusDotCentered: Math.abs(dot.left + dot.width / 2 - (statusBounds.left + statusBounds.width / 2)) <= 1 &&
-          Math.abs(dot.top + dot.height / 2 - (statusBounds.top + statusBounds.height / 2)) <= 1,
+        headerGaps: controls.slice(1).map((item, index) => item.left - controls[index].right),
         headerAligned: items.every(item => Math.abs(item.top + item.height / 2 - (header.top + header.height / 2)) <= 1),
-        headerOverflow: items.some(item => item.left < header.left || item.right > header.right),
-        titleWidth: headerElement.querySelector('h1').getBoundingClientRect().width,
+        headerOverflow: controls.some(item => item.left < header.left || item.right > header.right),
+        titleWidth: headerElement.querySelector('h1 button span').getBoundingClientRect().width,
+        metaOverflow: strip.scrollWidth > strip.clientWidth + 1,
         reserve:parseFloat(getComputedStyle(document.querySelector('.chat-content')).paddingBottom), dockHeight:dock.height,
-        controls:[...document.querySelectorAll('.main-header .icon-button, .composer .icon-button, .composer .send-button')].map(el => {
-          const { width, height } = el.getBoundingClientRect();
-          return { width, height, compactWidth: compactWidths.get(el) ?? null };
-        }).filter(control => control.width || control.height) };
+        controls:controls.map(({width,height}) => ({width,height})),
+        composerControls: [...formControls].map(el => el.getBoundingClientRect()).filter(rect => rect.width && rect.height).map(({width,height}) => ({width,height})) };
     });
     if (geometry.headerHeight > 64 || geometry.inset < 10 || geometry.bottom >= geometry.stageBottom) throw Error(`Floating layout invalid at ${width}`);
-    if (!geometry.headerAligned || geometry.headerOverflow || geometry.headerGaps.some(gap => Math.abs(gap - geometry.headerGap) > 1)) throw Error(`Uneven header spacing at ${width}`);
-    if (!geometry.statusDotCentered) throw Error(`Status dot is off-center at ${width}`);
-    if (width < 640 && geometry.mobileGaps.some((gap, index, gaps) => Math.abs(gap - (index === 0 || index === gaps.length - 1 ? 8 : 4)) > 1)) throw Error(`Unexpected mobile header spacing at ${width}`);
-    if (!geometry.edgeInsetMovesOnlyRightBlock) throw Error(`The right block did not move inward by 4px at ${width}`);
-    if (width < 640 && geometry.iconInsets.some(inset => Math.abs(inset - 4) > 1)) throw Error(`Header icons lack 4px tap insets at ${width}`);
-    if (width < 640 && geometry.titleWidth < (width === 320 ? 20 : 90)) throw Error(`Header controls crowd the title at ${width}`);
-    if (await page.getByRole('button', { name: 'Swarm · 0', exact: true }).innerText() !== 'Swarm · 0') throw Error(`Swarm label is hidden at ${width}`);
+    if (!geometry.headerAligned || geometry.headerOverflow || geometry.headerGaps.some(gap => gap < -1)) throw Error(`Header overlaps at ${width}`);
+    if (geometry.metaOverflow || geometry.titleWidth < (width === 320 ? 20 : 60)) throw Error(`Header or metadata crowded at ${width}`);
     if (geometry.reserve < geometry.dockHeight) throw Error('Composer covers the last transcript message');
-    if (geometry.controls.some(control => {
-      if (width < 640 && control.compactWidth !== null) return control.height < 44 || Math.abs(control.width - control.compactWidth) > 1;
-      return control.height < 44 || control.width < 44;
-    })) throw Error(`Unexpected touch target size at ${width}`);
+    if (geometry.controls.some(control => control.width < 24 || control.height < 24) || geometry.composerControls.some(control => control.width < 44 || control.height < 44)) throw Error(`Unexpected touch target size at ${width}`);
     await menuButton.click();
     const menu = await page.getByRole('menu', { name: 'Conversation options', exact: true }).boundingBox();
     if (menu.x < 0 || menu.x + menu.width > width) throw Error('Menu overflows narrow viewport');
+    await options.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+    const sheet = await options.boundingBox();
+    if (width <= 760 && Math.abs(sheet.y + sheet.height - 844) > 1) throw Error('Mobile menu is not bottom aligned');
     await page.keyboard.press('Escape');
   }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -228,6 +189,7 @@ async page => {
   await drawer.waitFor();
   await page.keyboard.press('Shift+Tab'); // stay in the drawer rather than reaching the transcript
   if (!await page.locator('.sidebar').evaluate(el => el.contains(document.activeElement))) throw Error('Drawer focus escaped');
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole('button', { name: 'Host controls', exact: true }).click();
   const host = page.getByRole('dialog', { name: 'Host controls', exact: true });
   await host.getByRole('button', { name: 'Refresh host status', exact: true }).click();

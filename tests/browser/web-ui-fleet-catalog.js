@@ -29,6 +29,8 @@ async page => {
     if (await row.count()) throw Error("Active rows leaked into archived view");
     fail = false;
     await button("Active").click();
+    await page.getByText("No active conversations.").waitFor();
+    await button("All").click();
     await row.waitFor();
     removed = true;
     fail = true;

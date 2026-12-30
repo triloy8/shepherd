@@ -14,9 +14,17 @@ export type WebOkResponse = { ok: true };
 export type WebHealthResponse = WebOkResponse;
 export type WebMessageResponse = { type: "submit" | "steer"; threadId: string; turnId: string | null };
 export type WebConversationState = SurfaceConversation & { state: GetThreadStateResponse };
-export type WebConversationsResponse = { conversations: SurfaceConversation[] };
+export type ConversationActivity = {
+  activity?: "running" | "waiting" | "review" | "background" | "failed";
+  workers?: number;
+  approvals?: number;
+  decisions?: { threadId: string; manager: string; name: string }[];
+};
+export type ListedConversation = SurfaceConversation & ConversationActivity;
+export type DetachedConversation = Omit<ListedConversation, "id">;
+export type WebConversationsResponse = { conversations: ListedConversation[]; detached?: DetachedConversation[] };
 export type WebApprovalsResponse = { approvals: ApprovalRecord[] };
-export type WebThreadsResponse = ListStoredThreadsResponse;
+export type WebThreadsResponse = ListStoredThreadsResponse & { previews?: { threadId: string; id: string }[] };
 export type WebImage = { url: string; prompt: string | null; name?: string; path?: string; kind?: "generated" | "viewed" };
 /** History as presented to the browser. Images become server URLs; everything else is unchanged.
  * Live items use the same presentation, so a reload shows what the live view showed. */

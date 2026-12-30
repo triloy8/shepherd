@@ -1,0 +1,50 @@
+.main-header { height: 63px; padding-inline: 3%; gap: 12px; }
+.main-header h1 { font-size: .9375rem; font-weight: 550; }
+.main-header .icon-button { min-width: 32px; width: 32px; }
+.notification-button { position: relative; }
+.launchSwarm { width: 44px; display: grid; place-items: center; }
+.launchSwarm i { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; background: var(--color-warning); border-radius: 50%; }
+.history-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 32px max(5%, (100% - 820px)/2) 60px; }
+.history-heading, .history-heading button, .archive-back { display: flex; align-items: center; gap: 8px; }
+.history-heading { justify-content: space-between; }
+.history-heading h2 { font-size: 1.125rem; font-weight: 550; letter-spacing: -.045em; }
+.history-heading button, .archive-back, .history-more { min-height: 44px; color: var(--accent); }
+.history-tabs { display: flex; flex-wrap: wrap; margin: 20px 0 10px; gap: 7px; color: var(--muted); }
+.history-tabs button { padding: 8px 14px; border-radius: 9px; font-size: .8125rem; }
+.history-tabs button[aria-pressed=true] { background: #303a44; color: var(--accent); }
+.history-tabs button:hover { color: var(--text); }
+.home-row { align-items: start; gap: 10px; padding: 15px 2px; overflow-wrap: anywhere; }
+.home-row .row-state { flex: none; display: flex; flex-direction: column; align-items: end; }
+.home-row .row-state small { line-height: 20px; margin: 0; }
+.home-row .row-state small + small { line-height: 16px; margin-top: 3px; font-size: .6875rem; }
+.activity.failed { color: #e78d8d; }
+.activity.background { color: var(--accent); }
+.home-row .activity:is(.background,.failed,.offline)::before { content: "●"; font-size: 8px; margin-right: 6px; }
+.sidebar .thread-button .activity { flex: none; }
+.navigation-sheet .home-row { min-height: 64px; }
+.navigation-sheet .centre-title { margin-bottom: 12px; }
+@media (max-width: 760px) {
+  .main-header { height: 56px; padding: 0 8px; gap: 4px; }
+  .main-header .icon-button, .main-header .header-search { width: 40px; min-height: 44px; justify-content: center; }
+  .main-header.chat-header .history-back, .main-header.chat-header .notification-button { display: none; }
+  .main-header.chat-header .header-search { display: flex; }
+  .main-header.chat-header .header-search :is(span,kbd) { display: none; }
+  .history-tabs { gap: 2px; }
+  .history-tabs button { padding: 10px 8px; font-size: .75rem; }
+  .sheet-handle { padding: 11px 0; touch-action: none; }
+  .sheet-handle::before, dialog.conversation-sheet:not(:has(.sheet-handle,.grip,.centre-grip))::before {
+    content: ""; display: block; width: 44px; height: 4px; margin: auto; border-radius: 9px; background: #5a5d60;
+  }
+  dialog.conversation-sheet:not(:has(.sheet-handle,.grip,.centre-grip))::before { margin-bottom: 11px; }
+}
+@media (max-width: 480px) {
+  .home-row { gap: 6px; padding: 13px 0; font-size: .8125rem; min-height: 65px; }
+  .home-row span small, .home-row .activity { font-size: .6875rem; }
+  .home-row .row-state small + small { font-size: .625rem; }
+}
+.conversation-meta [role="status"] { flex-shrink: 0; max-width: 46%; }
+@media (max-width: 760px) {
+  /* Firefox can skip backdrop filtering when the pane is independently composited. */
+  body:has(dialog[open]) .app-shell { filter: blur(5px); }
+  body dialog[open]::backdrop { backdrop-filter: none; background: #101114a6; }
+}

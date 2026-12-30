@@ -4,6 +4,8 @@ export interface DeploymentPort {
   hasLocalChanges(): Promise<boolean>;
   currentCommit(): Promise<string>;
   matchingRemoteRefs(commit: string): Promise<string[]>;
+  rollbackCommit?(checkout: string): Promise<string | null>;
+  recordDeployment?(previous: string, deployed: string): Promise<void>;
   fetchBranch(branch: string): Promise<string>;
   checkServiceSupport(commit: string): Promise<void>;
   requiresUiBuild(previous: string, next: string): Promise<boolean>;

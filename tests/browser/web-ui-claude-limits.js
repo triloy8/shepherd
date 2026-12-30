@@ -27,10 +27,11 @@ async page => {
     } catch (error) { if (!hold) throw error; }
   });
   await page.goto('http://127.0.0.1:8799');
+  await page.getByRole('button', { name: 'User · Control Centre', exact: true }).click();
   await page.getByRole('button', { name: 'Usage & limits', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Usage & limits', exact: true });
-  const agent = panel.getByRole('combobox', { name: 'Agent', exact: true });
-  await agent.selectOption('claude');
+  const agent = name => panel.getByRole('button', { name, exact: true });
+  await agent('Claude').click();
   await panel.getByText(/^80% used(?: · Last known data)?$/).waitFor();
   await panel.getByText('Usage unavailable', { exact: true }).waitFor();
   await panel.getByText('0% used', { exact: true }).waitFor();
@@ -41,10 +42,10 @@ async page => {
   await panel.getByRole('button', { name: 'Refresh usage', exact: true }).click();
   await panel.getByRole('alert').filter({ hasText: 'Fixture usage unavailable' }).waitFor();
   if (!(await panel.getByText(/^80% used(?: · Last known data)?$/).isVisible())) throw Error('Refresh failure hid last known usage');
-  await agent.selectOption('codex');
+  await agent('Codex').click();
   await panel.getByText('25% used', { exact: true }).waitFor();
   if (await panel.getByText(/^80% used(?: · Last known data)?$/).count()) throw Error('Claude usage leaked into Codex');
-  await agent.selectOption('claude');
+  await agent('Claude').click();
   await panel.getByRole('alert').waitFor();
   if (await panel.getByRole('progressbar').count()) throw Error('Agent switch retained another account’s numbers');
   failed = false;

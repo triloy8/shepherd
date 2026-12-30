@@ -251,7 +251,7 @@ describe("CodexSession app-server contract", () => {
     expect(requests).toEqual([1, 2].map(() => ({ method: "account/rateLimitResetCredit/consume", params: request })));
   });
 
-  test("omits params for parameterless requests and removed skill-list fields", async () => {
+  test("maps rate-limit and skill-list requests to their wire parameters", async () => {
     const session = new CodexSession();
     const requests: Array<{ method: string; params: unknown }> = [];
     const raw = internals(session);

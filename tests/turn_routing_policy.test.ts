@@ -74,129 +74,32 @@ describe("TurnRoutingPolicy", () => {
     });
   });
 
-  test("ignores handled command results", () => {
-    expect(
-      decideTurnRouting({
-        handled: true,
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "hello",
-          input: [toTextUserInput("hello")],
-          isCommand: true,
-          isDirectAddressed: false,
-        },
-        threadId: "thread-1",
-        input: [toTextUserInput("hello")],
-        activeTurnId: null,
-      }),
-    ).toEqual({ type: "ignore" });
-  });
-
-  test("ignores results without a thread or input", () => {
-    expect(
-      decideTurnRouting({
-        handled: false,
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "hello",
-          input: [toTextUserInput("hello")],
-          isCommand: false,
-          isDirectAddressed: true,
-        },
-        threadId: null,
-        input: [toTextUserInput("hello")],
-        activeTurnId: null,
-      }),
-    ).toEqual({ type: "ignore" });
-
-    expect(
-      decideTurnRouting({
-        handled: false,
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "hello",
-          input: [toTextUserInput("hello")],
-          isCommand: false,
-          isDirectAddressed: true,
-        },
-        threadId: "thread-1",
-        input: null,
-        activeTurnId: null,
-      }),
-    ).toEqual({ type: "ignore" });
-  });
-
-  test("steers direct-addressed input into the active turn", () => {
-    expect(
-      decideTurnRouting({
-        handled: false,
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "continue",
-          input: [toTextUserInput("continue")],
-          isCommand: false,
-          isDirectAddressed: true,
-        },
-        threadId: "thread-1",
-        input: [toTextUserInput("continue")],
-        activeTurnId: "turn-1",
-      }),
-    ).toEqual({
-      type: "steer",
+  function turn() {
+    return {
+      handled: false,
+      surface: {
+        adapter: "discord", surfaceId: "chan-1", content: "continue",
+        input: [toTextUserInput("continue")], isCommand: false, isDirectAddressed: true,
+      },
       threadId: "thread-1",
       input: [toTextUserInput("continue")],
-      turnId: "turn-1",
-    });
+      activeTurnId: "turn-1",
+    };
+  }
+
+  test("ignores handled commands and results without a thread or input", () => {
+    const command = { ...turn().surface, isCommand: true, isDirectAddressed: false };
+    for (const change of [{ handled: true, surface: command }, { threadId: null }, { input: null }, { input: [] }]) {
+      expect(decideTurnRouting({ ...turn(), ...change })).toEqual({ type: "ignore" });
+    }
   });
 
-  test("submits direct-addressed input when no turn is active", () => {
-    expect(
-      decideTurnRouting({
-        handled: false,
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "continue",
-          input: [toTextUserInput("continue")],
-          isCommand: false,
-          isDirectAddressed: true,
-        },
-        threadId: "thread-1",
-        input: [toTextUserInput("continue")],
-        activeTurnId: null,
-      }),
-    ).toEqual({
-      type: "submit",
-      threadId: "thread-1",
-      input: [toTextUserInput("continue")],
-    });
-  });
-
-  test("submits non-command input when not direct-addressed but already accepted upstream", () => {
-    expect(
-      decideTurnRouting({
-        handled: false,
-        surface: {
-          adapter: "discord",
-          surfaceId: "chan-1",
-          content: "continue",
-          input: [toTextUserInput("continue")],
-          isCommand: false,
-          isDirectAddressed: false,
-        },
-        threadId: "thread-1",
-        input: [toTextUserInput("continue")],
-        activeTurnId: "turn-1",
-      }),
-    ).toEqual({
-      type: "submit",
-      threadId: "thread-1",
-      input: [toTextUserInput("continue")],
-    });
+  test("only directly addressed messages steer an active turn", () => {
+    const submit = { type: "submit", threadId: "thread-1", input: [toTextUserInput("continue")] };
+    expect(decideTurnRouting(turn())).toEqual({ ...submit, type: "steer", turnId: "turn-1" });
+    expect(decideTurnRouting({ ...turn(), activeTurnId: null })).toEqual(submit);
+    expect(decideTurnRouting({ ...turn(), surface: { ...turn().surface, isDirectAddressed: false } })).toEqual(submit);
+    expect(decideTurnRouting({ ...turn(), surface: { ...turn().surface, isCommand: true } })).toEqual(submit);
   });
 
   test("processes image-only input when directly addressed", () => {

@@ -16,6 +16,7 @@ function reportSettings(session: CodexSession, applied: { model: string | null; 
 async function setup() {
   const starts: TurnSettings[] = [];
   const session = new CodexSession();
+  session.initialize = async () => {};
   const applied = { model: "test-model" as string | null, effort: "low" as string | null };
   session.startThread = async () => ({ threadId: "thread-1", cwd: "/repo", ...applied, approvalPolicy: "review_sensitive" });
   session.startTurn = async (_input, settings = {}) => { starts.push(settings); reportSettings(session, applied, settings); return "turn-1"; };

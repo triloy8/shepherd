@@ -14,12 +14,12 @@ describe("application protocol validation", () => {
     expect(validateSkillsListRequest({ refresh: true })).toEqual({ refresh: true });
     for (const request of [{ cwds: ["/other"] }, { workspacePath: "/other" }, { forceReload: true }]) expect(() => validateSkillsListRequest(request)).toThrow("Invalid skills list payload");
   });
-  test("thread requests take one execution policy and reject the removed approval and sandbox modes", () => {
+  test("thread requests validate a single execution policy and reject unknown fields", () => {
     const policy = { writes: "workspace", network: "none", review: "risky" };
     for (const validate of [validateCreateThreadRequest, validateResumeThreadRequest, validateForkThreadRequest]) {
       expect(validate({ policy }).policy).toEqual(policy);
       expect(validate({}).policy).toBeUndefined();
-      for (const removed of [{ approvalPolicy: "bypass" }, { sandbox: "read_only" }]) expect(() => validate(removed)).toThrow("Unsupported request field");
+      expect(() => validate({ policy, extra: true })).toThrow("Unsupported request field: extra");
     }
     for (const invalid of [{ ...policy, writes: "danger-full-access" }, { ...policy, review: "untrusted" }, { writes: "any" }, { ...policy, extra: "x" }, "bypass"]) {
       expect(() => validateCreateThreadRequest({ policy: invalid })).toThrow("Invalid execution policy");

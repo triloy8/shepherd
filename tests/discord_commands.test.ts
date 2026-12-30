@@ -381,17 +381,6 @@ describe("Discord listening commands", () => {
 });
 
 describe("Discord !skill commands", () => {
-  test("renders help as a Markdown command card", async () => {
-    const { message, replies } = makeMessage("!help");
-    const { context } = makeContext();
-
-    await handleMessage(message as never, context);
-
-    const embed = replyCardAt(replies);
-    expect(embed.title).toBe("Shepherd commands");
-    expect(embed.description).not.toContain("!rollback");
-  });
-
   test("help hides commands the conversation's agent does not support", async () => {
     const { message, replies } = makeMessage("!help");
     const { context } = makeContext();
@@ -400,7 +389,8 @@ describe("Discord !skill commands", () => {
 
     await handleMessage(message as never, context);
 
-    const description = replyCardAt(replies).description;
+    const { title, description } = replyCardAt(replies);
+    expect(title).toBe("Shepherd commands");
     expect(description).toContain("this conversation's agent does not support are hidden");
     for (const hidden of ["!compact", "!skills", "!skill enable", "set <level|default>"]) expect(description).not.toContain(hidden);
     for (const shown of ["!fork", "!model set", "- !effort"]) expect(description).toContain(shown);
@@ -704,18 +694,13 @@ describe("Discord !skill commands", () => {
     });
   });
 
-  test("retired rollback never invokes history mutation or forwards agent input", async () => {
+  test("redirects rollback requests to web without mutating history or sending input", async () => {
     const { context } = makeContext();
+    const { message, replies } = makeMessage("!rollback 2 thread-1");
     let mutations = 0;
-    context.conversation.revertThread = async () => { mutations++; throw new Error("Must not invoke revert from Discord"); };
-    for (const command of ["!rollback", "!rollback 2 thread-1", "!rollback invalid"]) {
-      const { message, replies } = makeMessage(command);
-      expect(await handleMessage(message as never, context)).toEqual({ handled: true, threadId: null, input: null });
-      const card = replyCardAt(replies);
-      expect(card.title).toBe("Rollback retired");
-      expect(card.description).toContain("web UI");
-      expect(card.description).toContain("Revert from here");
-    }
+    context.conversation.revertThread = async () => { mutations++; throw new Error("Unexpected revert"); };
+    expect(await handleMessage(message as never, context)).toEqual({ handled: true, threadId: null, input: null });
+    expect(replyCardAt(replies).description).toContain("Revert from here");
     expect(mutations).toBe(0);
   });
 

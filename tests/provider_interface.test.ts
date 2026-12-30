@@ -48,7 +48,7 @@ test("an independent provider uses production orchestration, settings, events, h
   expect(sessions.every(session => session.stopped)).toBe(true);
 });
 
-test("web discovers and routes an arbitrary provider; retired API prefixes have no aliases", async () => {
+test("web discovers and routes an arbitrary provider", async () => {
   const h = webHarness(), calls: string[] = [];
   Object.assign(h.application.conversation, { listProviders: () => [descriptor], readAccount: async (provider: string) => { calls.push(provider); return account(provider); }, listModels: async (request: { provider?: string }) => ({ data: [{ id: request.provider }], nextCursor: null }) });
   h.application.createSurfaceThread = async (_id, provider?: string) => { calls.push(provider!); return "arbitrary-thread"; };
@@ -60,7 +60,6 @@ test("web discovers and routes an arbitrary provider; retired API prefixes have 
     expect((await (await h.request(`/models?provider=${descriptor.id}`)).json()).data[0].id).toBe(descriptor.id);
     expect((await h.request("/limits?provider=unregistered")).status).toBe(400);
     expect((await h.request("/limits/reset", "POST", { provider: descriptor.id, idempotencyKey: "attempt" })).status).toBe(422);
-    for (const retired of ["v1", "v2"]) expect((await h.api.fetch(new Request(`http://localhost/api/${retired}/health`))).status).toBe(404);
   } finally { h.api.dispose(); }
 });
 

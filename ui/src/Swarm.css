@@ -211,6 +211,9 @@ dialog.swarmInspector {
     margin-bottom: 62px;
   }
   .mapFrame.folded {
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior-y: contain;
     touch-action: pan-y;
     cursor: auto;
   }
@@ -384,8 +387,8 @@ dialog.swarmInspector {
   .retiredSwitch svg {
     width: 16px;
   }
-  .rosters,
-  .mapSummaries {
+  .mapSummaries { padding: 14px 18px; }
+  .rosters {
     overflow: auto;
     padding: 14px 18px 78px;
     max-height: 100%;
@@ -404,9 +407,8 @@ dialog.swarmInspector {
     width: 100%;
     padding: 16px;
   }
-  .mapSummaries span {
-    flex: 1;
-  }
+  .mapSummaries span { flex: 1; }
+  .mapSummaries button > small { max-width: 35%; text-align: right; overflow-wrap: anywhere; }
   .mapSummaries small {
     display: block;
     margin-top: 5px;

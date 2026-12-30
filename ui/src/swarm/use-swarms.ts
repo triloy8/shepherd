@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { apiFor, useApi } from "../api";
+import type { Team } from "./team";
+import type { ConversationRow } from "../catalog";
+import { threadKey } from "../device";
 import type { Device } from "../fleet";
 import { swarmApi, useSwarmApi } from "./api";
 import { selectedGroup, SwarmRoster } from "./roster";
@@ -59,4 +62,53 @@ export function useDeviceRosters(devices?: Device[]) {
   }, [sources]);
   const states = useSyncExternalStore(store.subscribe, store.read);
   return sources.map((source, i) => ({ ...source, state: states[i] }));
+}
+
+// Resolve only the default label. Never resume or rename a manager to display its title.
+export function useTeamTitles(teams: Team[], rows: ConversationRow[]) {
+  const [extra, setExtra] = useState(new Map<string, string>());
+  const known = new Map(rows.filter(r => (r.thread || r.handle?.name) && r.title !== "Team").map(r => [r.key, r.title]));
+  const missing = new Map<string, string[]>();
+  const named = teams.map(team => {
+    const { group, source } = team;
+    if (group.name !== "Team") return team;
+    const device = source.device.id;
+    const key = threadKey(device, group.managerThreadId);
+    const liveName = source.state.details.get(group.id)?.snapshot?.manager.conversation?.name;
+    const title = known.get(key) || (liveName !== "Team" && liveName);
+    if (!title) {
+      if (!missing.has(device)) missing.set(device, []);
+      missing.get(device)!.push(group.managerThreadId);
+    }
+    return { ...team, title: title || extra.get(key) || `${group.project} · ${group.id.slice(-6)}` };
+  });
+  // A roster update need not trigger another lookup when the same managers are missing.
+  const signature = JSON.stringify([...missing]);
+  useEffect(() => {
+    const abort = new AbortController();
+    async function lookup(device: string, ids: string[]) {
+      const client = apiFor(device);
+      const wanted = new Set(ids);
+      // Bound the work for missing/deleted threads. Loaded history always takes precedence.
+      for (const archived of [false, true]) {
+        let cursor: string | undefined;
+        for (let i = 0; i < 3 && wanted.size && !abort.signal.aborted; i++) {
+          const page = await client.threads(cursor, abort.signal, archived, 100).catch(() => null);
+          if (!page || abort.signal.aborted) break;
+          const found = new Map<string, string>();
+          for (const thread of page.threads) {
+            if (!wanted.delete(thread.threadId)) continue;
+            const title = (thread.name !== "Team" && thread.name) || thread.preview?.trim().slice(0, 70);
+            if (title) found.set(threadKey(device, thread.threadId), title);
+          }
+          if (found.size) setExtra(previous => new Map([...previous, ...found]));
+          if (!page.nextCursor || cursor === page.nextCursor) break;
+          cursor = page.nextCursor;
+        }
+      }
+    }
+    for (const [device, ids] of JSON.parse(signature) as [string, string[]][]) void lookup(device, ids);
+    return () => abort.abort();
+  }, [signature]);
+  return named;
 }

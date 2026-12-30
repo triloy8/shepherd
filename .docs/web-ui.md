@@ -26,6 +26,11 @@ Closing search cancels outstanding requests and preserves your place in the side
 
 Open the bell to see worker decisions and updated conversations. A decision links to the
 worker inspector. Open the network button beside **New conversation** to browse swarms.
+In **All swarms**, scroll the overview and choose a team to focus its graph.
+Teams with the default name **Team** display their manager conversation title,
+including archived titles when available. Custom team names stay unchanged.
+If the title is unavailable, the project and a short team ID identify the team.
+
 From a conversation, open the three-dot menu and choose **View swarm** or **Start swarm**. The graph
 supports pan, pinch, zoom and fit. **List** shows the hierarchy and short assignment previews. Select a worker to read the full assignment. **Show retired** includes
 former workers. Inspecting worker history keeps the manager's draft separate.

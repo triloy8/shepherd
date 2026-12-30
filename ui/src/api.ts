@@ -69,7 +69,7 @@ export function apiFor(deviceId: string) {
     setModel: (id: string, model: string) => changeSettings(id, "model", { model }),
     setEffort: (id: string, effort: import("../../shared/protocol/requests").EffortSelection) => changeSettings(id, "effort", { effort }),
     conversations: (signal?: AbortSignal) => request<WebConversationsResponse>("/conversations", "GET", undefined, signal),
-    threads: (cursor?: string, signal?: AbortSignal, archived = false) => request<WebThreadsResponse>(`/threads${page(cursor)}&archived=${archived}`, "GET", undefined, signal),
+    threads: (cursor?: string, signal?: AbortSignal, archived = false, limit = 30) => request<WebThreadsResponse>(`/threads${page(cursor, limit)}&archived=${archived}`, "GET", undefined, signal),
     create: (input: WebCreateConversation) => request<SurfaceConversation>("/conversations", "POST", input),
     state: (id: string, signal?: AbortSignal) => request<WebConversationState>(conversationPath(id), "GET", undefined, signal),
     history: (id: string, cursor?: string, signal?: AbortSignal) => request<WebHistoryResponse>(`${conversationPath(id)}/turns${page(cursor, HISTORY_PAGE_TURNS)}`, "GET", undefined, signal),

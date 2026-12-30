@@ -209,11 +209,11 @@ export function SwarmGraph({ teams, pick, focus }: {
       >
         {summary ? (
           <div className="mapSummaries">
-            {teams.map(({ key, source, group, status, workers }) => (
+            {teams.map(({ key, source, group, title, status, workers }) => (
               <button key={key} onClick={() => focus(key)}>
                 <Network />
                 <span>
-                  {group.name}
+                  {title}
                   <small>{source.device.name} · {group.project} · {workers.length} workers</small>
                 </span>
                 <small>{status}</small>
@@ -281,7 +281,7 @@ export function SwarmGraph({ teams, pick, focus }: {
                     {nodes.map(({ worker, x, y }) => {
                       const id = worker?.id ?? group.managerThreadId;
                       const status = worker?.status ?? team.status;
-                      const name = worker?.name ?? group.name;
+                      const name = worker?.name ?? team.title;
                       const detail = worker?.task ?? group.project;
                       return (
                         <button

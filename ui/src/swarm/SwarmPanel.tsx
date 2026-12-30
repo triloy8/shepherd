@@ -3,7 +3,8 @@ import { Plus, ChevronDown, History, List, Network, UserRound, Workflow } from "
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
 import { NewTeam } from "./NewTeam";
 import type { Device } from "../fleet";
-import { useDeviceRosters, useSwarms } from "./use-swarms";
+import type { ConversationRow } from "../catalog";
+import { useDeviceRosters, useSwarms, useTeamTitles } from "./use-swarms";
 import { swarmApi } from "./api";
 import { ApiContext, explainError, useApi } from "../api";
 import { SwarmDialog } from "./SwarmDialog";
@@ -34,11 +35,12 @@ type WorkspaceProps = {
   manager?: string | null;
   workerId?: string;
   devices?: Device[];
+  rows?: ConversationRow[];
   close: () => void;
   openManager?: (threadId: string, deviceId: string) => void;
 };
 
-export function SwarmWorkspace({ manager = null, workerId, devices, openManager, close }: WorkspaceProps) {
+export function SwarmWorkspace({ manager = null, workerId, devices, rows = [], openManager, close }: WorkspaceProps) {
   const local = useApi();
   const sources = useDeviceRosters(manager === null ? devices : devices?.filter(d => d.id === local.deviceId));
   const [scope, focus] = useState("");
@@ -49,7 +51,7 @@ export function SwarmWorkspace({ manager = null, workerId, devices, openManager,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const deepLink = useRef<string | undefined>(undefined);
-  const all = sources.flatMap(source => teamsFor(source, manager, history));
+  const all = useTeamTitles(sources.flatMap(source => teamsFor(source, manager, history)), rows);
   const focused = all.find(team => team.key === scope) ?? (manager === null ? undefined : all[0]);
   const teams = focused ? [focused] : all;
   const pending = teams.flatMap(team => team.pending.map(worker => ({ team, worker })));
@@ -107,16 +109,16 @@ export function SwarmWorkspace({ manager = null, workerId, devices, openManager,
         {global && <nav aria-label="Swarms" className="swarmNav">
           <button aria-pressed={!focused} onClick={() => focus("")}><Network size={17}/>All swarms</button>
           {all.map(t => <button key={t.key} aria-pressed={t === focused} onClick={() => focus(t.key)}>
-            <Network size={16}/><span>{t.group.name}<small>{t.source.device.name} · {t.workers.length} workers</small></span>
+            <Network size={16}/><span>{t.title}<small>{t.source.device.name} · {t.workers.length} workers</small></span>
           </button>)}
         </nav>}
         <section className="swarmStage" aria-label="Swarm workspace">
           <div className="mapBar">
             <div className="scope">
-              <strong>{focused?.group.name ?? "All swarms"}{global && <ChevronDown />}</strong>
+              <strong>{focused?.title ?? "All swarms"}{global && <ChevronDown />}</strong>
               {global && <select aria-label="Focus swarm" value={focused?.key ?? ""} onChange={event => focus(event.target.value)}>
                 <option value="">All swarms</option>
-                {all.map(t => <option key={t.key} value={t.key}>{t.group.name} · {t.source.device.name} · {t.group.project}</option>)}
+                {all.map(t => <option key={t.key} value={t.key}>{t.title} · {t.source.device.name} · {t.group.project}</option>)}
               </select>}
               <small>{!focused && all.length + (all.length === 1 ? " team · " : " teams · ")}{count} {count === 1 ? "worker" : "workers"}</small>
             </div>
@@ -166,7 +168,7 @@ function RosterList({ team, pick }: { team: Team; pick: PickAgent }) {
   }
   return <div className="tree">
     <button onClick={() => pick(team)}>
-      <Network /><span>{team.group.name}<small>{team.source.device.name} · {team.group.project} · Manager · {team.status}</small></span>
+      <Network /><span>{team.title}<small>{team.source.device.name} · {team.group.project} · Manager · {team.status}</small></span>
     </button>
     {branch(team.group.managerThreadId)}
   </div>;

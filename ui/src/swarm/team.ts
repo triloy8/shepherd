@@ -44,7 +44,7 @@ export function teamsFor(source: Source, manager: string | null, history: boolea
     const workers = branch.flatMap(g => members(g, state.details.get(g.id)?.snapshot)).filter(w => history || !w.member.retiredAt);
     const parent = owner(group.managerThreadId);
     return {
-      source, group, branch, parent, workers, key: JSON.stringify([device.id, group.id]),
+      source, group, title: group.name, branch, parent, workers, key: JSON.stringify([device.id, group.id]),
       status: describe(state.details.get(group.id)?.snapshot?.manager), pending: workers.filter(w => w.pending),
     };
   });

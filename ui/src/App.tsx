@@ -592,7 +592,7 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
     </main>
     {search && <ConversationSearch pages={fleet.livePages} rows={allRows} open={openRow} close={() => setSearch(false)} />}
     {swarm && <ApiContext.Provider value={swarmClient}>
-      <SwarmWorkspace devices={devices} manager={swarm.manager ?? null} workerId={swarm.worker} close={() => setSwarm(undefined)}
+      <SwarmWorkspace rows={[...allRows, ...archivedRows]} devices={devices} manager={swarm.manager ?? null} workerId={swarm.worker} close={() => setSwarm(undefined)}
         openManager={(id, owner) => { setSwarm(undefined); void openThread(id, owner); }} />
     </ApiContext.Provider>}
     <dialog ref={dialogRef} className="project-dialog conversation-sheet" aria-labelledby="create-title" onCancel={(event) => { if (creating) event.preventDefault(); else setDialog(null); }} onClose={() => { if (!creating) setDialog(null); }}>

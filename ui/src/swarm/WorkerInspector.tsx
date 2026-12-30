@@ -94,7 +94,7 @@ export function WorkerInspector({ team, worker, conversation, close, subSwarm, f
       await requestManager(`Please send these instructions to ${worker.name} (${worker.id})${via} when idle.\n${task.trim()}`);
     }
   }
-  return <Modal title={member?.name ?? group.name} close={close} inspector>
+  return <Modal title={member?.name ?? team.title} close={close} inspector>
     <div className="worker-inspector">
       <div className="worker-identity">
         <div><p className="swarm-eyebrow">{worker?.agent ?? "Manager"} · {team.source.device.name} · {worker?.status ?? team.status}</p>

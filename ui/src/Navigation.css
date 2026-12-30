@@ -5,7 +5,7 @@
 .launchSwarm { width: 44px; display: grid; place-items: center; }
 .launchSwarm i { position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; background: var(--color-warning); border-radius: 50%; }
 .history-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 32px max(5%, (100% - 820px)/2) 60px; }
-.history-heading, .history-heading button, .archive-back, .inline-team { display: flex; align-items: center; gap: 8px; }
+.history-heading, .history-heading button, .archive-back { display: flex; align-items: center; gap: 8px; }
 .history-heading { justify-content: space-between; }
 .history-heading h2 { font-size: 1.125rem; font-weight: 550; letter-spacing: -.045em; }
 .history-heading button, .archive-back, .history-more { min-height: 44px; color: var(--accent); }
@@ -20,10 +20,6 @@
 .activity.failed { color: #e78d8d; }
 .activity.background { color: var(--accent); }
 .home-row .activity:is(.background,.failed,.offline)::before { content: "●"; font-size: 8px; margin-right: 6px; }
-.inline-team { width: 100%; padding: 14px; text-align: left; background: var(--card); border-radius: 12px; margin-top: 16px; }
-.inline-team svg { color: var(--accent); }
-.inline-team small { display: block; color: var(--muted); }
-.inline-team > :last-child { margin-left: auto; }
 .sidebar .thread-button .activity { flex: none; }
 .navigation-sheet .home-row { min-height: 64px; }
 .navigation-sheet .centre-title { margin-bottom: 12px; }

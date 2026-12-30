@@ -61,8 +61,7 @@ dialog.swarmInspector {
 .swarmDialog {
   .mapBar, .viewSwitch, .zoomPad, .nodeInfo { display: flex; }
   .swarmCanvas, .mapShell { flex: 1; min-width: 0; min-height: 0; position: relative; }
-  :is(.mapBar, .swarmCanvas) button:not(.agentNode) { display: flex; align-items: center; text-align: left; }
-  :is(.mapBar, .swarmCanvas) button:not(.agentNode) { border-radius: 9px; }
+  :where(.mapBar, .swarmCanvas) button:where(:not(.agentNode)) { display: flex; align-items: center; text-align: left; border-radius: 9px; }
   :is(.mapBar, .swarmCanvas) button:not(.agentNode):hover { background-color: #81a2be1a; }
   :is(.mapBar, .swarmCanvas) button svg { width: 17px; height: 17px; flex-shrink: 0; }
   .mapBar small, .swarmCanvas small { color: var(--muted); font-size: 12px; }
@@ -76,7 +75,13 @@ dialog.swarmInspector {
   .tree button { gap: 8px; }
   .tree small { display: block; margin-top: 3px; }
   .tree li button { display: grid; grid-template-columns: 17px minmax(0, 1fr) minmax(auto, max-content); }
-  .tree li button > small { grid-column: 2 / -1; white-space: pre-wrap; }
+  .tree li button > small { grid-column: 2 / -1; min-width: 0; }
+  .tree li button > .assignment-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
   .tree .status { color: var(--tone, var(--muted)); font-size: 12px; max-width: 110px; }
   .tree .status i { margin-right: 5px; }
   .tree ul {

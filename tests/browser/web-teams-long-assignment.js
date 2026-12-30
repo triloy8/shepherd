@@ -13,7 +13,6 @@ async page => {
   await page.getByText('Connected', { exact: true }).waitFor();
   await composer.fill('Yes, use that team.');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
-  await page.locator('.inline-team').filter({ hasText: '3 workers' }).waitFor();
   const ready = await page.waitForFunction(async () => {
     const response = await fetch('/api/swarms');
     const groups = (await response.json()).groups;
@@ -29,8 +28,9 @@ async page => {
     return { status: response.status, body: await response.json() };
   }, { id: group.id, revision: group.revision, assignment });
   if (add.status !== 201) throw new Error(JSON.stringify(add));
-  await page.waitForTimeout(500);
-  await page.locator('.inline-team').filter({ hasText: '4 workers' }).click();
+  await page.getByRole('button', { name: 'Conversation menu' }).click();
+  await page.getByRole('menuitem', { name: 'View swarm' }).click();
+  await page.locator('.scope').getByText('4 workers', { exact: true }).waitFor();
   const graph = page.getByRole('region', { name: 'Swarm graph' });
   const card = graph.locator('.agentNode').filter({ hasText: 'LongAssignment3' });
   await card.waitFor();
@@ -60,7 +60,23 @@ async page => {
   }
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await page.getByRole('button', { name: 'Fit graph' }).click();
-  await card.click();
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  const entry = page.locator('.tree li button').filter({ hasText: 'LongAssignment3' });
+  await entry.waitFor();
+  for (const width of [393, 1280, 320]) {
+    await page.setViewportSize({ width, height: 802 });
+    const fits = await entry.evaluate(row => {
+      const identity = row.querySelector('span').getBoundingClientRect();
+      const status = row.querySelector('.status').getBoundingClientRect();
+      const task = row.querySelector('.assignment-preview').getBoundingClientRect();
+      return identity.width >= 90 && identity.left >= row.getBoundingClientRect().left &&
+        identity.right <= status.left && task.top >= Math.max(identity.bottom, status.bottom) &&
+        task.height > 0 && task.height <= 42 && row.scrollWidth <= row.clientWidth;
+    });
+    if (!fits) throw Error('Worker list layout failed at ' + width);
+    if (width === 393) await page.screenshot({path: '/tmp/roster-phone.png'});
+  }
+  await entry.click();
   const worker = page.getByRole('dialog', { name: 'LongAssignment3', exact: true });
   await worker.waitFor();
   await worker.getByText(assignment, { exact: true }).first().waitFor();

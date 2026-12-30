@@ -26,8 +26,8 @@ Closing search cancels outstanding requests and preserves your place in the side
 
 Open the bell to see worker decisions and updated conversations. A decision links to the
 worker inspector. Open the network button beside **New conversation** to browse swarms.
-From a conversation, use its options or the worker summary in the transcript. The graph
-supports pan, pinch, zoom and fit. **List** shows the hierarchy. **Show retired** includes
+From a conversation, open the three-dot menu and choose **View swarm** or **Start swarm**. The graph
+supports pan, pinch, zoom and fit. **List** shows the hierarchy and short assignment previews. Select a worker to read the full assignment. **Show retired** includes
 former workers. Inspecting worker history keeps the manager's draft separate.
 Choose **New team** to select a manager. The inspector lets you respond to pending
 decisions, interrupt active work and retire idle workers. The manager handles

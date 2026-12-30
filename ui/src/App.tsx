@@ -573,10 +573,6 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
             {active && !waitingForAnswer && <div role="status" className="mt-7 flex items-center gap-2 text-xs text-muted"><span className="working-dot" />{controller.chat.activity || "Working"}</div>}
             {controller.chat.error && <p role="alert" className="notice mt-5">{controller.chat.error}</p>}
             <div className="mt-6"><Approvals approvals={controller.approvals} busy={controller.busy || controller.connection !== "online"} decide={controller.decide} /></div>
-            {currentRow?.workers !== undefined && <button className="inline-team" onClick={() => {
-              const first = currentRow.decisions?.[0]; openSwarm(deviceId, first?.manager ?? selected.threadId, first?.threadId);
-            }}><Network size={18} /><span>{currentRow.workers} {currentRow.workers === 1 ? "worker" : "workers"}
-              <small>{currentRow.decisions?.length ? currentRow.decisions.length + " awaiting review" : "View worker activity"}</small></span><Icon name="chevron"/></button>}
           </div>
         </div>
         {showLatest && <div className="latest-dock"><button className="latest-button" aria-label="Go to latest message" title="Go to latest message" onClick={() => {

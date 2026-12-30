@@ -158,7 +158,7 @@ function RosterList({ team, pick }: { team: Team; pick: PickAgent }) {
         <UserRound />
         <span>{w.name}<small>{w.agent}</small></span>
         <span className={"status " + tone(w.status)}><i />{w.status}</span>
-        <small>{w.task}</small>
+        <small className="assignment-preview">{w.task}</small>
         {w.pending && w.status !== "Needs a decision" && <small>Worker needs a decision</small>}
       </button>
       {branch(w.id)}

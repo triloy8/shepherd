@@ -26,13 +26,25 @@ async page => {
   await page.getByText('Connected', { exact: true }).waitFor();
   await composer.fill('Yes, use that team.');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
-  await page.locator('.inline-team').filter({ hasText: '3 workers' }).waitFor();
+  const menu = page.getByRole('button', { name: 'Conversation menu', exact: true });
+  const view = page.getByRole('menuitem', { name: 'View swarm', exact: true });
+  async function checkMenu() {
+    await menu.click();
+    await view.waitFor();
+    await page.keyboard.press('Escape');
+    await view.waitFor({ state: 'hidden' });
+    if (await page.locator('.chat-scroll').getByRole('button', { name: /View worker activity|3 workers/ }).count())
+      throw Error('Redundant swarm card in chat');
+  }
+  await checkMenu();
   if (detailReads) throw Error('Closed panel fetched worker observations for the count');
   await composer.fill('Keep my manager draft');
   for (const width of [320, 390, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.locator('.inline-team').filter({ hasText: '3 workers' }).click();
+    await menu.click();
+    await view.click();
     const team = page.getByRole('dialog', { name: 'Swarm', exact: true });
+    await team.locator('.scope').getByText('3 workers', { exact: true }).waitFor();
     await team.getByRole('button').filter({ hasText: 'Solu' }).click();
     const worker = page.getByRole('dialog', { name: 'Solu', exact: true });
     await worker.waitFor();
@@ -47,7 +59,7 @@ async page => {
   if (!detailReads) throw Error('Opening the panel never fetched observations');
   detailReads = 0;
   await page.reload();
-  await page.locator('.inline-team').filter({ hasText: '3 workers' }).waitFor();
+  await checkMenu();
   if (detailReads) throw Error('Reloading the count fetched worker observations');
   const visible = await page.evaluate(async () => {
     const [{ groups }, { conversations }] = await Promise.all(['/api/swarms', '/api/conversations'].map(async p => (await fetch(p)).json()));

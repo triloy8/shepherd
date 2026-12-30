@@ -21,6 +21,7 @@ export type SwarmDispatchObservation = {
 export type SwarmObservation = {
   threadId: string; state: SwarmWorkerState; activeTurnId: string | null;
   pendingApprovals: number; observedAt: string; conversation: SurfaceConversation | null;
+  backgroundTaskCount?: number; lastActivityAt?: string;
   latestDispatch?: SwarmDispatchObservation;
 };
 export type SwarmSnapshot = { group: SwarmGroup; manager: SwarmObservation; workers: SwarmObservation[] };

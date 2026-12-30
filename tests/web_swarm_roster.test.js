@@ -199,3 +199,34 @@ test("device-scoped team trees keep nested observations, ownership and retired w
   expect(teamsFor(source, null, false)[0].workers).toHaveLength(0);
   expect(teamsFor(source, null, true)[0].workers).toHaveLength(2);
 });
+
+test("swarm views respond to live activity, ignore retired work and order history by activity, never poll time", async () => {
+  const { swarmViews, teamsFor } = await import("../ui/src/swarm/team");
+  const member = { threadId: "leaf" };
+  const root = { ...group, updatedAt: "2026-01-01", members: [{ threadId: "sub", role: "manager" }] };
+  const child = { ...group, id: "child", managerThreadId: "sub", members: [member] };
+  const closed = { ...group, id: "old", updatedAt: "2026-01-03", lifecycle: "closed" };
+  const leaf = { threadId: "leaf", state: "failed", lastActivityAt: "2026-01-04" };
+  const manager = { state: "idle", observedAt: "2026-01-10" };
+  const details = new Map([[root.id, { snapshot: { manager, workers: [] } }]]);
+  const source = { state: { groups: [closed, child, root], details }, device: { id: "one" } };
+  const views = () => swarmViews(teamsFor(source, null, true));
+  expect(views().history.map(t => t.group.id)).toEqual(["old"]);
+  details.set(child.id, { snapshot: { manager, workers: [leaf] } });
+  expect(views().history.map(t => t.activity.status)).toEqual(["Failed", "Closed"]);
+  expect(views().history[0].total).toBe(2);
+  leaf.backgroundTaskCount = 1;
+  expect(views().active).toHaveLength(1);
+  expect(views().attention).toHaveLength(0);
+  leaf.backgroundTaskCount = 0;
+  leaf.pendingApprovals = 1;
+  expect(views().attention).toHaveLength(1);
+  expect(views().history).toHaveLength(1);
+  leaf.pendingApprovals = 0;
+  leaf.state = "running";
+  expect(views().active).toHaveLength(1);
+  member.retiredAt = "2026-01-02";
+  expect(views().active).toHaveLength(0);
+  expect(views().history.map(t => t.group.id)).toEqual(["old", "team"]);
+  expect(teamsFor(source, "manager", false).map(t => t.group.id)).toEqual(["team"]);
+});

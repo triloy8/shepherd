@@ -27,28 +27,72 @@ function members(group: SwarmGroup, snapshot?: SwarmSnapshot) {
 
 type Source = ReturnType<typeof import("./use-swarms").useDeviceRosters>[number];
 
-export function teamsFor(source: Source, manager: string | null, history: boolean) {
+export function teamsFor(source: Source, manager: string | null, showRetired: boolean) {
   const { state, device } = source;
   const groups = state.groups ?? [];
   const active = groups.filter(g => g.lifecycle === "active");
   const owner = (id: string) => groups.find(g => g.members.some(m => m.threadId === id));
-  const roots = manager === null ? active.filter(g => !owner(g.managerThreadId))
+  const roots = manager === null ? groups.filter(g => !owner(g.managerThreadId))
     : [active.find(g => g.managerThreadId === manager) ?? groups.filter(g => g.managerThreadId === manager).at(-1)].filter((g): g is SwarmGroup => !!g);
   return roots.map(group => {
-    const children = group.members.filter(m => m.role === "manager" && (history || !m.retiredAt)).flatMap(m => {
+    const children = group.members.filter(m => m.role === "manager").flatMap(m => {
       const child = active.find(g => g.managerThreadId === m.threadId)
-        ?? (history ? groups.filter(g => g.managerThreadId === m.threadId).at(-1) : undefined);
-      return child ? [child] : [];
+        ?? groups.filter(g => g.managerThreadId === m.threadId).at(-1);
+      return child ? [{ child, member: m }] : [];
     });
-    const branch = [group, ...children];
-    const workers = branch.flatMap(g => members(g, state.details.get(g.id)?.snapshot)).filter(w => history || !w.member.retiredAt);
+    const current = children.filter(c => !c.member.retiredAt && c.child.lifecycle === "active");
+    const branch = [group, ...(showRetired ? children : current).map(c => c.child)];
+    const total = group.members.length + children.reduce((sum, c) => sum + c.child.members.length, 0);
+    const activity = teamActivity(source, [group, ...current.map(c => c.child)], total);
+    const workers = branch.flatMap(g => members(g, state.details.get(g.id)?.snapshot)).filter(w => showRetired || !w.member.retiredAt);
     const parent = owner(group.managerThreadId);
     return {
-      source, group, title: group.name, branch, parent, workers, key: JSON.stringify([device.id, group.id]),
+      source, group, activity, total, title: group.name, branch, parent, workers, key: JSON.stringify([device.id, group.id]),
       status: describe(state.details.get(group.id)?.snapshot?.manager), pending: workers.filter(w => w.pending),
     };
   });
 }
+function teamActivity(source: Source, branch: SwarmGroup[], total: number) {
+  const closed = branch[0].lifecycle === "closed";
+  let last = 0;
+  let checking = false;
+  const observations: SwarmObservation[] = [];
+  for (const group of branch) {
+    last = Math.max(last, Date.parse(group.updatedAt) || Date.parse(group.createdAt) || 0);
+    if (closed) continue;
+    const detail = source.state.details.get(group.id);
+    const snapshot = detail?.snapshot;
+    if (!snapshot) {
+      checking ||= !detail?.error && !source.state.error;
+      continue;
+    }
+    if (snapshot.manager) observations.push(snapshot.manager);
+    for (const member of group.members) {
+      if (member.retiredAt) continue;
+      const worker = snapshot.workers.find(w => w.threadId === member.threadId);
+      if (worker) observations.push(worker);
+    }
+  }
+  for (const o of observations) last = Math.max(last, Date.parse(o.lastActivityAt ?? "") || 0);
+  const attention = observations.some(o => o.pendingApprovals || o.state === "needs-attention" || o.latestDispatch?.state === "needs-attention");
+  const running = observations.some(o => o.activeTurnId || o.state === "running" || o.latestDispatch?.state === "running");
+  const background = observations.some(o => o.backgroundTaskCount);
+  const states = observations.map(describe);
+  const status = closed ? "Closed" : attention ? "Needs a decision" : running ? "Working" : background ? "Background"
+    : checking ? "Checking…" : !total ? "Empty"
+    : ["Failed", "Delivery unconfirmed", "Stopped", "Unavailable", "Turn finished", "Idle"].find(label => states.includes(label)) ?? "Unavailable";
+  return { last, checking, status, attention, active: attention || running || background };
+}
+
+export function swarmViews(all: Team[]) {
+  return {
+    active: all.filter(t => t.activity.active),
+    attention: all.filter(t => t.activity.attention),
+    history: all.filter(t => !t.activity.active && !t.activity.checking).sort((a, b) => b.activity.last - a.activity.last),
+    all,
+  };
+}
+
 export type Team = ReturnType<typeof teamsFor>[number];
 export type Worker = Team["workers"][number];
 export type PickAgent = (team: Team, worker?: Worker) => void;

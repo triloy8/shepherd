@@ -54,6 +54,6 @@ own name, real workspaces, host access checks and provider capabilities. Use
 
 | Area | Expected result | Regression coverage |
 | --- | --- | --- |
-| Workspace | Browse teams across devices. Switch between the graph and list, focus nested teams and inspect workers without losing a manager draft. | web-teams.js, web_swarm_roster.test.js |
+| Workspace | Filter teams across devices by activity, pending decisions or history. Browse all teams with All swarms. Switch between the graph and list, focus nested teams and inspect workers without losing a manager draft. | web-teams.js, web_swarm_roster.test.js |
 | Management | Start from an eligible manager. Adding workers, redirecting work and retiring a sub-manager require the manager to act. A submitted request does not establish completion. | web-ui-team-actions.js, web_teams.test.ts |
 | Decisions | Scope decisions, interrupts and retirement to current team membership and revision. Keep workers out of the main conversation list. | web_teams.test.ts, web_listing_membership.test.ts |

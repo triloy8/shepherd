@@ -33,7 +33,7 @@ function revision(data: Record<string, unknown>): number {
 const json = (status: number, value: unknown) => Response.json(value, { status });
 const errorStatuses: Record<string, number> = { swarm_not_found: 404, member_not_found: 404, nested_manager_forbidden: 403, worker_is_not_manager: 403, swarm_limit: 429, worker_limit: 429 };
 type DispatchHistory = { task: string | null; status: TurnStatus };
-type RecentTurn = { at: number; turnId: string | null; status: SwarmObservation["state"] };
+type RecentTurn = { lastActivityAt?: string; at: number; turnId: string | null; status: SwarmObservation["state"] };
 
 function terminalState(status: TurnStatus | SwarmObservation["state"] | undefined) {
   return status === "completed" || status === "interrupted" || status === "failed" ? status : undefined;
@@ -69,16 +69,16 @@ export class WebChatApi {
           this.dispatchHistory.delete(threadId);
         }
         if (observed && event.type === "turn.completed") {
-          this.recent.set(threadId, { at: Date.now(), turnId: event.payload.turnId, status: event.payload.interrupted ? "interrupted" : "completed" });
+          this.recent.set(threadId, { at: Date.now(), lastActivityAt: new Date().toISOString(), turnId: event.payload.turnId, status: event.payload.interrupted ? "interrupted" : "completed" });
         }
         if (observed && event.type === "turn.failed") {
           try {
             if (!this.context.ingress.getThreadState(threadId).activeTurnId) {
-              this.recent.set(threadId, { at: Date.now(), turnId: event.payload.turnId, status: "failed" });
+              this.recent.set(threadId, { at: Date.now(), lastActivityAt: new Date().toISOString(), turnId: event.payload.turnId, status: "failed" });
             }
           } catch { /* A failure from a detached session is verified through history. */ }
         }
-        if (historyChanged || event.type.startsWith("approval.")) {
+        if (historyChanged || event.type === "thread.status.changed" || event.type.startsWith("approval.")) {
           this.feed.publish("swarm", { groupId: null });
         }
       },
@@ -197,6 +197,7 @@ export class WebChatApi {
     try {
       const state = this.context.ingress.getThreadState(threadId);
       observation.activeTurnId = state.activeTurnId;
+      if (state.backgroundTaskCount) observation.backgroundTaskCount = state.backgroundTaskCount;
       observation.pendingApprovals = this.context.approvals.listApprovals(threadId).filter(a => a.status === "pending").length;
       if (observation.pendingApprovals) observation.state = "needs-attention";
       else if (state.activeTurnId) observation.state = "running";
@@ -206,11 +207,15 @@ export class WebChatApi {
           const page = await this.browser.application.conversation.listThreadTurns(threadId, { limit: 1, sortDirection: "desc", itemsView: "none" });
           const last = page.data[0];
           const status = terminalState(last?.status) ?? (last?.status === "in_progress" ? "unknown" : "idle");
+          const timestamp = last?.completedAt ?? last?.startedAt;
+          const date = timestamp == null ? null : new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
+          const lastActivityAt = date && Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
           const live = this.recent.get(threadId);
-          cached = live && live !== cached ? live : { at: Date.now(), turnId: last?.id ?? null, status };
+          cached = live && live !== cached ? live : { at: Date.now(), turnId: last?.id ?? null, status, lastActivityAt };
           this.recent.set(threadId, cached);
         }
         observation.state = cached.status;
+        if (cached.lastActivityAt) observation.lastActivityAt = cached.lastActivityAt;
       }
     } catch { /* An unavailable observation is never evidence of completion. */ }
     return observation;

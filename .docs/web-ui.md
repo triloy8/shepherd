@@ -26,7 +26,11 @@ Closing search cancels outstanding requests and preserves your place in the side
 
 Open the bell to see worker decisions and updated conversations. A decision links to the
 worker inspector. Open the network button beside **New conversation** to browse swarms.
-In **All swarms**, scroll the overview and choose a team to focus its graph.
+The selector opens on **Active swarms** for running turns, background work and pending decisions.
+**Needs attention** narrows this to pending decisions. **History** lists inactive and closed teams
+by latest known turn or team update. Open a card to inspect the graph or list, including retired workers.
+Resuming work moves an open team back to Active automatically. Filtering never retires workers or closes teams.
+**All swarms** includes every root team across devices.
 Teams with the default name **Team** display their manager conversation title,
 including archived titles when available. Custom team names stay unchanged.
 If the title is unavailable, the project and a short team ID identify the team.

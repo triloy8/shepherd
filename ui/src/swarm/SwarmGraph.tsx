@@ -209,14 +209,14 @@ export function SwarmGraph({ teams, pick, focus }: {
       >
         {summary ? (
           <div className="mapSummaries">
-            {teams.map(({ key, source, group, title, status, workers }) => (
+            {teams.map(({ key, source, group, title, activity, workers }) => (
               <button key={key} onClick={() => focus(key)}>
                 <Network />
                 <span>
                   {title}
                   <small>{source.device.name} · {group.project} · {workers.length} workers</small>
                 </span>
-                <small>{status}</small>
+                <small>{activity.status}</small>
               </button>
             ))}
           </div>

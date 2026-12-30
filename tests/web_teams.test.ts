@@ -242,9 +242,13 @@ test("observations keep active turns, pending decisions and terminal history dis
     const response = await h.request(`/swarms/${group.id}/members`, "POST", { revision: 1, name: "Solu", assignment: "First line\nSecond line" });
     expect(response.status).toBe(201);
     const worker = (await response.json()).group.members[0].threadId;
-    h.application.conversation.listThreadTurns = async () => ({ data: [{ id: "finished", status: "completed", items: [] }], nextCursor: null, backwardsCursor: null });
+    const getState = h.context.ingress.getThreadState.bind(h.context.ingress);
+    h.context.ingress.getThreadState = id => ({ ...getState(id), backgroundTaskCount: id === worker ? 2 : 0 });
+    h.application.conversation.listThreadTurns = async () => ({ data: [{ id: "finished", status: "completed", completedAt: 1704067200, items: [] }], nextCursor: null, backwardsCursor: null });
     let snapshot = await (await h.request(`/swarms/${group.id}`)).json();
     expect(snapshot.workers[0].state).toBe("completed");
+    expect(snapshot.workers[0].lastActivityAt).toBe("2024-01-01T00:00:00.000Z");
+    expect(snapshot.workers[0].backgroundTaskCount).toBe(2);
     h.active.set(worker, "next-turn");
     snapshot = await (await h.request(`/swarms/${group.id}`)).json();
     expect(snapshot.workers[0].state).toBe("running");

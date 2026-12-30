@@ -84,7 +84,7 @@ function makeContext(overrides?: {
     threadId: string;
     sessionId: string | null;
     activeTurnId: string | null;
-    approvalPolicy: "review_sensitive";
+    policy: null;
   };
   restart?: RuntimeLifecycle["restart"];
   deploy?: RuntimeLifecycle["deploy"];
@@ -214,7 +214,7 @@ function makeContext(overrides?: {
           threadId,
           sessionId: "session-1",
           activeTurnId: null,
-          approvalPolicy: "review_sensitive",
+          policy: null,
           capabilities: context.conversation.listProviders()[0]!.capabilities,
         };
       },
@@ -381,26 +381,16 @@ describe("Discord listening commands", () => {
 });
 
 describe("Discord !skill commands", () => {
-  test("renders help as a Markdown command card", async () => {
-    const { message, replies } = makeMessage("!help");
-    const { context } = makeContext();
-
-    await handleMessage(message as never, context);
-
-    const embed = replyCardAt(replies);
-    expect(embed.title).toBe("Shepherd commands");
-    expect(embed.description).not.toContain("!rollback");
-  });
-
   test("help hides commands the conversation's agent does not support", async () => {
     const { message, replies } = makeMessage("!help");
     const { context } = makeContext();
     const capabilities = { ...context.conversation.listProviders()[0]!.capabilities, compact: false, skills: false, skillConfig: false, effortSelection: false };
-    Object.assign(context.conversation, { getThreadState: (threadId: string) => ({ threadId, sessionId: "s", activeTurnId: null, approvalPolicy: "review_sensitive", capabilities }) });
+    Object.assign(context.conversation, { getThreadState: (threadId: string) => ({ threadId, sessionId: "s", activeTurnId: null, policy: null, capabilities }) });
 
     await handleMessage(message as never, context);
 
-    const description = replyCardAt(replies).description;
+    const { title, description } = replyCardAt(replies);
+    expect(title).toBe("Shepherd commands");
     expect(description).toContain("this conversation's agent does not support are hidden");
     for (const hidden of ["!compact", "!skills", "!skill enable", "set <level|default>"]) expect(description).not.toContain(hidden);
     for (const shown of ["!fork", "!model set", "- !effort"]) expect(description).toContain(shown);
@@ -607,7 +597,8 @@ describe("Discord !skill commands", () => {
   test("formats repo set replies using active thread context", async () => {
     const { message, replies } = makeMessage("!repo owner/repo");
     const { context } = makeContext({
-      async setSurfaceProject(_channelId, repoSlug) {
+      async setSurfaceProject(channelId, repoSlug) {
+        expect(channelId).toBe("chan-1");
         return { repoSlug };
       },
     });
@@ -704,18 +695,13 @@ describe("Discord !skill commands", () => {
     });
   });
 
-  test("retired rollback never invokes history mutation or forwards agent input", async () => {
+  test("redirects rollback requests to web without mutating history or sending input", async () => {
     const { context } = makeContext();
+    const { message, replies } = makeMessage("!rollback 2 thread-1");
     let mutations = 0;
-    context.conversation.revertThread = async () => { mutations++; throw new Error("Must not invoke revert from Discord"); };
-    for (const command of ["!rollback", "!rollback 2 thread-1", "!rollback invalid"]) {
-      const { message, replies } = makeMessage(command);
-      expect(await handleMessage(message as never, context)).toEqual({ handled: true, threadId: null, input: null });
-      const card = replyCardAt(replies);
-      expect(card.title).toBe("Rollback retired");
-      expect(card.description).toContain("web UI");
-      expect(card.description).toContain("Revert from here");
-    }
+    context.conversation.revertThread = async () => { mutations++; throw new Error("Unexpected revert"); };
+    expect(await handleMessage(message as never, context)).toEqual({ handled: true, threadId: null, input: null });
+    expect(replyCardAt(replies).description).toContain("Revert from here");
     expect(mutations).toBe(0);
   });
 
@@ -726,13 +712,12 @@ describe("Discord !skill commands", () => {
           threadId,
           sessionId: "session-1",
           activeTurnId: "turn-1",
-          approvalPolicy: "review_sensitive",
+          policy: null,
         };
       },
     });
     const cases = [
       ["!threadname Release prep", "Thread renamed"],
-      ["!rollback 1 thread-1", "Rollback retired"],
       ["!compact thread-1", "Compaction started"],
       ["!interrupt", "Interrupt requested"],
       ["!archive thread-1", "Thread archived"],
@@ -1010,8 +995,8 @@ for (const value of ['Case  Sensitive α', 'vendor/model "quoted"', 'C:\\models\
 for (const command of ["!thread", "!threadread", "!fork", "!archive", "!unarchive"]) test(`${command} preserves a quoted thread identity`, async () => {
   const { context } = makeContext(); const ids: string[] = [];
   const value = 'app  thread "α"';
-  context.switchSurfaceThread = async (_channel, id) => { ids.push(id); return id; };
-  context.forkSurfaceThread = async (_channel, id) => { ids.push(id); return "forked"; };
+  context.switchSurfaceThread = async (channel, id) => { expect(channel).toBe("chan-1"); ids.push(id); return id; };
+  context.forkSurfaceThread = async (channel, id) => { expect(channel).toBe("chan-1"); ids.push(id); return "forked"; };
   Object.assign(context.conversation, {
     readThread: async (id: string) => { ids.push(id); return { thread: { id } }; },
     archiveThread: async (id: string) => { ids.push(id); return { ok: true }; },

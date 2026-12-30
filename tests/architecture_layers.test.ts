@@ -36,11 +36,6 @@ const layers: Array<{ name: string; paths: string[]; may: string[] }> = [
   { name: "composition", paths: ["server/runtime", "server/main.ts", "server/surface_definitions.ts"], may: ["*"] },
 ];
 
-/** Imports that break the rules today, each to be removed by moving code to its layer. The list
- * may only shrink: a fixed import must leave it, and a new violation fails. */
-const knownViolations: string[] = [
-];
-
 function files(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     const path = join(directory, entry.name);
@@ -67,9 +62,9 @@ function violations(): string[] {
       found.push(`${file} -> ${target.replace(/\.js$/, "")} (${from.name} -> ${to.name})`);
     }
   }
-  return found.sort();
+  return found;
 }
 
-test("every import points down the layers, apart from the listed violations being removed", () => {
-  expect(violations()).toEqual([...knownViolations].sort());
+test("every import points down the layers", () => {
+  expect(violations()).toEqual([]);
 });

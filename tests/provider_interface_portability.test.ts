@@ -93,7 +93,7 @@ test("conversation-specific bootstrap validates only after native workspace esta
     modelCatalogAuthoritative: true, modelSelection: true, fork: true };
   const h = registration("bootstrap-scoped", s => {
     s.startThread = async request => { s.bound = true; s.selectedModel = request?.cwd === "/other" ? "other-model" : "project-model";
-      return { threadId: "1", cwd: request?.cwd ?? "/tmp", model: s.selectedModel, effort: null }; };
+      return { threadId: "1", cwd: request?.cwd ?? "/tmp", model: s.selectedModel, effort: null, profile: null }; };
     Object.assign(s, { forkThread: async (_id: string, request: import("../shared/protocol/requests.js").ForkThreadRequest) => ({ ...await s.startThread(request), threadId: "2" }) });
     s.listModels = async () => { if (!s.bound) throw new Error("Catalog requires a bound conversation");
       return { data: [model(s.selectedModel!)], nextCursor: null }; };
@@ -253,7 +253,7 @@ for (const operation of ["create", "resume", "fork"] as const) test(`${operation
     s.initialize = async () => { initialized = true; order.push("initialize"); };
     s.listModels = async () => { expect(initialized).toBe(true); order.push("catalog"); return { data: [model("alpha")], nextCursor: null }; };
     s.readThread = async id => { expect(initialized).toBe(true); return { thread: { id, cwd: "/tmp", model: "alpha" } }; };
-    const bootstrap = async () => { expect(initialized).toBe(true); order.push(operation); return { threadId: operation === "fork" ? "2" : "1", cwd: "/tmp", model: "alpha", effort: null }; };
+    const bootstrap = async () => { expect(initialized).toBe(true); order.push(operation); return { threadId: operation === "fork" ? "2" : "1", cwd: "/tmp", model: "alpha", effort: null, profile: null }; };
     s.startThread = bootstrap; s.resumeThread = bootstrap;
     Object.assign(s, { forkThread: bootstrap });
   }, flags);
@@ -315,7 +315,7 @@ for (const defaultEffort of ["normal", null]) test(`model selection preserves au
     s.selectedModel = "alpha";
     s.rows = [{ ...model("alpha"), supportedEfforts: [{ value: "focused", description: "" }] },
       { ...model("beta"), defaultEffort, supportedEfforts: defaultEffort ? [{ value: defaultEffort, description: "" }] : [] }];
-    s.startThread = async () => ({ threadId: "1", cwd: "/tmp", model: "alpha", effort: "focused", approvalPolicy: "provider_default" });
+    s.startThread = async () => ({ threadId: "1", cwd: "/tmp", model: "alpha", effort: "focused", profile: null });
   }, { ...capabilities, modelCatalog: true, modelSelection: true });
   const conversation = new ConversationService({ providers: assembleProviderServices([h.entry], directory(), h.entry.id) });
   try {
@@ -379,15 +379,15 @@ test("explicit null telemetry clears measurements while unrelated events preserv
   } finally { conversation.stopAll(); }
 });
 
-for (const explicitDefaults of [true, false]) test(`registration normalizes optional catalog defaults with explicit registration=${explicitDefaults}`, async () => {
-  const base = { ...capabilities, modelCatalog: true };
-  const defaults = { ...base, modelCatalogScope: "conversation" as const, modelCatalogAuthoritative: false };
-  const entry = registration("catalog-defaults", () => {}, explicitDefaults ? defaults : base);
-  const create = entry.entry.create;
-  entry.entry.create = (tools, provider) => { const session = create(policy, tools, provider); return Object.assign(session, { capabilities: explicitDefaults ? base : defaults }); };
-  const conversation = new ConversationService({ providers: assembleProviderServices([entry.entry], directory(), entry.entry.id) });
-  try { const { threadId } = await conversation.createThread({}); expect(conversation.getThreadProvider(threadId)).toBe(entry.entry.id); }
-  finally { conversation.stopAll(); }
+test("omitted catalog settings match explicit defaults on either side of registration", async () => {
+  const implicit = { ...capabilities, modelCatalog: true };
+  const explicit = { ...implicit, modelCatalogScope: "conversation" as const, modelCatalogAuthoritative: false };
+  for (const [registered, reported] of [[explicit, implicit], [implicit, explicit]] as const) {
+    const { entry } = registration("catalog-defaults", session => Object.assign(session, { capabilities: reported }), registered);
+    const conversation = new ConversationService({ providers: assembleProviderServices([entry], directory(), entry.id) });
+    try { await conversation.createThread({}); }
+    finally { conversation.stopAll(); }
+  }
 });
 
 test("capability normalization still rejects different catalog scope and authority", async () => {
@@ -403,8 +403,8 @@ test("a provider with unknown effort metadata preserves inherited effort and acc
   const h = registration("unknown-effort", session => {
     session.selectedModel = "native";
     session.rows = claudeModelCatalog([{ value: "native", displayName: "Native", description: "" }], { model: "native", effort: "high" });
-    session.startThread = async () => ({ threadId: "1", cwd: "/tmp", model: "native", effort: "high", approvalPolicy: "provider_default" });
-    session.selectedModel = "native"; session.effort = "high";
+    session.startThread = async () => ({ threadId: "1", cwd: "/tmp", model: "native", effort: "high", profile: null });
+    session.effort = "high";
   }, { ...capabilities, modelCatalog: true, effortSelection: true });
   const conversation = new ConversationService({ providers: assembleProviderServices([h.entry], directory(), h.entry.id) });
   try {
@@ -415,16 +415,6 @@ test("a provider with unknown effort metadata preserves inherited effort and acc
     await conversation.setThreadEffort(threadId, "OpaqueEffort"); await conversation.submitTurn(threadId, { input: [] });
     expect(h.sessions[0]!.calls[1]!.effort).toBe("OpaqueEffort");
   } finally { conversation.stopAll(); }
-});
-
-for (const id of ["vendor/agent", "agent:variant", "agent with spaces", "代理"]) test(`opaque provider ${id} can be the configured default`, async () => {
-  const { readProviderDefaults } = await import("../server/config/provider_defaults.js");
-  const requested = readProviderDefaults({ SHEPHERD_DEFAULT_PROVIDER: id });
-  expect(requested.defaultProvider).toBe(id);
-  const h = registration(id); const conversation = new ConversationService({ providers: assembleProviderServices([h.entry], directory(), requested.defaultProvider!) });
-  try { const { threadId } = await conversation.createThread({}); expect(conversation.getThreadProvider(threadId)).toBe(id); }
-  finally { conversation.stopAll(); }
-  expect(() => assembleProviderServices([h.entry], directory(), "not-registered")).toThrow("not registered");
 });
 
 test("independent provider null-ID completion releases consecutive real signal turns", async () => {

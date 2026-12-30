@@ -1,5 +1,5 @@
 import { EventBus } from "../../server/ports/event_bus.js";
-import type { ProviderThreadRequest, TurnSettings } from "../../server/ports/provider_session.js";
+import type { ProviderThreadRequest, ThreadBootstrapInfo, TurnSettings } from "../../server/ports/provider_session.js";
 import type { TestSession as ProviderSession } from "./session_providers.js";
 import { bridgeEvent, type BridgeEventPayloads, type BridgeEventType } from "../../shared/protocol/events.js";
 import type { ProviderCapabilities } from "../../shared/protocol/provider_capabilities.js";
@@ -33,7 +33,7 @@ export class LocalSession implements ProviderSession {
   constructor(readonly capabilities: ProviderCapabilities) {}
   async initialize() {}
   stop() { this.stopped = true; }
-  async startThread(request?: ProviderThreadRequest) { this.bound = true; this.profile = request?.profile ?? null; return { threadId: "1", cwd: "/tmp", model: this.selectedModel, effort: null, profile: this.profile }; }
+  async startThread(request?: ProviderThreadRequest): Promise<ThreadBootstrapInfo> { this.bound = true; this.profile = request?.profile ?? null; return { threadId: "1", cwd: "/tmp", model: this.selectedModel, effort: null, profile: this.profile }; }
   async resumeThread(id: string, request?: ProviderThreadRequest) { this.readIds.push(id); return this.startThread(request); }
   async startTurn(_input: UserInput[], { model: selected, effort }: TurnSettings = {}) {
     this.calls.push({ model: selected, effort }); this.activeTurnId = "turn";

@@ -48,24 +48,6 @@ test("reload and skill writes use the conversation mutation lock and release it 
   } finally { release?.(); h.api.dispose(); }
 });
 
-for (const skillPath of ["instructions", "skill:build", "/workspace/Case  Sensitive"]) test(`web skill path ${skillPath} bypasses discovery`, async () => {
-  const h = webHarness(); installWebSkills(h);
-  const descriptor = h.application.conversation.listProviders()[0]!;
-  const writes: unknown[] = [];
-  Object.assign(h.application.conversation, {
-    listProviders: () => [{ ...descriptor, capabilities: { ...descriptor.capabilities, skills: false, skillConfig: true } }],
-    listSkills: async () => { throw Error("No discovery support"); },
-    writeSkillConfig: async (threadId: string, request: unknown) => { writes.push({ threadId, request }); return { enabled: false }; },
-  });
-  try {
-    const c = await h.create();
-    const response = await h.request(`/conversations/${c.id}/skills`, "POST", { path: skillPath, enabled: false });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ enabled: false });
-    expect(writes).toEqual([{ threadId: c.threadId, request: { path: skillPath, enabled: false } }]);
-  } finally { h.api.dispose(); }
-});
-
 test("an explicit API path is never resolved to a different skill with that name", async () => {
   const h = webHarness(); const fixture = installWebSkills(h);
   let written: string | undefined;

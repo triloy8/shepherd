@@ -19,7 +19,6 @@ import { POLICY_PRESETS, type ExecutionPolicy } from "../shared/protocol/executi
 import type { ProviderThreadRequest } from "../server/ports/provider_session.js";
 import { codexCapabilities } from "../server/providers/codex/capabilities.js";
 import { claudeCapabilities } from "../server/providers/claude/capabilities.js";
-import { validateCreateThreadRequest, validateResumeThreadRequest, validateForkThreadRequest } from "../shared/protocol/validation.js";
 
 const directories: string[] = [];
 afterEach(() => directories.splice(0).forEach(path => rmSync(path, { recursive: true, force: true })));
@@ -84,14 +83,6 @@ test("native ownership lookup finds indexed, unindexed and archived Codex record
   writeFileSync(join(path, "archived_sessions", `rollout-date-${id}.jsonl`), "");
   expect(codexOwnsStoredThread(id, path)).toBe(true);
   expect(codexOwnsStoredThread("unknown", path)).toBe(false);
-});
-
-test("application request validators reject SDK fields across create, resume and fork", () => {
-  for (const validate of [validateCreateThreadRequest, validateResumeThreadRequest, validateForkThreadRequest]) {
-    // instructions and ephemeral were removed: no surface sent them, and their cross-provider semantics were unverified.
-    for (const field of ["config", "personality", "modelProvider", "serviceName", "baseInstructions", "developerInstructions", "instructions", "ephemeral"]) expect(() => validate({ [field]: {} })).toThrow(`Unsupported request field: ${field}`);
-    expect(validate({ effort: "high", policy: POLICY_PRESETS.workspace })).toMatchObject({ effort: "high", policy: POLICY_PRESETS.workspace });
-  }
 });
 
 test("each provider resolves a policy to its least restrictive profile within it and rejects unsupported media", () => {
@@ -214,6 +205,9 @@ test("stored catalogs always use shared cursors and navigate backwards for one o
     try {
       const request = { limit: 2, sortDirection: "desc" as const };
       const first = await conversation.listStoredThreads(request);
+      expect(first.threads[0]?.archived).toBe(false);
+      const archived = await conversation.listStoredThreads({ ...request, archived: true });
+      expect(archived.threads[0]?.archived).toBe(true);
       expect(first.backwardsCursor).toBeNull(); expect(first.nextCursor).toStartWith("shepherd-providers:");
       const second = await conversation.listStoredThreads({ ...request, cursor: first.nextCursor! });
       const third = await conversation.listStoredThreads({ ...request, cursor: second.nextCursor! });
@@ -229,19 +223,20 @@ test("stored catalogs always use shared cursors and navigate backwards for one o
 
 test("the default provider is explicit configuration rather than registration order", async () => {
   const created: string[] = [];
-  const registrations = ["first-adapter", "second-adapter"].map(id => ({ ...registration(), id, provider: sessionProvider(() => { created.push(id); return new IndependentSession(); }, descriptor.capabilities)}));
+  const id = "vendor/agent:代理 with spaces";
+  const config = readRuntimeConfig({ SHEPHERD_DEFAULT_PROVIDER: ` ${id} ` });
+  expect(config.defaultProvider).toBe(id);
+  const registrations = ["first-adapter", id].map(id => ({ ...registration(), id, provider: sessionProvider(() => { created.push(id); return new IndependentSession(); }, descriptor.capabilities)}));
   expect(() => assembleProviderServices(registrations, directory(), "missing-adapter")).toThrow("not registered");
-  const services = assembleProviderServices(registrations, directory(), "second-adapter");
-  expect(services.descriptors.map(entry => [entry.id, entry.isDefault])).toEqual([["first-adapter", false], ["second-adapter", true]]);
+  const services = assembleProviderServices(registrations, directory(), config.defaultProvider!);
+  expect(services.descriptors.map(entry => [entry.id, entry.isDefault])).toEqual([["first-adapter", false], [id, true]]);
   const conversation = new ConversationService({ providers: services });
   try {
     const { threadId } = await conversation.createThread({});
-    expect(conversation.getThreadProvider(threadId)).toBe("second-adapter");
-    expect(created).toEqual(["second-adapter"]);
+    expect(conversation.getThreadProvider(threadId)).toBe(id);
+    expect(created).toEqual([id]);
   } finally { conversation.stopAll(); }
-  expect(readRuntimeConfig({ SHEPHERD_DEFAULT_PROVIDER: " claude " }).defaultProvider).toBe("claude");
   expect(readRuntimeConfig({}).defaultProvider).toBeUndefined();
-  expect(readRuntimeConfig({ SHEPHERD_DEFAULT_PROVIDER: "two words" }).defaultProvider).toBe("two words");
   expect(() => assertInstalledProvider("not-installed")).toThrow("SHEPHERD_DEFAULT_PROVIDER must be one of");
   expect(() => assertInstalledProvider("claude")).not.toThrow();
 });

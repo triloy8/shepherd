@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { loadCommonEnvironment } from "../server/config/environment.js";
+import { loadCommonEnvironment, readBoolean } from "../server/config/environment.js";
 
 const modulePath = path.resolve(import.meta.dir, "../server/config/environment.ts");
 
@@ -36,7 +36,7 @@ test("child environments reread edited common files while retaining explicit ove
   }
 });
 
-test("configuration uses only envs and preserves process/common/scope precedence", async () => {
+test("configuration preserves process/common/scope precedence", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "shepherd-env-"));
   const readConfig = async () => {
     const proc = Bun.spawn([process.execPath, "-e", `import { loadCommonEnvironment, readSurfaceEnvironment } from ${JSON.stringify(modulePath)}; loadCommonEnvironment(); const env = readSurfaceEnvironment("discord"); console.log(JSON.stringify([env.SHEPHERD_TEST_A, env.SHEPHERD_TEST_B, env.SHEPHERD_TEST_C]));`], {
@@ -49,9 +49,6 @@ test("configuration uses only envs and preserves process/common/scope precedence
     return JSON.parse(output);
   };
   try {
-    await mkdir(path.join(directory, "environment"));
-    await writeFile(path.join(directory, "environment/common.env"), "SHEPHERD_TEST_B=retired\n");
-    expect(await readConfig()).toEqual(["process", null, null]);
     await mkdir(path.join(directory, "envs"));
     await writeFile(path.join(directory, "envs/common.env"), "SHEPHERD_TEST_A=common\nSHEPHERD_TEST_B=common\n");
     await writeFile(path.join(directory, "envs/discord.env"), "SHEPHERD_TEST_B=scope\nSHEPHERD_TEST_C=scope\n");
@@ -59,4 +56,9 @@ test("configuration uses only envs and preserves process/common/scope precedence
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("accepts common explicit boolean values", () => {
+  expect(readBoolean("true", "SHEPHERD_DISCORD_STREAMING", false)).toBe(true);
+  expect(readBoolean("off", "SHEPHERD_DISCORD_STREAMING", true)).toBe(false);
 });

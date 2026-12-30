@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ComponentType, type MessageCreateOptions } from "discord.js";
 
+import { isDiscordAudioAttachment } from "../server/adapters/discord/audio_attachment.js";
 import { processDiscordMessage } from "../server/adapters/discord/message_ingress.js";
 import { toTextUserInput } from "../shared/protocol/user_input.js";
 
@@ -63,6 +64,10 @@ function replyTexts(replies: Array<string | MessageCreateOptions>): string[] {
 }
 
 describe("Discord message ingress", () => {
+  test("video MIME takes precedence over an audio extension", () => {
+    expect(isDiscordAudioAttachment({ contentType: "video/webm", name: "video.webm" })).toBe(false);
+  });
+
   test("inherits the parent repository before handling a command in a Discord thread", async () => {
     const { message } = makeMessage("!newthread", false, [], "guild-1", "parent-1");
     const calls: Array<{ surfaceId: string; parentSurfaceId: string }> = [];
@@ -330,12 +335,12 @@ describe("Discord message ingress", () => {
     });
   });
 
-  test("rejects addressed audio without starting a Codex turn", async () => {
+  test("rejects audio MIME types even without a known extension", async () => {
     const { message, replies } = makeMessage("<@bot-1>", true, [
       {
-        url: "https://cdn.discordapp.com/voice-message.ogg",
+        url: "https://cdn.discordapp.com/upload.bin",
         contentType: "audio/ogg; codecs=opus",
-        name: "voice-message.ogg",
+        name: "upload.bin",
       },
     ]);
     let routed = false;
@@ -356,11 +361,11 @@ describe("Discord message ingress", () => {
     expect(routed).toBe(false);
   });
 
-  test("rejects unmentioned audio in an open channel", async () => {
+  test("rejects unmentioned audio by extension in an open channel", async () => {
     const { message, replies } = makeMessage("", false, [
       {
         url: "https://cdn.discordapp.com/voice-message.ogg",
-        contentType: "audio/ogg; codecs=opus",
+        contentType: "application/octet-stream",
         name: "voice-message.ogg",
       },
     ]);
@@ -408,18 +413,4 @@ describe("Discord message ingress", () => {
     expect(fetchedImage).toBe(false);
     expect(routed).toBe(false);
   });
-});
-
-
-test("ordinary Discord messages leave saved approval policy to the conversation", async () => {
-  const { message } = makeMessage("<@bot-1> continue", true);
-  let routed: unknown;
-  await processDiscordMessage(message as never, {
-    botUserId: "bot-1", conversation: {} as never,
-    commandContext: {} as never,
-    handleCommandMessage: async () => ({ handled: false, threadId: "saved", input: null }),
-    executeRouting: async (_context, input) => { routed = input; return { type: "submit", threadId: "saved", turnId: "turn" }; },
-  });
-  expect(routed).toMatchObject({ threadId: "saved", handled: false });
-  expect((routed as { approvalPolicy?: string }).approvalPolicy).toBeUndefined();
 });

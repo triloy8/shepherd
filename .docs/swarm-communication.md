@@ -21,9 +21,43 @@ how to divide a problem, what evidence to trust and what deserves publication.
 | Guidance | Tool schemas and short role instructions work without loading a skill. | M3 moves experimental strategies into research and removes duplicate guidance in the skills repository. |
 | Presentation | The existing graph and list show waiting agents. Communication shows messages and waits. | M4 milestone and task views, graph connections and inline cards. |
 
-Keep M5 policy work separate from protocol mechanics. Resource budgets and
-cross-project defaults remain undecided. Configure concurrency for the host
-running the work. Fleet placement does not move an existing team's execution.
+## M5 policy proposal
+
+The phone ran out of memory during parallel work. That gives us a reason
+to test host protection early while leaving broader permission defaults open.
+The split and sequencing below are proposals. Neither adds controls to this PR.
+
+### M5a — Host resource management
+
+For now, run fewer agents on the phone and start heavy builds and tests on
+the laptop. Choosing a Fleet device does not move an existing team's execution.
+
+Explore per-device concurrency limits and a queue for work that exceeds
+available capacity. Under memory pressure, pause new starts and show the
+user why work is waiting. Agents still choose how to divide the work.
+
+Test with overlapping builds on a constrained host. Verify that queued
+work resumes once capacity returns and that users can cancel it while
+waiting. Measure memory use before choosing limits. One agent can launch
+several build processes, so an agent count alone cannot guarantee safety.
+
+### M5b — Permissions and isolation
+
+Keep existing authority checks during the trial. Use observed collaboration
+patterns to decide the following defaults.
+
+| Area | Open question |
+| --- | --- |
+| Discovery | Which conversations can an agent discover outside its team? |
+| Contact | Which peers can it message across teams, projects or devices? |
+| Delegation | Who may create workers or managers, and how deep can delegation go? |
+| Independent review | Which exchanges and shared evidence should stay hidden until submission? |
+| Interruption | Who may wake an idle recipient or interrupt a busy one? |
+| Subscriptions | Who may subscribe to board changes, and when may a notification start a turn? |
+
+Keep these decisions independent. Discovering a conversation need not grant
+permission to contact it. Receiving a message never grants approval authority.
+Board publication alone should never start a turn.
 
 ## Three ways to share information
 

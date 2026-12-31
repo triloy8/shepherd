@@ -1,7 +1,7 @@
 import { applyDefaults, readDefaults, storeDefaults, type Defaults } from "./preferences";
 import { Notifications } from "./components/Notifications";
 import { ArrowLeft, Menu, Network, PanelLeft, Plus, RefreshCw, Search } from "./icons";
-import { Activity, conversationRows, isActive, type Filter, type ConversationRow } from "./catalog";
+import { Activity, activityDetail, conversationRows, isActive, type Filter, type ConversationRow } from "./catalog";
 import { Home } from "./Home";
 import { DevicePicker } from "./components/DevicePicker";
 import { initialDevice, selectionKeyFor, threadKey } from "./device";
@@ -570,6 +570,10 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
             <LocalErrorBoundary label="Conversation timeline">
               <Timeline onRestoreDraft={draftFor(threadKey(deviceId, selected.threadId)).restore} chat={controller.chat} waitingForAnswer={waitingForAnswer} revertDisabled={!controller.capabilities?.revert || controller.connection !== "online" || controller.busy || detaching || active || controller.approvals.length > 0} replyDisabled={controller.connection !== "online" || controller.busy || (active && controller.capabilities?.steer !== true)} onReply={controller.send} onRevert={controller.revert} onReload={controller.recoverHistory} />
             </LocalErrorBoundary>
+            {!!currentRow?.workers && <button className="mt-4 flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs text-muted hover:text-ink"
+              aria-haspopup="dialog" onClick={() => openSwarm(deviceId, selected.threadId)}>
+              <Network className="size-4" /> Swarm · {activityDetail(currentRow)}
+            </button>}
             {active && !waitingForAnswer && <div role="status" className="mt-7 flex items-center gap-2 text-xs text-muted"><span className="working-dot" />{controller.chat.activity || "Working"}</div>}
             {controller.chat.error && <p role="alert" className="notice mt-5">{controller.chat.error}</p>}
             <div className="mt-6"><Approvals approvals={controller.approvals} busy={controller.busy || controller.connection !== "online"} decide={controller.decide} /></div>

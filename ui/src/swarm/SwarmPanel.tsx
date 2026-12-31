@@ -10,6 +10,7 @@ import { ApiContext, explainError, useApi } from "../api";
 import { SwarmDialog } from "./SwarmDialog";
 import { WorkerInspector } from "./WorkerInspector";
 import { CommunicationInspector } from "./CommunicationInspector";
+import { WorkList } from "./Assignments";
 import { SwarmGraph } from "./SwarmGraph";
 import { swarmViews, teamsFor, tone, type Team, type Worker, type PickAgent } from "./team";
 import type { SwarmRoster } from "./roster";
@@ -170,7 +171,7 @@ export function SwarmWorkspace({ manager = null, workerId, devices, rows = [], o
             </button>)}
           </div> : <div className="swarmCanvas" aria-busy={busy}>
             {layout === "communication" ? <CommunicationInspector key={focused?.key ?? view} teams={teams} />
-              : layout === "list" ? <div className="rosters">{teams.map(team => <RosterList key={team.key} team={team} pick={pick} />)}</div>
+              : layout === "list" ? <WorkList key={focused?.key ?? view} teams={teams} pick={pick}>{teams.map(team => <RosterList key={team.key} team={team} pick={pick} />)}</WorkList>
               : <SwarmGraph key={JSON.stringify([focused?.key, view, showRetired])} teams={teams} pick={pick} focus={focus} />}
             {teams.some(t => t.branch.some(g => g.members.some(m => m.retiredAt))) &&
               <button className="retiredSwitch" onClick={() => setShowRetired(!showRetired)}><History />{showRetired ? "Hide retired" : "Show retired"}</button>}

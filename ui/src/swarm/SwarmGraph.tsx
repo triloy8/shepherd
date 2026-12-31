@@ -8,14 +8,14 @@ import {
 import { Minus, Plus, Scan, Network } from "../icons";
 import { tone, type Team, type Worker, type PickAgent } from "./team";
 
-type Node = { worker?: Worker; x: number; y: number; parent?: Node };
+type Node = { contacts?: Set<string>; worker?: Worker; x: number; y: number; parent?: Node };
 const gap = 176,
   step = 119,
   nodeHeight = 76,
   stackedWidth = 242,
   indent = 36,
   rowStep = nodeHeight + 16;
-function tree(team: Team) {
+export function swarmTree(team: Team) {
   const children = new Map<string, Worker[]>();
   for (const worker of team.workers) {
     if (!children.has(worker.group.managerThreadId)) children.set(worker.group.managerThreadId, []);
@@ -36,10 +36,33 @@ function tree(team: Team) {
   add();
   const width = Math.max(266, leaves * gap);
   for (const n of nodes) n.x += (width - leaves * gap) / 2;
-  return { team, nodes, width, height: depth + nodeHeight };
+  const byId = new Map(nodes.map(node => [node.worker?.id, node]));
+  const peers = new Map<string, [Node, Node]>();
+  for (const group of team.branch) {
+    const snapshot = team.source.state.details.get(group.id)?.snapshot;
+    for (const { from, to } of snapshot?.communication?.messages ?? []) {
+      const a = byId.get(from), b = byId.get(to);
+      if (a?.worker && b?.worker && a !== b && a.parent === b.parent) {
+        (a.contacts ??= new Set()).add(b.worker.name);
+        (b.contacts ??= new Set()).add(a.worker.name);
+        peers.set(JSON.stringify([from, to].sort()), [a, b]);
+      }
+    }
+  }
+  return { team, nodes, peers: [...peers.values()], width, height: depth + nodeHeight };
+}
+function peerPath(a: Node, b: Node, stacked: boolean, width: number, index: number) {
+  if (stacked) {
+    const x = a.x + stackedWidth / 2, y = a.y + nodeHeight / 2;
+    const end = b.y + nodeHeight / 2;
+    const lane = width + 5 + (index % 4) * 4;
+    return `M${x} ${y} H${lane} V${end} H${x}`;
+  }
+  const bend = a.y - 28;
+  return `M${a.x + 24} ${a.y} C${a.x + 24} ${bend} ${b.x + 24} ${bend} ${b.x + 24} ${b.y}`;
 }
 function arrange(teams: Team[], width: number, height: number) {
-  const trees = teams.map(tree);
+  const trees = teams.map(swarmTree);
   // A wide row of siblings gets illegible on a phone. Compare the fit of a
   // depth-first vertical tree, keeping each subtree together under its parent.
   if (trees.length === 1 && width < height) {
@@ -62,7 +85,7 @@ function arrange(teams: Team[], width: number, height: number) {
     scale: 0,
     width: 0,
     height: 0,
-    clusters: [] as (ReturnType<typeof tree> & { x: number; y: number })[],
+    clusters: [] as (ReturnType<typeof swarmTree> & { x: number; y: number })[],
   };
   const w = Math.max(...trees.map((t) => t.width)) + 40;
   for (let columns = 1; columns <= trees.length; columns++) {
@@ -112,6 +135,7 @@ export function SwarmGraph({ teams, pick, focus }: {
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const [size, resize] = useState({ width: 0, height: 0 });
+  const [showPeers, setShowPeers] = useState(true);
   const [manual, set] = useState<Camera>();
   const pointers = useRef(new Map<number, Point>());
   const dragged = useRef(false);
@@ -169,6 +193,10 @@ export function SwarmGraph({ teams, pick, focus }: {
   }
   return (
     <div className="mapShell">
+      {layout.clusters.some(c => c.peers.length) && <div className="mapLegend">
+        <span>Delegation</span>
+        <button disabled={summary} aria-pressed={showPeers} onClick={() => setShowPeers(!showPeers)}>Recent peer messages</button>
+      </div>}
       <div
         className={"mapFrame" + (summary ? " folded" : "")}
         ref={frame}
@@ -237,7 +265,7 @@ export function SwarmGraph({ teams, pick, focus }: {
             }}
           >
             {layout.clusters.map(
-              ({ team, nodes, x, y, width, height: treeHeight }) => {
+              ({ team, nodes, peers, x, y, width, height: treeHeight }) => {
                 const { group } = team;
                 return (
                   <div
@@ -277,11 +305,15 @@ export function SwarmGraph({ teams, pick, focus }: {
                           </g>
                         );
                       })}
+                      {showPeers && peers.map(([a, b], index) =>
+                        <path className="peerWire" key={JSON.stringify([a.worker!.id, b.worker!.id])}
+                          d={peerPath(a, b, layout.stacked, width, index)} />)}
                     </svg>
-                    {nodes.map(({ worker, x, y }) => {
+                    {nodes.map(({ worker, x, y, contacts }) => {
                       const id = worker?.id ?? group.managerThreadId;
                       const status = worker?.status ?? team.status;
                       const name = worker?.name ?? team.title;
+                      const peerInfo = showPeers && contacts ? "Recent peer messages with " + [...contacts].join(", ") : undefined;
                       const detail = worker?.task ?? group.project;
                       return (
                         <button
@@ -292,7 +324,8 @@ export function SwarmGraph({ teams, pick, focus }: {
                             tone(status) +
                             (worker ? "" : " rootNode")
                           }
-                          title={[name, status, detail].join(" · ")}
+                          title={[name, status, detail, peerInfo].filter(Boolean).join(" · ")}
+                          aria-description={peerInfo}
                           onClick={() => pick(team, worker)}
                           onFocus={(e) => {
                             if (!e.currentTarget.matches(":focus-visible"))

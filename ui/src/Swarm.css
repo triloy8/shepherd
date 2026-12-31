@@ -515,3 +515,40 @@ dialog.swarmWorkspace { width: 100vw; height: 100dvh; border: 0; border-radius: 
   .messageRoute span { color: var(--accent); font-size: 12px; }
   li p { white-space: pre-wrap; margin-top: 6px; line-height: 1.5; }
 }
+
+.swarmDialog {
+  .mapLegend, .workModes {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted);
+    gap: 6px;
+  }
+  .mapLegend { min-height: 46px; }
+  .mapLegend span, .mapLegend button { display: flex; align-items: center; gap: 6px; }
+  .mapLegend :is(span, button)::before { content: ""; width: 18px; border-top: 2px solid; }
+  .mapLegend button::before { border-top-style: dashed; }
+  .mapLegend button, .workModes button { min-height: 38px; padding: 6px 10px; }
+  :is(.mapLegend, .workModes) button[aria-pressed=true] { background: #81a2be22; color: var(--accent); }
+  .wires .peerWire { stroke: var(--accent); stroke-dasharray: 5 4; opacity: .9; }
+  .workModes { margin-bottom: 16px; }
+  .swarmTasks {
+    max-width: 720px;
+    margin: 0 auto 24px;
+    overflow-wrap: anywhere;
+    h3 { font-weight: 600; }
+    small, summary { color: var(--muted); font-size: 12px; font-weight: 400; }
+    button { width: 100%; gap: 8px; min-height: 44px; }
+    button strong { flex: 1; min-width: 0; }
+    button svg { width: 16px; flex: none; color: var(--muted); }
+    .taskOwner { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .taskCard { background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; }
+    .taskCard button { padding: 8px 14px; }
+    .status { color: var(--tone, var(--muted)); max-width: 45%; font-size: 12px; }
+    p { white-space: pre-wrap; padding: 0 14px 14px; line-height: 1.5; font-size: 13px; }
+    details { border-top: 1px solid var(--line); }
+    summary { cursor: pointer; padding: 12px 14px; color: var(--accent); }
+  }
+}

@@ -35,9 +35,22 @@ Teams with the default name **Team** display their manager conversation title,
 including archived titles when available. Custom team names stay unchanged.
 If the title is unavailable, the project and a short team ID identify the team.
 
-From a conversation, open the three-dot menu and choose **View swarm** or **Start swarm**. The graph
-supports pan, pinch, zoom and fit. **List** shows the hierarchy and short assignment previews. Select a worker to read the full assignment. **Show retired** includes
-former workers. Inspecting worker history keeps the manager's draft separate.
+Open the three-dot menu and choose **View swarm** or **Start swarm**. A manager
+with workers also has a shortcut below the timeline showing worker and approval
+counts. Opening the workspace leaves the manager's draft intact.
+
+- **Graph** supports pan, pinch, zoom and fit. Solid links show delegation.
+  Toggle **Recent peer messages** to show dashed links between visible siblings.
+  Each pair gets one link regardless of direction or number of messages in the
+  latest 100 messages per group. Use **Communication** for senders and contents.
+- **List → Hierarchy** shows the tree and short assignment previews.
+  **List → Assignments** groups tasks by manager. Select a worker to inspect
+  history or expand the latest visible submission or escalation to that manager.
+  The handoff can predate the current assignment. It records a worker's report,
+  without implying acceptance. These groups reflect actual teams. Shepherd
+  does not infer milestones from assignment text.
+- **Show retired** includes former workers and their graph links.
+
 Choose **New team** to select a manager. The inspector lets you respond to pending
 decisions, interrupt active work and retire idle workers. The manager handles
 delegation, redirection and sub-manager retirement. Check the roster for the outcome.

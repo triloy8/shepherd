@@ -6,6 +6,8 @@ import { MemoryAgentCommunicationStore } from "../server/storage/agent_communica
 import type { SwarmGroup } from "../shared/protocol/swarm.js";
 import type { JsonValue } from "../shared/protocol/dynamic_tools.js";
 import { CommunicationInspector } from "../ui/src/swarm/CommunicationInspector";
+import { swarmTree } from "../ui/src/swarm/SwarmGraph";
+import { Assignments } from "../ui/src/swarm/Assignments";
 import { teamsFor } from "../ui/src/swarm/team";
 
 function setup() {
@@ -111,4 +113,27 @@ test("sleeping workers keep a team active until their peer retires or the team c
   h.group.lifecycle = "closed";
   expect(team().activity.active).toBe(false);
   expect(h.service.snapshot("team").waits).toEqual([]);
+});
+
+test("graph groups peer exchanges while assignments show only the latest manager handoff", async () => {
+  const h = setup();
+  const { messageId } = await h.call("a", "agent_request", { to: "b", body: "peer question", requestId: "ask" }) as { messageId: string };
+  await h.call("b", "agent_reply", { replyTo: messageId, body: "answer", requestId: "reply" });
+  await h.call("a", "swarm_escalate", { body: "old blocker", requestId: "old" });
+  await h.call("a", "swarm_submit", { body: "<verified?>", requestId: "new" });
+  await h.call("a", "agent_message", { to: "c", body: "other", requestId: "third" });
+  h.group.members[2].retiredAt = new Date().toISOString();
+  const snapshot = { communication: h.service.snapshot("team"), workers: [] };
+  const state = { groups: [h.group], details: new Map([["team", { snapshot }]]) };
+  const source = { state, device: { id: "local", name: "Phone" } } as Parameters<typeof teamsFor>[0];
+  const teams = teamsFor(source, null, false);
+  const pick = () => {};
+  const graph = swarmTree(teams[0]);
+  expect(graph.peers).toHaveLength(1);
+  expect(graph.nodes.find(n => n.worker?.id === "a")?.contacts).toEqual(new Set(["b"]));
+  expect(swarmTree(teamsFor(source, null, true)[0]).peers).toHaveLength(2);
+  const cards = renderToStaticMarkup(createElement(Assignments, { team: teams[0], pick }));
+  expect(cards).toContain("&lt;verified?&gt;");
+  expect(cards).not.toContain("old blocker");
+  expect(cards).not.toContain("peer question");
 });

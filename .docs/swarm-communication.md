@@ -1,6 +1,6 @@
 # Swarm communication and project knowledge
 
-**Design decision · 2026-12-31** · [M1 communication](web-teams.md#native-communication-trial) and the [M2 board adapter](project-board.md)
+**Design decision · 2026-12-31** · [M1 communication](web-teams.md#native-communication-trial), the [M2 board adapter](project-board.md) and [M4 workspace](web-ui.md)
 are on [PR #161](https://github.com/triloy8/shepherd/pull/161). This record
 separates the intended design from what the branch implements. It does not
 describe which version a particular device is running.
@@ -18,18 +18,18 @@ how to divide a problem, what evidence to trust and what deserves publication.
 | Coordination | Reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
 | Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |
 | Knowledge | Opt-in Logbook search, read, publish and reply for mapped web projects, including solo conversations. | Subscriptions, change cursors for notifications and board UI. |
-| Guidance | Tool schemas and short role instructions work without loading a skill. | M3 moves experimental strategies into research and removes duplicate guidance in the skills repository. |
-| Presentation | The existing graph and list show waiting agents. Communication shows messages and waits. | M4 milestone and task views, graph connections and inline cards. |
+| Guidance | Tool schemas and short role instructions work without loading a skill. | M3 is in [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38). It moves experimental strategies into Research and trims Swarm guidance. |
+| Presentation | M4 adds a chat shortcut, recent peer links and assignment cards grouped by manager. Communication shows messages and waits. | Explicit milestones, persistent task history and links from evidence to acceptance decisions. |
 
 ## M5 policy proposal
 
-The phone ran out of memory during parallel work. That gives us a reason
-to test host protection early while leaving broader permission defaults open.
-The split and sequencing below are proposals. Neither adds controls to this PR.
+**M5a is deferred by request.** M3 and M4 proceed without resource controls.
+M5b remains open pending trial evidence. Existing authority checks still apply.
 
 ### M5a — Host resource management
 
-For now, run fewer agents on the phone and start heavy builds and tests on
+The phone ran out of memory during parallel work. For now, run fewer agents
+on the phone and start heavy builds and tests on
 the laptop. Choosing a Fleet device does not move an existing team's execution.
 
 Explore per-device concurrency limits and a queue for work that exceeds
@@ -155,9 +155,10 @@ the retired workers' conversations.
 
 ## Skills and interface
 
-Keep general collaboration hygiene, splitting, independent attempts and
-competing hypotheses in the swarm skill. Move experimental exploration,
-hillclimbing, tournaments and evaluation discipline into research. Research
+The [M3 companion PR](https://github.com/triloy8/shepherd-skills/pull/38) keeps
+general collaboration hygiene, splitting, independent attempts and competing
+hypotheses in the swarm skill. Research owns exploration, hillclimbing,
+tournaments and evaluation discipline. Research
 infrastructure owns compute operations. The board skill teaches publication
 hygiene. Project documents can define a local workflow such as Chrome's
 implementation and review waves. None of these strategies is a runtime rule.

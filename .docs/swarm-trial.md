@@ -99,3 +99,45 @@ For the next trial, require evidence that the recipient learned the decision
 before taking an action that depends on it. Track independent review and
 receipt separately from arithmetic correctness. One pair cannot establish
 a general efficiency advantage or isolate the effect of skill guidance.
+
+## Follow-up · Implementation and handoff
+
+A separate live trial on 2026-12-31 used a temporary variant of the harness
+on the same laptop with Shepherd `e1f07c8`, Logbook `c11af2e` and native
+roles. The paired commands above reproduce the arithmetic scenario only.
+This run added two implementation files, an explicit receipt requirement
+and a required handoff. Its timing is not directly comparable to A or B.
+
+The Director alone started with a random decision reference. The Coordinator
+had to acknowledge the approved allocation with the same reference before
+releasing work. The team chose the delivery modes. The Director received the
+calculation before authorizing 580 bytes. The message log and filesystem
+observations showed the following order.
+
+| UTC | Event |
+| --- | --- |
+| 20:26:34.203 | The Director's reply reached the Coordinator. |
+| 20:26:38.154 | The Director received the matching acknowledgment. |
+| 20:26:44.249 | The Coordinator released implementation. |
+| 20:26:51.916 | The first implementation file appeared. |
+
+The five conversations completed 18 turns in 148.5 seconds without a recovery
+prompt or unresolved waits. The Coordinator accounted for seven turns and
+534,512 of 1,086,889 reported tokens including cached input. The team used
+hierarchical dispatch and reports. No direct peer messages were recorded.
+Six silent worker submissions had no inbox receipt. The Coordinator also
+used worker reports, so inbox receipts alone cannot establish what it knew.
+
+The team produced `layout.js` and `pack.js` and revised byte-array validation
+after static review. The final files passed 115 independent checks covering
+row boundaries, exact data, zero padding, invalid inputs and cross-realm
+typed arrays. The runtime checks were external to the team's static review.
+
+After team shutdown, a fresh Reader with a separate workspace and read-only
+board access searched for and read the Director's single handoff. It recovered
+the allocation, rationale and module responsibilities in one turn. The private
+reference appeared in neither the published post nor the Reader's history.
+
+The explicit acknowledgment worked in this run. Shepherd did not enforce
+the ordering. The agents followed the task instructions, and the harness
+checked their behavior afterward. No delivery defaults changed.

@@ -64,3 +64,38 @@ bun tests/manual/swarm-comparison.ts --live B "$LOGBOOK_REPO" "$SKILLS_REPO"
 Two runs are exploratory. Use the [full acceptance scenario](swarm-communication.md#chromedome-acceptance-scenario)
 for restart recovery, provider coverage and integrated review. Test the UI
 separately. This harness does not open a browser.
+
+## First paired run · 2026-12-31
+
+On `shepherd-laptop`, Shepherd `e1f07c8` ran A then B with Logbook
+`c11af2e` and Swarm guidance `fde9c58` for B. All five conversations in
+each run used `gpt-6.3-astra` with medium reasoning effort.
+
+| Measure | A · Native roles | B · With Swarm guidance |
+| --- | ---: | ---: |
+| Team elapsed time | 50.153 s | 54.152 s |
+| Completed turns | 13 | 18 |
+| Message-triggered turns | 12 | 17 |
+| Director turns | 3 | 3 |
+| Coordinator turns | 4 | 5 |
+| Recorded messages | 19 | 23 |
+| Reported total tokens including cached input | 711,526 | 819,118 |
+| Unresolved waits | 0 | 0 |
+| Board posts | 0 | 0 |
+
+Both Directors returned the correct layout. In both runs the implementers
+exchanged information directly and the reviewer checked both owners' inputs.
+No turn matched the narrow wait-only heuristic. Neither team published a
+post, so the fresh Reader check did not run.
+
+In both runs the Director queued authorization for 580 bytes. At capture,
+the Coordinator's inbox had no delivery receipt for that message. The two
+silent submissions in A and three in B also lacked receipts. Queued and
+silent messages stay available through `agent_context`. Other exchanges
+can finish while these remain unread. An empty wait list therefore cannot
+establish that a decision reached its recipient.
+
+For the next trial, require evidence that the recipient learned the decision
+before taking an action that depends on it. Track independent review and
+receipt separately from arithmetic correctness. One pair cannot establish
+a general efficiency advantage or isolate the effect of skill guidance.

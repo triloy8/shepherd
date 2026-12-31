@@ -180,6 +180,9 @@ A separate isolated Logbook API trial verified attribution, retry and conflict
 handling, search, reading a handoff as a fresh conversation, replies and
 backlinks. It used temporary data, without publishing to a shared board.
 
+The [paired layout trial](swarm-trial.md) exercises one small dependency and
+a simulated budget decision before the full acceptance scenario.
+
 ### Chromedome acceptance scenario
 
 Recreate one Chromedome-style milestone with a Director, a manager, two

@@ -1118,7 +1118,19 @@ test("web provisioning honors provider, role, nested manager limits and authorit
       threadId, managerThreadId: g.managerThreadId, revision: g.revision,
     });
     expect((await retire(parent)).status).toBe(404);
+    h.active.set(sub.threadId, "manager-turn");
+    h.active.set(threadId, "turn-1");
+    const send = (requestId: string) => h.manage(threadId, "agent_request", { to: sub.threadId, body: "Question", requestId }, "turn-1");
+    await send("before");
     await h.api.groups.close(parent.id, parent.revision);
+    await expect(send("after")).rejects.toThrow("participant");
+    await expect(h.manage(sub.threadId, "agent_request", { to: threadId, body: "Question", requestId: "reverse" })).rejects.toThrow("participant");
+    expect(await h.manage(sub.threadId, "agent_context")).toMatchObject({ participants: [], inbox: [] });
+    const restarted = harness(h.store, true);
+    try {
+      await Bun.sleep(0);
+      expect(restarted.calls).not.toContain("submit:" + sub.threadId);
+    } finally { restarted.dispose(); }
     expect((await retire(updated)).status).toBe(409);
     expect((await add(updated, "worker")).status).toBe(403);
     expect(h.api.groups.read(child.id).members[0]!.retiredAt).toBeUndefined();
@@ -1190,4 +1202,58 @@ test("restart reconciles a persisted child wait once and delivers pending direct
     await Bun.sleep(0);
     expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
   } finally { h.dispose(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("a child wait on a web-created worker requires a working watch and rechecks after binding", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const group = await h.create();
+    const response = await h.request(`/swarms/${group.id}/members`, "POST", {
+      name: "Scout", revision: group.revision, assignment: "Check input.",
+    });
+    const child = (await response.json()).group.members[0].threadId;
+    h.active.set(group.managerThreadId, "manager-turn");
+    await h.manage(group.managerThreadId, "agent_request", { to: child, body: "Ready?", requestId: "ready" });
+    await Bun.sleep(0);
+    expect(h.active.get(child)).toBe("turn-1");
+    const wait = () => h.manage(group.managerThreadId, "swarm_wait", { until: "children" });
+    h.failWatch(true);
+    await expect(wait()).rejects.toThrow("watch unavailable");
+    expect(h.store.communication.read().waits).toEqual([]);
+    h.failWatch(false);
+    expect(await wait()).toMatchObject({ waiting: true });
+    const bridge = h.context.swarmManager!;
+    const watch = bridge.watch;
+    bridge.watch = async (...args) => {
+      h.active.set(child, null);
+      return watch(...args);
+    };
+    expect(await wait()).toEqual({ waiting: false });
+    expect(h.store.communication.read().waits).toEqual([]);
+  } finally { h.dispose(); }
+});
+
+test("restart delivers watch reconciliation together with a manager escalation", async () => {
+  const store = memoryStore();
+  let h = harness(store, true);
+  try {
+    const { managerThreadId: manager } = await h.create();
+    h.active.set(manager, "manager-turn");
+    const { threadId } = await h.manage(manager, "swarm_delegate", { name: "worker", assignment: "Inspect", requestId: "one" }) as { threadId: string };
+    await h.manage(manager, "swarm_wait", { until: "children" });
+    await h.manage(threadId, "swarm_escalate", { requestId: "urgent", body: "Missing input" }, "turn-1");
+    h.dispose();
+    h = harness(store, true);
+    const submit = h.context.ingress.submitTurn;
+    const prompts: string[] = [];
+    h.context.ingress.submitTurn = (id, req) => {
+      prompts.push(JSON.stringify(req.input));
+      return submit(id, req);
+    };
+    await Bun.sleep(0);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Missing input");
+    expect(prompts[0]).toContain("swarm_status");
+    expect(store.communication.read().waits).toEqual([]);
+  } finally { h.dispose(); }
 });

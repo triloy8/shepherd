@@ -21,6 +21,7 @@ function setup() {
   let offline = false;
   const service = new AgentCommunicationService({
     store, groups: () => [group], activeTurn: id => busy.has(id) ? "turn" : null, changed() {},
+    watchChildren: async () => {},
     wake: async (_, batch) => {
       if (offline) throw new Error("offline");
       batches.push(batch.map(m => m.body));
@@ -75,4 +76,20 @@ test("inspector shows sender, wait and escaped content, without leaking peer inb
   expect(html).toContain("&lt;script&gt;");
   expect(html).toContain("request · wake");
   expect(await h.call("manager", "agent_context")).toMatchObject({ inbox: [] });
+});
+
+test("restart keeps child wait through a busy manager and a failed recovery wake", async () => {
+  const h = setup();
+  await h.call("manager", "swarm_wait", { until: "children" });
+  await h.service.recover();
+  expect(h.service.waiting("manager")).toBe(true);
+  h.busy.delete("manager");
+  h.offline(true);
+  await h.service.flush("manager");
+  expect(h.service.waiting("manager")).toBe(true);
+  h.offline(false);
+  await h.service.flush("manager");
+  await h.service.flush("manager");
+  expect(h.service.waiting("manager")).toBe(false);
+  expect(h.batches).toEqual([[]]);
 });

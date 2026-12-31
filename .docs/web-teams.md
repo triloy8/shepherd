@@ -25,6 +25,7 @@ active waits. The web user can see exchanges between participants. The tool
 inbox only returns messages addressed to the caller. Agents can contact their
 active parent, children and peers in the same team. Reviewers in the same team
 can receive peer messages, so use a separate team if isolation is required.
+Closing the parent team also disables messaging in its child teams.
 Peer messages never authorize management actions.
 
 - `agent_context` lists participants and collects up to 20 inbox messages.
@@ -33,7 +34,8 @@ Peer messages never authorize management actions.
   Call `agent_reply` with the original request's `messageId` as `replyTo`.
   Reuse the same sender-scoped `requestId` and payload for a retry.
 - `swarm_wait` with `until: "reply"` and `messageId` registers a reply wait.
-  A manager can use `until: "children"` to wait for its team. When the result
+  A manager can use `until: "children"` to wait for its team. This installs
+  watches before checking which workers are still busy. When the result
   says `waiting: true`, finish the turn. The ordinary completion notice to the
   parent is suppressed while the wait is active. Failures and approvals still
   surface. A matching reply resumes a waiter even if the reply was queued.
@@ -47,7 +49,8 @@ means the message entered a turn or was collected through the inbox.
 
 The host saves messages and waits in `agent-communication/snapshot.json`
 under the swarm directory. Restart retries pending wakes and gives managers
-waiting on children a reconciliation turn to restore process-local watches.
+waiting on children a reconciliation prompt to restore process-local watches.
+If a message wakes the manager first, the same turn carries both instructions.
 A crash between provider acceptance and the delivery receipt can replay a
 wake. There is no automatic history pruning in this trial.
 

@@ -473,3 +473,18 @@ test("waiting does not hide a decision request or failure", async () => {
   await h.flush();
   expect(h.accepted).toHaveLength(2);
 });
+
+test("restored idle watches retain pending waits when a sibling finishes", async () => {
+  const h = harness();
+  let asleep = true;
+  h.service.swarmWaits = { waiting: (_, __, child) => child === "child-1" && asleep, settled() {} };
+  await h.call("watch_threads", { ...watchTwo, mode: "settled" });
+  h.emit("child-2", "turn.completed", { turnId: "sibling" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(0);
+  asleep = false;
+  h.emit("child-1", "turn.started", { turnId: "resumed" });
+  h.emit("child-1", "turn.completed", { turnId: "resumed" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(1);
+});

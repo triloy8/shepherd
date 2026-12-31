@@ -8,7 +8,8 @@ type Options = {
   store: AgentCommunicationStore;
   groups: () => SwarmGroup[];
   activeTurn: (id: string) => string | null;
-  wake: (id: string, messages: AgentMessage[]) => Promise<void>;
+  watchChildren: (params: DynamicToolCallParams, group: SwarmGroup) => Promise<void>;
+  wake: (id: string, messages: AgentMessage[], recovery?: AgentWait) => Promise<void>;
   changed: (groupId: string) => void;
 };
 
@@ -40,12 +41,29 @@ function matches(wait: AgentWait, message: AgentMessage) {
 }
 
 export class AgentCommunicationService {
+  private readonly recovering = new Map<string, AgentWait>();
   private readonly waking = new Set<string>();
 
   constructor(private readonly options: Options) {}
 
   private groups() {
-    return this.options.groups().filter(g => g.lifecycle === "active");
+    const groups = this.options.groups();
+    const inactive = new Set<string>();
+    for (const group of groups) {
+      for (const member of group.members) {
+        if (group.lifecycle !== "active" || member.retiredAt || member.role !== "manager") inactive.add(member.threadId);
+      }
+    }
+    return groups.filter(g => g.lifecycle === "active" && !inactive.has(g.managerThreadId));
+  }
+
+  /** Revalidate after an asynchronous conversation open, immediately before submitting. */
+  canDeliver(id: string, messages: AgentMessage[], recovery?: AgentWait) {
+    const groups = this.groups();
+    return messages.every(m => m.to === id && visible(groups, m)) && (!recovery ||
+      (groups.some(g => g.id === recovery.groupId && g.managerThreadId === id) &&
+       this.options.store.read().waits.some(w => w.threadId === id && w.until === "children" &&
+         w.groupId === recovery.groupId && w.createdAt === recovery.createdAt)));
   }
 
   private save(state: AgentCommunication, groupIds: string[]) {
@@ -85,6 +103,14 @@ export class AgentCommunicationService {
     const fields = send ? ["body", "requestId", ...send.fields] : tool === "swarm_wait" ? ["until", "messageId"] : [];
     if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(k => !fields.includes(k))) {
       throw new Error("Unexpected agent tool arguments.");
+    }
+    if (tool === "swarm_wait" && args.until === "children" && args.messageId === undefined) {
+      const group = this.groups().find(g => g.managerThreadId === threadId);
+      if (!group) throw new Error("Only managers can wait for their own children.");
+      await this.options.watchChildren(params, group);
+      if (this.options.activeTurn(threadId) !== turnId || !this.groups().some(g => g.id === group.id && g.revision === group.revision)) {
+        throw new Error("Turn or team changed while establishing watches. Retry with current membership.");
+      }
     }
     const groups = this.groups().filter(g => includes(g, threadId));
     const state = this.options.store.read();
@@ -186,9 +212,17 @@ export class AgentCommunicationService {
     }
   }
 
+  /** A restored child wait needs a reconciliation prompt even if another wake arrives first. */
+  async recover() {
+    for (const wait of this.options.store.read().waits) {
+      if (wait.until === "children") this.recovering.set(wait.threadId, wait);
+    }
+    await this.flush();
+  }
+
   async flush(threadId?: string): Promise<void> {
     const { messages, waits } = this.options.store.read();
-    if (!messages.some(m => !m.deliveredAt && (!threadId || m.to === threadId))) return;
+    if (!this.recovering.size && !messages.some(m => !m.deliveredAt && (!threadId || m.to === threadId))) return;
     const groups = this.groups();
     const batches = new Map<string, AgentMessage[]>();
     for (const m of messages) {
@@ -199,16 +233,26 @@ export class AgentCommunicationService {
       if (batch.length < 20) batch.push(m);
       batches.set(m.to, batch);
     }
+    for (const [id, wait] of this.recovering) {
+      if (threadId && id !== threadId) continue;
+      if (!this.canDeliver(id, [], wait)) this.recovering.delete(id);
+      else if (!batches.has(id)) batches.set(id, []);
+    }
     // Reopening many providers concurrently can overwhelm a small host after a restart.
     for (const [id, batch] of batches) {
       if (this.waking.has(id)) continue;
       const outstanding = new Set(this.options.store.read().messages.filter(m => !m.deliveredAt).map(m => m.id));
       const pending = batch.filter(m => outstanding.has(m.id));
-      if (!pending.length) continue;
+      const recovery = this.recovering.get(id);
+      if (!pending.length && !recovery) continue;
       this.waking.add(id);
       try {
         if (this.options.activeTurn(id)) continue;
-        await this.options.wake(id, pending);
+        await this.options.wake(id, pending, recovery);
+        if (recovery) {
+          this.recovering.delete(id);
+          if (this.canDeliver(id, [], recovery)) this.settled(id);
+        }
         this.acknowledge(pending);
       } catch {
         // A busy or unavailable conversation can retry on the next flush.

@@ -483,7 +483,7 @@ export class ThreadWatchService {
   }
 
   private hasRunning(ownerThreadId: string, group: string): boolean {
-    return this.groupWatches(ownerThreadId, group).some((entry) => entry.state === "running" || (entry.state === "completed" && this.isWaiting(entry)));
+    return this.groupWatches(ownerThreadId, group).some((entry) => entry.state === "running" || ((entry.state === "completed" || entry.state === "watching") && this.isWaiting(entry)));
   }
 
   private flushIfSettled(ownerThreadId: string, group: string): void {

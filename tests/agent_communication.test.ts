@@ -93,3 +93,22 @@ test("restart keeps child wait through a busy manager and a failed recovery wake
   expect(h.service.waiting("manager")).toBe(false);
   expect(h.batches).toEqual([[]]);
 });
+
+test("sleeping workers keep a team active until their peer retires or the team closes", async () => {
+  const h = setup();
+  const { messageId } = await h.call("a", "agent_request", { to: "b", body: "Ready?", requestId: "question" }) as { messageId: string };
+  await h.call("a", "swarm_wait", { until: "reply", messageId });
+  function team() {
+    const snapshot = { communication: h.service.snapshot("team"), workers: [{ threadId: "a", state: "completed" }] };
+    const state = { groups: [h.group], details: new Map([["team", { snapshot }]]) };
+    return teamsFor({ state, device: { id: "local", name: "Phone" } } as Parameters<typeof teamsFor>[0], null, false)[0];
+  }
+  expect(team().activity).toMatchObject({ active: true, status: "Waiting" });
+  expect(team().workers[0].status).toBe("Waiting for reply");
+  h.group.members[1].retiredAt = new Date().toISOString();
+  expect(team().activity.active).toBe(false);
+  delete h.group.members[1].retiredAt;
+  h.group.lifecycle = "closed";
+  expect(team().activity.active).toBe(false);
+  expect(h.service.snapshot("team").waits).toEqual([]);
+});

@@ -556,6 +556,21 @@ Conversation model discovery uses the attached session. Model/effort selection d
 
 Token input/output/total counts may be null. `last` and `total` token breakdowns may each be null; cumulative-only reports remain usable. Thread IDs exposed to clients are application identities, not native provider handles. Provider-local IDs are scoped at registration; approval IDs are scoped to their thread.
 
+### Swarm communication
+
+`GET /api/swarms/{groupId}` includes a `communication` snapshot alongside
+`group`, `manager` and `workers`. The web user can inspect the last 100 messages
+in append order and current waits for that team. The roster refreshes after
+a `swarm` event. A message carries sender and recipient conversation IDs,
+kind, delivery mode, body, request ID, creation time and optional reply and
+delivery information. A wait names the conversation and the condition
+(`reply` with a message ID, or `children`). See the
+[wire types](../shared/protocol/agent_communication.ts).
+
+Reading the snapshot leaves delivery receipts unchanged. Agent inbox reads
+and sends require the active conversation's native tools. Automatically
+started message turns use the `agent_message` source.
+
 ### Worker actions
 
 The web surface accepts POST requests to `/api/swarms/{groupId}/worker-interrupt`,

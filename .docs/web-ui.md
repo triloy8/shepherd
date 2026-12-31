@@ -26,9 +26,9 @@ Closing search cancels outstanding requests and preserves your place in the side
 
 Open the bell to see worker decisions and updated conversations. A decision links to the
 worker inspector. Open the network button beside **New conversation** to browse swarms.
-The selector opens on **Active swarms** for running turns, background work and pending decisions.
+The selector opens on **Active swarms** for running turns, registered waits, background work and pending decisions.
 **Needs attention** narrows this to pending decisions. **History** lists inactive and closed teams
-by latest known turn or team update. Open a card to inspect the graph or list, including retired workers.
+by latest known turn or team update. Open a card to inspect the graph, list or communication history.
 Resuming work moves an open team back to Active automatically. Filtering never retires workers or closes teams.
 **All swarms** includes every root team across devices.
 Teams with the default name **Team** display their manager conversation title,
@@ -41,6 +41,12 @@ former workers. Inspecting worker history keeps the manager's draft separate.
 Choose **New team** to select a manager. The inspector lets you respond to pending
 decisions, interrupt active work and retire idle workers. The manager handles
 delegation, redirection and sub-manager retirement. Check the roster for the outcome.
+
+**Communication** shows recent messages and active waits by team. The graph
+and list distinguish **Waiting for reply** from **Waiting for workers**.
+A delivered timestamp means the message reached a turn or inbox read. It
+does not certify acceptance. A message can remain visible after its author
+retires. See [native communication](web-teams.md#native-communication-trial).
 
 ## Control Centre
 

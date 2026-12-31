@@ -1,6 +1,6 @@
 # Teams in web conversations
 
-See [Swarm communication and project knowledge](swarm-communication.md) for the proposed next version.
+See [Swarm communication and project knowledge](swarm-communication.md) for the design and remaining work.
 
 The ordinary web conversation is the manager. No team record is allocated by
 opening a chat or asking for status. Create one explicitly with **New team** or let the first valid delegation create it.
@@ -70,6 +70,7 @@ manager watches or a production deployment.
 ## Architecture
 
 - `server/adapters/web/api.ts` composes one browser API with team routes and events.
+- `AgentCommunicationService` handles addressed messages, delivery receipts, waits and recovery through `AgentCommunicationStore`.
 - `SwarmService` owns saved membership, revisions, lifecycle and dispatch receipts.
 - `SwarmManagerService` verifies the active caller, provisions isolated workers,
   installs watches before dispatch, and handles reports, decisions and interruption.
@@ -85,7 +86,7 @@ surface aliases remain. Deployment migration is documented in `deploy/README.md`
 
 Records retain their existing format in `~/.shepherd/swarm-groups`. Override the
 path with `SHEPHERD_SWARM_STATE_DIR` in `envs/web.env`. Saved manager thread IDs
-rebind through web on resume. Workers cannot manage teams. A manager can control
+rebind through web on resume. A delegated manager can create a child team. A leaf worker cannot delegate. A manager can control
 only its own members during its current active turn. Duplicate dispatch IDs
 return their saved receipt; uncertain pending receipts require history inspection.
 Watches are renewed by status on the manager's next turn after restart.
@@ -117,12 +118,8 @@ fixtures exercise layout and inspection. Synthetic tests do not establish real
 provider approval behavior, physical phone keyboard behavior, or command-process
 cancellation. See `.docs/errors.md` for the known cancellation and history races.
 
-Verification for this refactor: 877 tests passed; `bun run check` and the compiled
-binary build passed. Firefox fixtures covered zero-worker chats, delegation,
-roster updates, read-only inspection, draft preservation and reload at 320, 390,
-1440 and 1920px. The existing chat workflow also passed streaming, approvals,
-failed-send drafts, interruption, offline reconnect and expired-handle recovery.
-Source and binary smoke checks used isolated team stores and checked health,
-root UI/assets, an empty roster, the retired entry returning 404, and graceful
-shutdown. The binary ran from a temporary directory without UI files. Real
-provider delegation was not rerun for this refactor.
+The [live Codex trial](#run-a-live-peer-exchange) exercised the worker
+exchange and handoff. Automated tests cover tool discovery through Codex,
+Claude and Antigravity, watch restoration, pending wake delivery and parent
+closure. Full-suite, production-build and browser results from earlier team
+releases predate the Communication view and do not verify this change.

@@ -60,7 +60,8 @@ The contracts in `server/ports/` describe what Core and the adapters need from e
 
 - `fleet.ts` defines the local device, peers and network updates. A null update revokes access. Its failure reason distinguishes missing status from rejected identity.
 - `deployment.ts` defines checkout, validation and rebuild operations.
-- `swarm_store.ts` defines how Core saves and retrieves team state.
+- `swarm_store.ts` defines team persistence. `agent_communication_store.ts`
+  stores messages and active waits separately from membership revisions.
 - `provider_session.ts`: a `Provider` per agent (history, catalog, `openSession`) and the
   `ThreadSession` it opens to run one thread (turns, steering, interrupts, approvals,
   workspace changes, compaction, skills).
@@ -150,6 +151,11 @@ through its front door:
   watches workers before dispatch, and persists retry receipts. Runtime supplies
   the manager-tool bridge on web. Orchestration remains independent of browser
   contracts. See [web teams](web-teams.md).
+- **Communication**. `AgentCommunicationService` routes messages by conversation
+  ID. The web adapter supplies active-turn checks and delivery. The watch service
+  uses the swarm bridge to suppress completion notices for workers that yield.
+  Provider adapters expose the same tool definitions. See the
+  [design record](swarm-communication.md) for the boundary with Logbook.
 - **Web** (`adapters/web/server.ts`): uses the shared browser server on standalone hosts and Fleet hubs. Headless workers use the same API behind an outbound WebSocket. `adapters/shared/browser_*` owns the private loopback
   `/api`, asset serving, bounded SSE feed, history presentation with scoped image
   URLs, battery reading, and host controls. Callers import these modules directly;

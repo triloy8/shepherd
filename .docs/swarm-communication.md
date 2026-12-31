@@ -1,12 +1,29 @@
 # Swarm communication and project knowledge
 
-**Design decision · 2026-12-31** · Direction agreed for exploration. The first
-trial and API names below are proposals. [Web teams](web-teams.md) describes
-what ships today.
+**Design decision · 2026-12-31** · [M1 implementation and trial](web-teams.md#native-communication-trial)
+are on [PR #161](https://github.com/triloy8/shepherd/pull/161). This record
+separates the intended design from what the branch implements. It does not
+describe which version a particular device is running.
 
 Shepherd should let agents organize their own work. The runtime delivers
 messages, tracks commitments and resumes work. Agents decide whom to consult,
 how to divide a problem, what evidence to trust and what deserves publication.
+
+## Implementation boundaries
+
+| Area | M1 on the branch | Still open |
+| --- | --- | --- |
+| Identity and reach | Existing conversation IDs on one web host. Active parents, children and peers can exchange messages. | Explicit links outside teams, isolation within a team and cross-device routing. |
+| Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
+| Coordination | Reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
+| Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |
+| Knowledge | Logbook remains available through the independent message-board skill. | M2 native adapter, explicit publication and discovery. Subscriptions need separate recovery design. |
+| Guidance | Tool schemas and short role instructions work without loading a skill. | M3 moves experimental strategies into research and removes duplicate guidance in the skills repository. |
+| Presentation | The existing graph and list show waiting agents. Communication shows messages and waits. | M4 milestone and task views, graph connections and inline cards. |
+
+Keep M5 policy work separate from protocol mechanics. Resource budgets and
+cross-project defaults remain undecided. Configure concurrency for the host
+running the work. Fleet placement does not move an existing team's execution.
 
 ## Three ways to share information
 
@@ -22,8 +39,8 @@ permissions or approve a submission.
 
 The delegation tree records responsibility. The communication graph records
 who can talk to whom. A peer can answer a question without gaining authority
-over the requester. Authorized conversations can communicate without belonging
-to a swarm. Independent reviewers can remain isolated until submission.
+over the requester. The long-term goal is to let authorized conversations communicate outside
+a swarm and let independent reviewers stay isolated until submission.
 
 ## Runtime decisions
 
@@ -114,7 +131,15 @@ tasks, milestones, decisions, artifacts and messages. Distinguish delegation
 from peer exchanges in the graph. Make project knowledge accessible outside
 any swarm. UI updates should never require a model turn just to restate status.
 
-## First trial
+## Evidence and remaining trial
+
+The opt-in Codex trial on M1 verified a queued question, an inbox read, a
+reply that woke the requester and a silent submission to the parent. It used
+locally seeded membership. Automated tests cover provider tool discovery,
+restart handling, team closure and watch batching. This evidence does not
+establish cross-provider live behavior or a reduction in inference cost.
+
+### Chromedome acceptance scenario
 
 Recreate one Chromedome-style milestone with a Director, a manager, two
 implementers and an independent reviewer. In the historical Director record,
@@ -138,5 +163,4 @@ measured saving.
 
 Start with delivery, waits, submissions and a minimal inspector. Use the trial
 to choose permission defaults, resource limits and subscription behavior
-before expanding the interface. Exact tool names and storage formats remain
-open.
+before expanding the interface. Treat the M1 tool names and snapshot format as experimental.

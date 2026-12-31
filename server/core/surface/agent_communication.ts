@@ -73,9 +73,12 @@ export class AgentCommunicationService {
 
   snapshot(groupId: string): AgentCommunication {
     const { messages, waits } = this.options.store.read();
+    const group = waits.some(w => w.groupId === groupId) && this.groups().find(g => g.id === groupId);
     return {
       messages: messages.filter(m => m.groupId === groupId).slice(-100),
-      waits: waits.filter(w => w.groupId === groupId).slice(-65),
+      waits: group ? waits.filter(w => w.groupId === groupId && (w.until === "children"
+        ? w.threadId === group.managerThreadId
+        : messages.some(m => m.id === w.messageId && visible([group], m)))) : [],
     };
   }
 

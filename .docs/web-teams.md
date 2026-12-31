@@ -67,6 +67,13 @@ its wait and produces a silent handoff with the expected text. Membership is
 seeded locally, so this check does not exercise repository provisioning,
 manager watches or a production deployment.
 
+## Project knowledge
+
+On a configured host, solo and team conversations can use the
+[project board](project-board.md). A submission enters the parent's inbox.
+Publishing a finding is a separate, explicit action. Closing a team leaves
+its published posts in Logbook.
+
 ## Architecture
 
 - `server/adapters/web/api.ts` composes one browser API with team routes and events.

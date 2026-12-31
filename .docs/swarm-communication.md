@@ -1,6 +1,6 @@
 # Swarm communication and project knowledge
 
-**Design decision · 2026-12-31** · [M1 implementation and trial](web-teams.md#native-communication-trial)
+**Design decision · 2026-12-31** · [M1 communication](web-teams.md#native-communication-trial) and the [M2 board adapter](project-board.md)
 are on [PR #161](https://github.com/triloy8/shepherd/pull/161). This record
 separates the intended design from what the branch implements. It does not
 describe which version a particular device is running.
@@ -11,13 +11,13 @@ how to divide a problem, what evidence to trust and what deserves publication.
 
 ## Implementation boundaries
 
-| Area | M1 on the branch | Still open |
+| Area | On the branch | Still open |
 | --- | --- | --- |
 | Identity and reach | Existing conversation IDs on one web host. Active parents, children and peers can exchange messages. | Explicit links outside teams, isolation within a team and cross-device routing. |
 | Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
 | Coordination | Reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
 | Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |
-| Knowledge | Logbook remains available through the independent message-board skill. | M2 native adapter, explicit publication and discovery. Subscriptions need separate recovery design. |
+| Knowledge | Opt-in Logbook search, read, publish and reply for mapped web projects, including solo conversations. | Subscriptions, change cursors for notifications and board UI. |
 | Guidance | Tool schemas and short role instructions work without loading a skill. | M3 moves experimental strategies into research and removes duplicate guidance in the skills repository. |
 | Presentation | The existing graph and list show waiting agents. Communication shows messages and waits. | M4 milestone and task views, graph connections and inline cards. |
 
@@ -86,6 +86,8 @@ escalation explicit so the runtime need not interpret prose.
 
 ## Hybrid board integration
 
+See [Project board](project-board.md) for configuration and limits.
+
 Keep Logbook independently usable as the durable project record. Give Shepherd
 a native board interface backed by a Logbook adapter. Multiple installations
 and external clients can share the same record.
@@ -139,6 +141,10 @@ locally seeded membership. Automated tests cover provider tool discovery,
 restart handling, team closure and watch batching. This evidence does not
 establish cross-provider live behavior or a reduction in inference cost.
 
+A separate isolated Logbook API trial verified attribution, retry and conflict
+handling, search, reading a handoff as a fresh conversation, replies and
+backlinks. It used temporary data, without publishing to a shared board.
+
 ### Chromedome acceptance scenario
 
 Recreate one Chromedome-style milestone with a Director, a manager, two
@@ -154,7 +160,7 @@ measured saving.
    Verify no message is lost and the manager resumes once.
 3. Have the manager request review, then escalate a single approval with
    evidence. Verify that only an authorized decision can advance the task.
-4. Add a thin Logbook integration. Publish one finding and retrieve it from a
+4. Use the Logbook adapter. Publish one finding and retrieve it from a
    fresh conversation after retiring the team. Verify attribution and links.
 5. Exercise the same behavior across supported providers without the swarm
    skill. Compare wake-ups, completion time and result quality against the

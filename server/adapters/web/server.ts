@@ -1,3 +1,5 @@
+import type { ProjectBoard } from "../../ports/project_board.js";
+import { configureLogbook } from "./logbook.js";
 import { homedir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import type { SurfaceDefinition, SurfaceAdapterContext } from "../../core/surface_api.js";
@@ -13,15 +15,16 @@ import { WebChatApi } from "./api.js";
 export function createWebSurface(store: (directory: string) => SwarmStore, fleet?: FleetDiscovery, supervised = false): SurfaceDefinition {
   return { configure(environment) {
     const config = readWebConfig(environment);
+    const board = configureLogbook(environment);
     const directory = environment.SHEPHERD_SWARM_STATE_DIR ?? join(homedir(), ".shepherd", "swarm-groups");
     if (!isAbsolute(directory)) throw new Error("SHEPHERD_SWARM_STATE_DIR must be an absolute path.");
     if (fleet?.initial.self.role === "node")
-      return context => fleetNode(context, new WebChatApi(context, config, store(directory)), fleet, supervised);
+      return context => fleetNode(context, new WebChatApi(context, config, store(directory), board), fleet, supervised);
     if (fleet) config.origins = [fleet.initial.self.origin];
     return context => createWebChatAdapter(context, config, store(directory), undefined, loadUiAssets,
-      fleet ? new FleetHub(fleet) : undefined);
+      fleet ? new FleetHub(fleet) : undefined, board);
   } };
 }
-export function createWebChatAdapter(context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore, serve?: WebServe, assetsLoader: () => Promise<UiAssets> = loadUiAssets, extension?: FleetHub) {
-  return createWebAdapter(context, config, serve, assetsLoader, { extension, createApi: activeConfig => new WebChatApi(context, activeConfig, store) });
+export function createWebChatAdapter(context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore, serve?: WebServe, assetsLoader: () => Promise<UiAssets> = loadUiAssets, extension?: FleetHub, board?: ProjectBoard) {
+  return createWebAdapter(context, config, serve, assetsLoader, { extension, createApi: activeConfig => new WebChatApi(context, activeConfig, store, board) });
 }

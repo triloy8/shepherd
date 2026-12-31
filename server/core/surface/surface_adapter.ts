@@ -11,6 +11,8 @@ export type SurfaceHealth = {
 
 /** Surface-scoped capabilities. No process ownership or raw runtime access. */
 export type SurfaceAdapterContext = {
+  connectBoard?: (board: import("../../ports/project_board.js").ProjectBoard,
+    activeProject: (threadId: string, turnId: string) => string | undefined) => () => void;
   swarmManager?: import("../../ports/swarm_runtime.js").SwarmManagerBridge;
   signal: AbortSignal;
   ingress: TurnRoutingConversation;

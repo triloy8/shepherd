@@ -1,3 +1,4 @@
+import type { ProjectBoard } from "../../ports/project_board.js";
 import type { SurfaceAdapterContext } from "../../core/surface_api.js";
 import { randomUUID } from "node:crypto";
 import { toTextUserInput } from "../../../shared/protocol/user_input.js";
@@ -50,11 +51,12 @@ export class WebChatApi {
   private readonly communication: AgentCommunicationService;
   private disposed = false;
   private readonly manager: SwarmManagerService;
+  private readonly unregisterBoard?: () => void;
   private readonly unregisterManager: () => void;
   private readonly opening = new Map<string, Promise<SurfaceConversation>>();
   /** Reservations remain read-only and hidden until the roster write succeeds. */
   private readonly pendingWorkers = new Map<string, { token: string; role?: SwarmMemberRole }>();
-  constructor(private readonly context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore) {
+  constructor(private readonly context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore, board?: ProjectBoard) {
     this.browser = new WebSurfaceApi(context, config, {
       maxConversations: 96,
       instructions: threadId => this.instructionsFor(threadId),
@@ -133,6 +135,13 @@ export class WebChatApi {
         ].filter(Boolean).join("\n");
         await context.ingress.submitTurn(id, { input: [toTextUserInput(prompt)], source: "agent_message" });
       },
+    });
+    if (board) this.unregisterBoard = context.connectBoard?.(board, (threadId, turnId) => {
+      if (this.stopping() || context.ingress.getThreadState(threadId).activeTurnId !== turnId) return;
+      const member = this.memberOf(threadId);
+      if (member && (member.member.retiredAt || member.group.lifecycle !== "active" ||
+        !this.canManageTeam(member.group.managerThreadId))) return;
+      return this.browser.listConversations().find(c => c.threadId === threadId)?.project;
     });
     this.unregisterManager = context.swarmManager?.connect(async params => {
       if (!params.tool.startsWith("agent_") && !["swarm_wait", "swarm_submit", "swarm_escalate"].includes(params.tool)) {
@@ -230,7 +239,7 @@ export class WebChatApi {
   }
   fetch(request: Request) { return this.browser.fetch(request); }
   presentSignal(signal: Parameters<WebSurfaceApi["presentSignal"]>[0]) { this.browser.presentSignal(signal); }
-  dispose() { this.disposed = true; this.unregisterManager(); this.feed.close(); this.browser.dispose(); }
+  dispose() { this.disposed = true; this.unregisterBoard?.(); this.unregisterManager(); this.feed.close(); this.browser.dispose(); }
   private async open(threadId: string, instructions?: string): Promise<SurfaceConversation> {
     this.reconcileReservations();
     const existing = this.browser.listConversations().find(c => c.threadId === threadId);

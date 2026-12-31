@@ -1,10 +1,11 @@
+import { boardRegistrations } from "../core/surface/board_tools.js";
 import { swarmManagerRegistrations } from "../core/surface/swarm_manager_tools.js";
 import type { RuntimeConfig } from "../config/runtime_environment.js";
 import { createApprovalConversation, createIngressConversation, createInteractionConversation } from "../core/surface/conversation_ports.js";
 import { createHostRuntime } from "./host_runtime.js";
 import { SignalRuntime } from "./signal_runtime.js";
 import { createSurfaceRuntime } from "./surface_runtime.js";
-import type { PreparedSurface, SurfaceAdapter, SurfaceHealth } from "../core/surface_api.js";
+import type { SurfaceAdapterContext, PreparedSurface, SurfaceAdapter, SurfaceHealth } from "../core/surface_api.js";
 
 type SignalPresenter = NonNullable<SurfaceAdapter["presentSignal"]>;
 type HostSignals = Pick<SignalRuntime, "start" | "stop" | "url"> & Partial<Pick<SignalRuntime, "watchSwarm" | "unwatchSwarm" | "setSwarmWaitHooks">>;
@@ -69,21 +70,27 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
         if (shepherd.isQuiescing()) throw new Error("Shepherd is stopping.");
         report(prepared.id, { state: "starting" });
         const adapter = prepared.create({
-          ...(prepared.id === "web" ? { swarmManager: {
-            connect: (handler: import("../ports/swarm_runtime.js").SwarmManagerHandler, waits?: import("../ports/swarm_runtime.js").SwarmWaitHooks) => {
-              const unregister = swarmManagerRegistrations(handler).map(tool => shepherd.conversation.registerDynamicTool(tool));
-              signals?.setSwarmWaitHooks?.(waits);
-              return () => { signals?.setSwarmWaitHooks?.(undefined); for (const remove of unregister) remove(); };
+          ...(prepared.id === "web" ? {
+            connectBoard: ((board, activeProject) => {
+              const unregister = boardRegistrations(board, activeProject).map(tool => shepherd.conversation.registerDynamicTool(tool));
+              return () => { for (const remove of unregister) remove(); };
+            }) satisfies NonNullable<SurfaceAdapterContext["connectBoard"]>,
+            swarmManager: {
+              connect: (handler: import("../ports/swarm_runtime.js").SwarmManagerHandler, waits?: import("../ports/swarm_runtime.js").SwarmWaitHooks) => {
+                const unregister = swarmManagerRegistrations(handler).map(tool => shepherd.conversation.registerDynamicTool(tool));
+                signals?.setSwarmWaitHooks?.(waits);
+                return () => { signals?.setSwarmWaitHooks?.(undefined); for (const remove of unregister) remove(); };
+              },
+              watch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) => {
+                if (!signals?.watchSwarm) throw new Error("Worker notification service is unavailable.");
+                return signals.watchSwarm(params, group, threads);
+              },
+              unwatch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threadIds: string[]) => {
+                if (!signals?.unwatchSwarm) return Promise.resolve({ success: true, contentItems: [] });
+                return signals.unwatchSwarm(params, group, threadIds);
+              },
             },
-            watch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) => {
-              if (!signals?.watchSwarm) throw new Error("Worker notification service is unavailable.");
-              return signals.watchSwarm(params, group, threads);
-            },
-            unwatch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threadIds: string[]) => {
-              if (!signals?.unwatchSwarm) return Promise.resolve({ success: true, contentItems: [] });
-              return signals.unwatchSwarm(params, group, threadIds);
-            },
-          } } : {}),
+          } : {}),
           signal: abort.signal,
           ingress: createIngressConversation(shepherd.conversation),
           interactions: createInteractionConversation(shepherd.conversation),

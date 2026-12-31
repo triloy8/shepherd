@@ -156,6 +156,10 @@ through its front door:
   uses the swarm bridge to suppress completion notices for workers that yield.
   Provider adapters expose the same tool definitions. See the
   [design record](swarm-communication.md) for the boundary with Logbook.
+- **Project knowledge**. The optional [project board](project-board.md)
+  uses `core/surface/board_tools.ts` for conversation attribution and tool
+  schemas. The `ProjectBoard` port separates these tools from the web
+  adapter's Logbook HTTP client. The external service owns durable posts.
 - **Web** (`adapters/web/server.ts`): uses the shared browser server on standalone hosts and Fleet hubs. Headless workers use the same API behind an outbound WebSocket. `adapters/shared/browser_*` owns the private loopback
   `/api`, asset serving, bounded SSE feed, history presentation with scoped image
   URLs, battery reading, and host controls. Callers import these modules directly;

@@ -51,6 +51,19 @@ waiting on children a reconciliation turn to restore process-local watches.
 A crash between provider acceptance and the delivery receipt can replay a
 wake. There is no automatic history pruning in this trial.
 
+### Run a live peer exchange
+
+Run `bun tests/manual/swarm-communication.ts --live` with a signed-in Codex
+account. This consumes model quota. The trial uses an in-process web host,
+temporary local workspaces and its own store. It creates a manager and two
+workers, archives idle trial threads on exit and removes the temporary store.
+
+The first worker asks a question and yields. The second collects the request
+and replies. The trial checks that the reply resumes the first worker, clears
+its wait and produces a silent handoff with the expected text. Membership is
+seeded locally, so this check does not exercise repository provisioning,
+manager watches or a production deployment.
+
 ## Architecture
 
 - `server/adapters/web/api.ts` composes one browser API with team routes and events.

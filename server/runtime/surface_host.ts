@@ -7,7 +7,7 @@ import { createSurfaceRuntime } from "./surface_runtime.js";
 import type { PreparedSurface, SurfaceAdapter, SurfaceHealth } from "../core/surface_api.js";
 
 type SignalPresenter = NonNullable<SurfaceAdapter["presentSignal"]>;
-type HostSignals = Pick<SignalRuntime, "start" | "stop" | "url"> & Partial<Pick<SignalRuntime, "watchSwarm" | "unwatchSwarm">>;
+type HostSignals = Pick<SignalRuntime, "start" | "stop" | "url"> & Partial<Pick<SignalRuntime, "watchSwarm" | "unwatchSwarm" | "setSwarmWaitHooks">>;
 
 export type SurfaceHostOptions = {
   config: RuntimeConfig;
@@ -70,9 +70,10 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
         report(prepared.id, { state: "starting" });
         const adapter = prepared.create({
           ...(prepared.id === "web" ? { swarmManager: {
-            connect: (handler: import("../ports/swarm_runtime.js").SwarmManagerHandler) => {
+            connect: (handler: import("../ports/swarm_runtime.js").SwarmManagerHandler, waits?: import("../ports/swarm_runtime.js").SwarmWaitHooks) => {
               const unregister = swarmManagerRegistrations(handler).map(tool => shepherd.conversation.registerDynamicTool(tool));
-              return () => { for (const remove of unregister) remove(); };
+              signals?.setSwarmWaitHooks?.(waits);
+              return () => { signals?.setSwarmWaitHooks?.(undefined); for (const remove of unregister) remove(); };
             },
             watch: (params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) => {
               if (!signals?.watchSwarm) throw new Error("Worker notification service is unavailable.");

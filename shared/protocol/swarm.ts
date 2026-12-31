@@ -1,3 +1,4 @@
+import type { AgentCommunication } from "./agent_communication.js";
 import type { SurfaceConversation } from "./conversation.js";
 
 /** Durable membership; turn completion never closes a group or verifies its work. */
@@ -24,7 +25,7 @@ export type SwarmObservation = {
   backgroundTaskCount?: number; lastActivityAt?: string;
   latestDispatch?: SwarmDispatchObservation;
 };
-export type SwarmSnapshot = { group: SwarmGroup; manager: SwarmObservation; workers: SwarmObservation[] };
+export type SwarmSnapshot = { group: SwarmGroup; manager: SwarmObservation; workers: SwarmObservation[]; communication?: AgentCommunication };
 export type SwarmInterruptResult = { threadId: string; outcome: "interrupted" | "idle" | "unavailable" | "failed" };
 export type SwarmEventData = { swarm: { groupId: string | null }; reset: { reason: "event_too_large" | "history_changed" } };
 

@@ -74,6 +74,7 @@ const inputAuthors: Record<MessageSource, string> = {
   human: "You",
   webhook: "Webhook",
   thread_watch: "Watched thread update",
+  agent_message: "Agent message",
   swarm_assignment: "Swarm assignment",
 };
 

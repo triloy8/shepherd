@@ -1,3 +1,4 @@
+import { MemoryAgentCommunicationStore } from "../server/storage/agent_communication_store.js";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import type { SwarmStore } from "../server/ports/swarm_store.js";
 
 function memoryStore(): SwarmStore {
   const groups = new Map<string, SwarmGroup>();
-  return { list: () => structuredClone([...groups.values()]), read: id => structuredClone(groups.get(id) ?? null), save(group, revision) {
+  return { communication: new MemoryAgentCommunicationStore(), list: () => structuredClone([...groups.values()]), read: id => structuredClone(groups.get(id) ?? null), save(group, revision) {
     if ((groups.get(group.id)?.revision ?? null) !== revision) throw new Error("revision conflict");
     groups.set(group.id, structuredClone(group));
   } };
@@ -1122,4 +1123,71 @@ test("web provisioning honors provider, role, nested manager limits and authorit
     expect((await add(updated, "worker")).status).toBe(403);
     expect(h.api.groups.read(child.id).members[0]!.retiredAt).toBeUndefined();
   } finally { h.dispose(); }
+});
+
+test("peers request, wait and reply through the web bridge without manager authority or duplicate wakes", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const group = await h.create();
+    h.active.set(group.managerThreadId, "manager-turn");
+    const delegate = async (name: string) => (await h.manage(group.managerThreadId, "swarm_delegate", {
+      name, requestId: name, assignment: "Check alignment.",
+    }) as { threadId: string }).threadId;
+    const a = await delegate("a"), b = await delegate("b");
+    const read = async () => (await (await h.request("/swarms/" + group.id)).json()).communication;
+    const args = { to: b, body: "Which alignment?", requestId: "ask" };
+    await expect(h.manage(a, "agent_request", args, "stale")).rejects.toThrow("active");
+    await expect(h.manage(a, "agent_request", { ...args, to: "other" }, "turn-1")).rejects.toThrow("participant");
+    const request = await h.manage(a, "agent_request", args, "turn-1") as { messageId: string };
+    expect(await h.manage(a, "agent_request", args, "turn-1")).toEqual(request);
+    await expect(h.manage(a, "agent_request", { ...args, body: "Different" }, "turn-1")).rejects.toThrow("requestId");
+    expect(await h.manage(a, "swarm_wait", { until: "reply", messageId: request.messageId }, "turn-1")).toMatchObject({ waiting: true });
+    expect((await read()).waits).toHaveLength(1);
+    expect(await h.manage(b, "agent_context", {}, "turn-1")).toMatchObject({ inbox: [{ from: a, body: args.body }] });
+    expect(await h.manage(b, "agent_context", {}, "turn-1")).toMatchObject({ inbox: [] });
+    h.active.set(a, null);
+    const submit = h.context.ingress.submitTurn;
+    const deliveries: string[] = [];
+    h.context.ingress.submitTurn = async (id, req) => {
+      deliveries.push(JSON.stringify([id, req.source, req.input]));
+      return submit(id, req);
+    };
+    const reply = { replyTo: request.messageId, body: "16 bytes", requestId: "answer", delivery: "queued" };
+    await h.manage(b, "agent_reply", reply, "turn-1");
+    await h.manage(b, "agent_reply", reply, "turn-1");
+    await Bun.sleep(0);
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0]).toContain("agent_message");
+    expect(deliveries[0]).toContain("16 bytes");
+    expect((await read()).waits).toEqual([]);
+    expect((await read()).messages).toHaveLength(2);
+    await h.manage(a, "swarm_submit", { requestId: "done", body: "Checked" }, "turn-1");
+    expect(await h.manage(group.managerThreadId, "agent_context")).toMatchObject({ inbox: [{ kind: "submit", from: a }] });
+    expect(deliveries).toHaveLength(1);
+  } finally { h.dispose(); }
+});
+
+test("restart reconciles a persisted child wait once and delivers pending direct messages", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "web-agent-recovery-"));
+  const start = () => harness(new FileSwarmStore(directory), true);
+  let h = start();
+  try {
+    const group = await h.create();
+    const parent = group.managerThreadId;
+    h.active.set(parent, "manager-turn");
+    const { threadId } = await h.manage(parent, "swarm_delegate", { name: "worker", assignment: "Inspect", requestId: "one" }) as { threadId: string };
+    await h.manage(parent, "agent_request", { to: threadId, requestId: "details", body: "Which test?" });
+    expect(await h.manage(parent, "swarm_wait", { until: "children" })).toMatchObject({ waiting: true });
+    expect(h.store.communication.read().messages[0].deliveredAt).toBeUndefined();
+    h.dispose();
+    h = start();
+    await Bun.sleep(0);
+    expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual(["submit:" + threadId, "submit:" + parent]);
+    expect(h.store.communication.read().messages[0].deliveredAt).toBeString();
+    expect(h.store.communication.read().waits).toEqual([]);
+    h.dispose();
+    h = start();
+    await Bun.sleep(0);
+    expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
+  } finally { h.dispose(); rmSync(directory, { recursive: true, force: true }); }
 });

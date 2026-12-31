@@ -69,6 +69,10 @@ export class SignalRuntime {
     this.unregisterWatchTools = options.config.threadWatchEnabled ? this.watches.registrations().map((tool) => shepherd.conversation.registerDynamicTool(tool)) : [];
   }
 
+  setSwarmWaitHooks(hooks: import("../ports/swarm_runtime.js").SwarmWaitHooks | undefined) {
+    this.watches.swarmWaits = hooks;
+  }
+
   watchSwarm(params: import("../../shared/protocol/dynamic_tools.js").DynamicToolCallParams, group: string, threads: Array<{ threadId: string; label: string }>) {
     if (this.stopPromise) throw new Error("Signal runtime is stopping.");
     return this.watches.watchThreads({ ...params, arguments: { group, threads, mode: "settled" } });

@@ -22,7 +22,7 @@ const render = (state: ReturnType<typeof emptyChat>) => renderToStaticMarkup(cre
 
 test("automated messages have a stable author and cannot replace identical human input", () => {
   const images = new WebImages("conversation");
-  for (const [source, label, markdown] of [["webhook", "Webhook", true], ["thread_watch", "Watched thread update", true], ["swarm_assignment", "Swarm assignment", false]] as const) {
+  for (const [source, label, markdown] of [["webhook", "Webhook", true], ["thread_watch", "Watched thread update", true], ["swarm_assignment", "Swarm assignment", false], ["agent_message", "Agent message", false]] as const) {
     const text = "- `Identical prompt`";
     const wake = presentHistoryItem({ id: "wake", type: "user_message", source, content: [{ type: "text", text }] }, "turn", images);
     const human = presentHistoryItem({ id: "human", type: "user_message", content: [{ type: "text", text }] }, "turn", images);

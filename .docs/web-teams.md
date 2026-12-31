@@ -1,5 +1,7 @@
 # Teams in web conversations
 
+See [Swarm communication and project knowledge](swarm-communication.md) for the proposed next version.
+
 The ordinary web conversation is the manager. No team record is allocated by
 opening a chat or asking for status. Create one explicitly with **New team** or let the first valid delegation create it.
 Workers belong to that parent and do not appear in the main active/archive lists.
@@ -15,6 +17,39 @@ The inspector has no general message composer for worker threads.
 A [Fleet worker](fleet.md) is a device. A Swarm worker is a delegated
 conversation. A team runs on the manager’s device, even when the dashboard
 is on another machine. Select the device when creating the manager.
+
+## Native communication trial
+
+Use **Swarm → Communication** to inspect the last 100 messages per team and
+active waits. The web user can see exchanges between participants. The tool
+inbox only returns messages addressed to the caller. Agents can contact their
+active parent, children and peers in the same team. Reviewers in the same team
+can receive peer messages, so use a separate team if isolation is required.
+Peer messages never authorize management actions.
+
+- `agent_context` lists participants and collects up to 20 inbox messages.
+  Check `remaining` to drain a backlog. Use conversation IDs for addressing.
+- `agent_message` queues information. `agent_request` asks for a reply.
+  Call `agent_reply` with the original request's `messageId` as `replyTo`.
+  Reuse the same sender-scoped `requestId` and payload for a retry.
+- `swarm_wait` with `until: "reply"` and `messageId` registers a reply wait.
+  A manager can use `until: "children"` to wait for its team. When the result
+  says `waiting: true`, finish the turn. The ordinary completion notice to the
+  parent is suppressed while the wait is active. Failures and approvals still
+  surface. A matching reply resumes a waiter even if the reply was queued.
+- `swarm_submit` records a silent handoff for the parent to collect.
+  `swarm_escalate` sends an urgent blocker. Verification stays with the manager.
+
+Silent and queued messages are collected through the inbox. Wake and urgent
+delivery start an idle recipient or wait for a busy turn to finish. Neither
+interrupts an active turn. Requests and replies default to wake. Delivery
+means the message entered a turn or was collected through the inbox.
+
+The host saves messages and waits in `agent-communication/snapshot.json`
+under the swarm directory. Restart retries pending wakes and gives managers
+waiting on children a reconciliation turn to restore process-local watches.
+A crash between provider acceptance and the delivery receipt can replay a
+wake. There is no automatic history pruning in this trial.
 
 ## Architecture
 

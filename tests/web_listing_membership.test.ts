@@ -1,3 +1,4 @@
+import { MemoryAgentCommunicationStore } from "../server/storage/agent_communication_store.js";
 import { expect, test } from "bun:test";
 import { WebChatApi } from "../server/adapters/web/api.js";
 import type { SwarmGroup } from "../shared/protocol/swarm.js";
@@ -17,6 +18,7 @@ function fixture() {
   const groups: SwarmGroup[] = [];
   let reads = 0;
   const api = new WebChatApi(h.context, h.config, {
+    communication: new MemoryAgentCommunicationStore(),
     list() { reads++; return structuredClone(groups); },
     read: id => groups.find(g => g.id === id) ?? null,
     save() { throw new Error("Unexpected write"); },

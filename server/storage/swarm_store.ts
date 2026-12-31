@@ -1,3 +1,4 @@
+import { FileAgentCommunicationStore } from "./agent_communication_store.js";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,10 @@ import type { SwarmStore } from "../ports/swarm_store.js";
 
 /** Atomic snapshots for one host process. This directory is not the skill helper's manifests. */
 export class FileSwarmStore implements SwarmStore {
-  constructor(private readonly directory: string) {}
+  readonly communication: FileAgentCommunicationStore;
+  constructor(private readonly directory: string) {
+    this.communication = new FileAgentCommunicationStore(directory);
+  }
   private file(id: string) {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error("Invalid swarm identity.");
     return join(this.directory, `${id}.json`);

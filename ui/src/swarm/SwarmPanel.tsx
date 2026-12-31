@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { Plus, ChevronLeft, ChevronDown, History, List, Network, UserRound, Workflow } from "../icons";
+import { Plus, ChevronLeft, ChevronDown, History, List, MessagesSquare, Network, UserRound, Workflow } from "../icons";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
 import { NewTeam } from "./NewTeam";
 import type { Device } from "../fleet";
@@ -9,6 +9,7 @@ import { swarmApi } from "./api";
 import { ApiContext, explainError, useApi } from "../api";
 import { SwarmDialog } from "./SwarmDialog";
 import { WorkerInspector } from "./WorkerInspector";
+import { CommunicationInspector } from "./CommunicationInspector";
 import { SwarmGraph } from "./SwarmGraph";
 import { swarmViews, teamsFor, tone, type Team, type Worker, type PickAgent } from "./team";
 import type { SwarmRoster } from "./roster";
@@ -48,7 +49,7 @@ export function SwarmWorkspace({ manager = null, workerId, devices, rows = [], o
   const local = useApi();
   const sources = useDeviceRosters(manager === null ? devices : devices?.filter(d => d.id === local.deviceId));
   const [scope, focus] = useState("");
-  const [list, setList] = useState(false);
+  const [layout, setLayout] = useState<"graph" | "list" | "communication">("graph");
   const [view, setView] = useState<View>("active");
   const [showRetired, setShowRetired] = useState(false);
   const [creating, create] = useState(false);
@@ -149,8 +150,9 @@ export function SwarmWorkspace({ manager = null, workerId, devices, rows = [], o
               {pending.length} review{pending.length > 1 ? "s" : ""}
             </button>}
             {!inHistory && teams.length > 0 && <div className="viewSwitch">
-              <button title="Graph" aria-label="Graph" aria-pressed={!list} onClick={() => setList(false)}><Workflow /></button>
-              <button title="List" aria-label="List" aria-pressed={list} onClick={() => setList(true)}><List /></button>
+              <button title="Graph" aria-label="Graph" aria-pressed={layout === "graph"} onClick={() => setLayout("graph")}><Workflow /></button>
+              <button title="List" aria-label="List" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><List /></button>
+              <button title="Communication" aria-label="Communication" aria-pressed={layout === "communication"} onClick={() => setLayout("communication")}><MessagesSquare /></button>
             </div>}
           </div>
           {!teams.length ? <div className="swarmEmpty">
@@ -167,7 +169,8 @@ export function SwarmWorkspace({ manager = null, workerId, devices, rows = [], o
               </time> : "Activity time unavailable"}</small>
             </button>)}
           </div> : <div className="swarmCanvas" aria-busy={busy}>
-            {list ? <div className="rosters">{teams.map(team => <RosterList key={team.key} team={team} pick={pick} />)}</div>
+            {layout === "communication" ? <CommunicationInspector key={focused?.key ?? view} teams={teams} />
+              : layout === "list" ? <div className="rosters">{teams.map(team => <RosterList key={team.key} team={team} pick={pick} />)}</div>
               : <SwarmGraph key={JSON.stringify([focused?.key, view, showRetired])} teams={teams} pick={pick} focus={focus} />}
             {teams.some(t => t.branch.some(g => g.members.some(m => m.retiredAt))) &&
               <button className="retiredSwitch" onClick={() => setShowRetired(!showRetired)}><History />{showRetired ? "Hide retired" : "Show retired"}</button>}

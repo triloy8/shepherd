@@ -95,10 +95,15 @@ cannot start turns afterward.
 
 ## M11 Decide whether a task needs its own identity
 
-**Optional.** First try replacing a worker using the existing assignment,
-submission and Logbook evidence. If a replacement can reliably resume and
-the user can follow ownership without manual reconstruction, stop there.
-M6–M10 must work without a task table.
+**Deferred after the [M11 replacement trial](swarm-trial.md#m11-replacement-trial).**
+All four scripted handoffs survived a clean reopen. An evidence reference
+in the assignment avoided a clarification exchange. A manager decision on
+the same thread made the transfer and outcome readable together. These
+are optional practices. M6–M10 remain independent of native tasks.
+
+Revisit if multiple concurrent owners, conflicting revisions or reopening
+a decision leave people unable to establish current responsibility. The
+following design remains a proposal.
 
 If continuity proves costly, give work a stable ID independent of any turn
 or assignee. Keep the vocabulary small.

@@ -35,7 +35,7 @@ export function webHarness(runtimeLifecycle?: SurfaceApplicationContext["runtime
     disposeSurface(id: string) { calls.push(`dispose:${id}`); bindings.delete(id); },
     conversation: {
       getThreadProvider: () => "fixture",
-      listProviders: () => [{ id: "fixture", displayName: "Fixture", isDefault: true, capabilities: { steer: true, interrupt: true, rename: true, archive: true, unarchive: true, workspaceChange: true, modelCatalog: true, modelCatalogAuthoritative: true, modelSelection: true, effortSelection: true, skillConfig: true, questions: true, skills: true, compact: true, revert: true, fork: true, policyProfiles: [], inputKinds: ["text", "image", "image_file"], imageDetail: false, accountReset: false } }],
+      listProviders: () => [{ id: "fixture", displayName: "Fixture", isDefault: true, capabilities: { steer: true, interrupt: true, rename: true, archive: true, unarchive: true, workspaceChange: true, modelCatalog: true, modelCatalogAuthoritative: true, modelSelection: true, effortSelection: true, skillConfig: true, questions: true, skills: true, compact: true, revert: true, fork: true, policyProfiles: [], inputKinds: ["text", "image", "image_file"] as const, imageDetail: false, accountReset: false } }],
 
       async listStoredThreads(request: unknown) { calls.push("threads"); return { threads: [{ threadId: "stored" }], nextCursor: null, backwardsCursor: null }; },
       async listThreadTurns(threadId: string, request: unknown) { calls.push(`history:${threadId}`); return { data: [{ id: "turn", items: [] }], nextCursor: null, backwardsCursor: null }; },
@@ -43,7 +43,7 @@ export function webHarness(runtimeLifecycle?: SurfaceApplicationContext["runtime
     },
   };
   const context: SurfaceAdapterContext = {
-    signal: abort.signal, approvalPolicy: "review_sensitive",
+    signal: abort.signal,
     createApplication(listener) { publish = listener; return application as unknown as SurfaceApplicationContext; },
     isQuiescing: () => abort.signal.aborted,
     reportHealth: (health) => calls.push(`health:${health.state}`),
@@ -51,7 +51,7 @@ export function webHarness(runtimeLifecycle?: SurfaceApplicationContext["runtime
       getThreadState(threadId) {
         const provider = (application.conversation as unknown as { getThreadProvider?: (id: string) => string }).getThreadProvider?.(threadId);
         const descriptor = application.conversation.listProviders().find(entry => entry.id === provider) ?? application.conversation.listProviders()[0];
-        return { threadId, sessionId: "session", activeTurnId: active.get(threadId) ?? null, approvalPolicy: "review_sensitive", ...(descriptor ? { provider: descriptor.id, capabilities: descriptor.capabilities } : {}) };
+        return { threadId, sessionId: "session", activeTurnId: active.get(threadId) ?? null, policy: null, provider: descriptor.id, capabilities: descriptor.capabilities };
       },
       async submitTurn(threadId) {
         calls.push(`submit:${threadId}`); active.set(threadId, "turn-1");

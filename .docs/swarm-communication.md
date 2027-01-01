@@ -5,7 +5,7 @@ are on the draft branch alongside [M8 local and Fleet links](web-teams.md#direct
 [M9 communication inspection](web-ui.md) is available on the branch.
 Rehearse migration and verify receipts and revocation on two real devices
 before deployment. [M10](project-board.md) adds the Logbook explorer and
-on-demand subscriptions. M11 tasks remain optional. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
+on-demand subscriptions. The [M11 handoff trial](swarm-trial.md#m11-replacement-trial) supports deferring native tasks. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
 and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
 Both were drafts at handoff. Check the actual branch and running host before
 assuming a capability is deployed.
@@ -24,7 +24,7 @@ teach collaboration practices. Logbook preserves project knowledge.
 | [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Direct links work locally and through Fleet, with durable retries and explicit consent across repositories. | Test offline replay and revocation without widening access or duplicating inbox entries. |
 | [M9 · Workspace](swarm-workspace.md) | Implemented on the branch. Inspect requests, replies, decisions, receipts and pending transfers. | Trace a handoff on phone and desktop without waking agents. |
 | [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Observe, Digest and Notify are available. Resolve wake policy before enabling automatic turns. |
-| [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Demonstrate a gap in handoffs using messages and Logbook before adding the primitive. |
+| [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Four scripted handoffs recovered after reopen. Check concurrent revisions with live agents before adding a task ID. |
 
 M5a and M5b are separate policy tracks. Neither blocks local storage work.
 The interface remains the first presentation priority. Build it on observable

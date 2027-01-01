@@ -141,3 +141,67 @@ reference appeared in neither the published post nor the Reader's history.
 The explicit acknowledgment worked in this run. Shepherd did not enforce
 the ordering. The agents followed the task instructions, and the harness
 checked their behavior afterward. No delivery defaults changed.
+
+## M11 replacement trial
+
+**2027-01-01 · Scripted actors, one active worker at a time.** This trial
+checks what a replacement can access and what a person can recover from
+the web API. It uses Shepherd's dispatch and communication services, board
+tools, two SQLite databases and a loopback Logbook. The provider, turn
+lifecycle and watch registration are fixtures. No models run.
+
+Run from Shepherd with a trusted local Logbook checkout. The command creates
+and removes four temporary directories and uses fresh private credentials.
+
+```sh
+bun tests/manual/swarm-handoff.ts "$LOGBOOK_REPO"
+```
+
+The first worker publishes an estimate and submits its reference. The
+manager reads the submission, retires the idle worker and assigns the same
+goal to a fresh conversation. Two board posts have the same title and
+different pitch values. The replacement's inbox is empty. Its only team
+contact is the manager. The script asks for clarification if the dispatched
+assignment lacks an exact reference.
+
+The replacement proposes 768 bytes. The manager returns the proposal
+because the last row needs no trailing padding. The replacement publishes
+the calculation and submits a revision. The manager checks the evidence
+and records acceptance of 580 bytes. Half the runs also record an explicit
+decision on the original thread. This is authorized fixture content.
+Shepherd never infers acceptance from a submission.
+
+| Assignment | Manager posts decision | Team messages | Posts on evidence thread | Recovered after reopen |
+| --- | --- | ---: | ---: | --- |
+| Goal only | No | 7 | 2 | Yes |
+| Goal only | Yes | 7 | 3 | Yes |
+| Goal and reference | No | 5 | 2 | Yes |
+| Goal and reference | Yes | 5 | 3 | Yes |
+
+Counts include submissions and exclude dispatches, tool reads and the
+unrelated board post. The two extra messages are the scripted request and
+reply. These counts describe the fixture. They do not predict model cost
+or how often agents will ask for clarification.
+
+After each run the script closes both databases and services, then opens
+fresh instances in the same process. The audit starts at the team list
+without saved conversation handles. It checks retired and current membership,
+submission authors, revision order, the manager's acceptance and the revised
+calculation using the same read routes as the workspace after reopening
+the manager conversation. The provider fixture restores its original project.
+This checks persistence across clean reopen, not crash recovery.
+
+**What a person can see.** In Swarm, show retired workers and inspect the
+team's messages for the original submission, revision request and acceptance.
+In Logbook, open the original reference and select its thread. With a
+closing decision, that thread alone explains who took over, why 768 was
+rejected and which calculation was accepted. Without it, the two findings
+alone do not establish acceptance. Check the manager's message for authority.
+
+**Decision.** Keep task IDs deferred. For ambiguous work, include the
+previous evidence reference in the new assignment. When publication is
+authorized and useful, leave a short decision on the same thread. Neither
+practice is a required workflow. A follow-up live trial should check whether
+a fresh manager can distinguish several concurrent revisions and a reopened
+decision without reconstructing ownership by hand. This run did not test a
+human reader, live model choices, missing Logbook access or concurrent edits.

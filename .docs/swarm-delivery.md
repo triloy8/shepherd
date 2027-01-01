@@ -177,4 +177,4 @@ content and outbox rollback. Loopback sockets exercise hub and node routing,
 source binding and membership loss. Before rollout, repeat on two devices
 with different providers, restart the real hub during delivery, disconnect
 each side in turn and check one inbox entry and one matching wake. Inspect
-receipt state via the tools until [M9](swarm-workspace.md) adds the workspace.
+receipt state in the [M9 workspace](swarm-workspace.md) and compare it with the tools.

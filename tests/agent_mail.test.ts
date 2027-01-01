@@ -40,6 +40,7 @@ function host(deviceId: string) {
     idle: () => { busy = false; },
     flush: () => service.flush(),
     restart() { database.close(); database = new SqliteSwarmStore(dir); service = open(); },
+    inspect: (linkId: string) => service.direct(threadId, linkId, {}),
     get store() { return database.communication; },
     due(now = 1000) {
       const frames: MailFrame[] = [];
@@ -153,4 +154,29 @@ test("project drift pauses transmission and destination acceptance, outbox fault
   fault.close();
   await expect(a.call("agent_request", { ...args, requestId: "other" })).rejects.toThrow("outbox fault");
   expect(a.store.sent(a.address.threadId, "other")).toBeUndefined();
+});
+
+test("the read-only inspector separates retries, receipt, delivery and confirmation for colliding thread IDs", async () => {
+  const { a, b, linkId, messageId } = await pair();
+  const status = () => a.inspect(linkId)!;
+  expect(status().link).toMatchObject({ crossDevice: true, peer: b.address, transfer: { messageId, count: 1, attempts: 0 } });
+  const queued = a.due()[0]!;
+  expect(status().link.transfer).toMatchObject({ attempts: 1, retryAt: 2000 });
+  a.receive(b.receive(queued)!);
+  expect(status().link.transfer).toBeUndefined();
+  expect(status().messages[0]).toMatchObject({ id: messageId, from: "self", to: "peer", receivedAt: expect.any(String) });
+  expect(b.inspect(linkId)?.messages[0]).toMatchObject({ from: "peer", to: "self" });
+  expect(b.due()).toEqual([]);
+  expect(status().messages[0]?.deliveredAt).toBeUndefined();
+  await b.call("agent_context");
+  b.receive(a.receive(b.due()[0]!)!);
+  expect(status().messages[0]?.deliveredAt).toBeTruthy();
+  expect(status().messages[0]?.acknowledgedAt).toBeUndefined();
+  await b.call("agent_ack", { messageId });
+  b.receive(a.receive(b.due()[0]!)!);
+  expect(status().messages[0]?.acknowledgedAt).toBeTruthy();
+  b.projects.clear();
+  expect(b.inspect(linkId)).toBeUndefined();
+  expect(a.wakes).toEqual([]);
+  expect(b.wakes).toEqual([]);
 });

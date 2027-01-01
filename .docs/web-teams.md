@@ -151,7 +151,8 @@ about it after reconnecting. [Fleet delivery details](swarm-delivery.md#m8c--fle
 cover replay, custody and limits.
 
 A link grants no access to history, decisions, delegation or Logbook.
-Direct traffic is outside the team inspector. The host retains messages in
+Direct traffic is outside the team feed. Inspect it through **Direct links**
+in the individual conversation menu or worker inspector. The host retains messages in
 SQLite and a user viewing a conversation can still see its tool activity.
 
 ## Project knowledge

@@ -26,8 +26,23 @@ export type AgentWait = {
   createdAt: string;
 };
 
+export type ExchangeQuery = { before?: string; pair?: [string, string]; request?: string };
+
+export type Contact = {
+  linkId: string;
+  peer: { deviceId: string; threadId: string };
+  peerProject: string;
+  crossDevice: boolean;
+  status: "active" | "pending" | "suspended";
+  incoming: boolean;
+  transfer?: { count: number; attempts: number; retryAt: number; kind: string; messageId?: string };
+};
+
 export type AgentCommunication = {
-  messages: AgentMessage[];
+  messages: (AgentMessage & { replies?: number })[];
+  before?: string;
+  request?: AgentMessage;
+  teamContact?: boolean;
   waits: AgentWait[];
 };
 

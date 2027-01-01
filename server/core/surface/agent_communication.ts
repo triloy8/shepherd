@@ -1,6 +1,6 @@
 import { AgentMail, remoteAddress, remoteKey } from "./agent_mail.js";
 import { randomUUID } from "node:crypto";
-import type { AgentCommunication, AgentMessage, AgentWait, Delivery } from "../../../shared/protocol/agent_communication.js";
+import type { AgentCommunication, AgentMessage, AgentWait, Contact, Delivery, ExchangeQuery } from "../../../shared/protocol/agent_communication.js";
 import type { DynamicToolCallParams, JsonValue } from "../../../shared/protocol/dynamic_tools.js";
 import type { SwarmGroup } from "../../../shared/protocol/swarm.js";
 import type { AgentCommunicationStore, AgentLink, WakeRoute } from "../../ports/agent_communication_store.js";
@@ -183,13 +183,44 @@ export class AgentCommunicationService {
     return "Access revoked";
   }
 
-  snapshot(groupId: string): AgentCommunication {
-    const { messages, waits } = this.options.store.snapshot(groupId);
+  contacts(threadId: string): Contact[] {
+    const projects = this.linkProjects();
+    const project = projects.get(threadId);
+    if (!project) return [];
+    return this.options.store.links(threadId).flatMap(link => {
+      const incoming = link.recipient === threadId;
+      const peer = incoming ? link.sender : link.recipient;
+      if (link.status === "revoked" || project !== (incoming ? link.recipientProject : link.senderProject)
+          || (peer.startsWith("fleet@") && !remoteAddress(this.options.deviceId, peer))) return [];
+      return [{ linkId: link.id, incoming, peer: this.address(peer), crossDevice: !!remoteAddress(this.options.deviceId, peer),
+        peerProject: incoming ? link.senderProject : link.recipientProject,
+        status: this.available(link, projects) ? link.status : "suspended",
+        transfer: this.options.store.transfer(link.id) }];
+    });
+  }
+
+  direct(threadId: string, linkId: string, query: ExchangeQuery) {
+    const link = this.contacts(threadId).find(l => l.linkId === linkId);
+    if (link?.status !== "active") return;
+    const page = this.snapshot(linkId, query);
+    // Relative endpoint labels keep identical provider IDs on different hosts distinct.
+    for (const m of page.request ? [...page.messages, page.request] : page.messages) {
+      m.from = m.from === threadId ? "self" : "peer";
+      m.to = m.to === threadId ? "self" : "peer";
+    }
+    page.waits = page.waits.filter(w => w.threadId === threadId).map(w => ({ ...w, threadId: "self" }));
+    return { ...page, link };
+  }
+
+  snapshot(groupId: string, query?: ExchangeQuery): AgentCommunication {
+    const page = this.options.store.snapshot(groupId, query);
+    const { messages, waits } = page;
     const groups = this.groups().filter(g => g.id === groupId);
-    for (const m of messages) {
+    for (const m of page.request ? [...messages, page.request] : messages) {
       if (m.acknowledgment && !m.acknowledgedAt && !this.visible(groups, m)) m.acknowledgmentUnavailable = this.unavailable(m);
     }
-    return { messages, waits: waits.filter(w => this.visibleWait(w, groups)) };
+    return { ...page, ...(!groupId.startsWith("link:") ? { teamContact: groups.length > 0 } : {}),
+      waits: waits.filter(w => this.visibleWait(w, groups)) };
   }
 
   waiting(threadId: string): boolean {

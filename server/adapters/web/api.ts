@@ -421,6 +421,20 @@ export class WebChatApi {
   }
   private async route(request: Request): Promise<Response | null> {
     const path = new URL(request.url).pathname;
+    const params = new URL(request.url).searchParams;
+    const history = () => ({
+      before: params.get("before") || undefined, request: params.get("request") || undefined,
+    });
+    const direct = /^\/api\/conversations\/([^/]+)\/links$/.exec(path);
+    if (direct && request.method === "GET") {
+      const conversation = this.browser.listConversations().find(c => c.id === direct[1]);
+      if (!conversation) throw new WebRequestError(404, "not_found", "Conversation unavailable.");
+      const linkId = params.get("link");
+      if (!linkId) return json(200, { links: this.communication.contacts(conversation.threadId) });
+      const exchange = this.communication.direct(conversation.threadId, linkId, history());
+      if (!exchange) throw new WebRequestError(404, "not_found", "Link unavailable.");
+      return json(200, exchange);
+    }
     const mutation = /^\/api\/conversations\/([^/]+)/.exec(path);
     if (mutation && request.method !== "GET") {
       const conversation = this.browser.listConversations().find(c => c.id === mutation[1]);
@@ -455,9 +469,15 @@ export class WebChatApi {
         }
         throw new WebRequestError(405, "method_not_allowed", "Method is not supported for this route.");
       }
-      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide))?$/.exec(path);
+      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(messages|members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide))?$/.exec(path);
       if (!match) throw new WebRequestError(404, "not_found", "Route not found.");
       const group = this.groups.read(match[1]!);
+      if (match[2] === "messages") {
+        if (request.method !== "GET") throw new WebRequestError(405, "method_not_allowed", "Message history is read-only.");
+        const a = params.get("a"), b = params.get("b");
+        if (!!a !== !!b) throw new WebRequestError(400, "invalid_request", "Select both participants.");
+        return json(200, this.communication.snapshot(group.id, { ...history(), pair: a && b ? [a, b] : undefined }));
+      }
       if (!match[2] && request.method === "GET") return json(200, { ...await this.snapshot(group), communication: this.communication.snapshot(group.id) });
       if (request.method !== "POST") throw new WebRequestError(405, "method_not_allowed", "Method is not supported for this route.");
       if (match[2]?.startsWith("worker-")) return await this.workerAction(request, group, match[2]);

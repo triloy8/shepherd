@@ -1,7 +1,7 @@
 import type { MailFrame } from "../ports/agent_mail.js";
 import type { Database } from "bun:sqlite";
 import type { AgentCommunicationStore, AgentLink, WakeRoute } from "../ports/agent_communication_store.js";
-import { isAgentCommunication, type AgentMessage, type AgentWait } from "../../shared/protocol/agent_communication.js";
+import { isAgentCommunication, type AgentMessage, type AgentWait, type AgentCommunication, type ExchangeQuery } from "../../shared/protocol/agent_communication.js";
 
 type Row = { payload: string; received_at: string | null; delivered_at: string | null; acknowledged_at: string | null };
 
@@ -116,14 +116,44 @@ export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
     return this.one("SELECT payload, received_at, delivered_at, acknowledged_at FROM messages WHERE reply_to = ? ORDER BY seq LIMIT 1", requestId);
   }
 
-  snapshot(groupId: string) {
-    const messages = this.db.query<Row, [string]>(`
-      SELECT payload, received_at, delivered_at, acknowledged_at FROM messages WHERE group_id = ? ORDER BY seq DESC LIMIT 100
-    `).all(groupId).reverse().map(decode);
+  transfer(linkId: string) {
+    const row = this.db.query<{ attempts: number; retry_at: number; payload: string }, [string]>(
+      "SELECT attempts, retry_at, payload FROM outbox WHERE link_id = ? ORDER BY seq LIMIT 1"
+    ).get(linkId);
+    if (!row) return;
+    const { event } = JSON.parse(row.payload) as MailFrame;
+    return { count: this.pendingTransfers(linkId), attempts: row.attempts, retryAt: row.retry_at, kind: event.kind,
+      messageId: event.kind === "message" ? event.message.id : "messageId" in event ? event.messageId : undefined };
+  }
+
+  snapshot(groupId: string, { before, pair, request }: ExchangeQuery = {}): AgentCommunication {
+    const clauses = ["group_id = ?"];
+    const args = [groupId];
+    if (before) {
+      clauses.push("seq < (SELECT seq FROM messages WHERE group_id = ? AND id = ?)");
+      args.push(groupId, before);
+    }
+    if (pair) {
+      clauses.push("((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?))");
+      args.push(...pair, pair[1], pair[0]);
+    }
+    if (request) {
+      clauses.push("reply_to = ?");
+      args.push(request);
+    }
+    const rows = this.db.query<Row & { replies: number | null }, string[]>(`
+      SELECT payload, received_at, delivered_at, acknowledged_at,
+        CASE WHEN json_extract(payload,'$.kind') = 'request' THEN
+          (SELECT count(*) FROM messages r WHERE r.reply_to = m.id AND r.group_id = m.group_id) END AS replies
+      FROM messages m WHERE ${clauses.join(" AND ")} ORDER BY seq DESC LIMIT 101
+    `).all(...args);
+    const messages = rows.slice(0, 100).reverse().map(row => row.replies === null ? decode(row) : { ...decode(row), replies: row.replies });
     const waits = this.db.query<{ payload: string }, [string]>(
       "SELECT payload FROM waits WHERE group_id = ? ORDER BY rowid"
     ).all(groupId).map(row => JSON.parse(row.payload) as AgentWait);
-    return { messages, waits };
+    const root = request ? this.one("SELECT payload, received_at, delivered_at, acknowledged_at FROM messages WHERE group_id = ? AND id = ?", groupId, request) : undefined;
+    return { messages, waits, ...(rows.length > 100 ? { before: messages[0]!.id } : {}),
+      ...(root?.kind === "request" ? { request: root } : {}) };
   }
 
   inbox(recipient: string, routes: { groupId: string; sender: string }[]) {

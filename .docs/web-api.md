@@ -574,6 +574,30 @@ Reading the snapshot leaves delivery receipts unchanged. Agent inbox reads
 and sends require the active conversation's native tools. Automatically
 started message turns use the `agent_message` source.
 
+### Read-only communication history
+
+`GET /api/swarms/{groupId}/messages` returns the latest 100 team messages in
+append order, current team waits and `teamContact` for current team eligibility.
+Retirement still restricts individual contact. Pass both `a` and `b` as thread
+IDs to restrict messages to a pair in either direction. A request carries a
+`replies` count across the full route. When earlier rows exist, pass the
+returned `before` message ID to fetch the preceding page. Use `request` with
+the original message ID to get the scoped request and a page of its replies.
+The root stays visible on older reply pages. IDs cannot select another route.
+
+`GET /api/conversations/{handle}/links` lists direct links for an open,
+eligible endpoint. A link includes peer address, repository, status, direction
+and optional queue information. The transfer describes the head of the queue
+and the total pending count. `retryAt` uses Unix milliseconds. Zero attempts
+means queued. The response omits queued frame contents.
+
+Pass `link` with the link ID for history. Only active links involving the
+selected endpoint allow this read. Missing or inaccessible links return 404.
+The same `before` and `request` parameters apply. Routes use `self` and `peer`
+relative to this handle, including when both hosts have the same provider
+thread ID. Only the selected conversation's waits are returned. This read
+does not collect messages, confirm receipt or resume a conversation.
+
 ### Worker actions
 
 The web surface accepts POST requests to `/api/swarms/{groupId}/worker-interrupt`,

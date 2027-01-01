@@ -37,12 +37,13 @@ If the title is unavailable, the project and a short team ID identify the team.
 
 Open the three-dot menu and choose **View swarm** or **Start swarm**. A manager
 with workers also has a shortcut below the timeline showing worker and approval
-counts. Opening the workspace leaves the manager's draft intact.
+counts. **Messages & receipts** opens the communication view. Opening the workspace leaves the manager's draft intact.
 
 - **Graph** supports pan, pinch, zoom and fit. Solid links show delegation.
   Toggle **Recent peer messages** to show dashed links between visible siblings.
   Each pair gets one link regardless of direction or number of messages in the
-  latest 100 messages per group. Use **Communication** for senders and contents.
+  latest 100 messages per group. Select a dashed line with a mouse, Enter or
+  Space to open that exchange. **Back to graph** restores the team scope.
 - **List → Hierarchy** shows the tree and short assignment previews.
   **List → Assignments** groups tasks by manager. Select a worker to inspect
   history or expand the latest visible submission or escalation to that manager.
@@ -55,11 +56,19 @@ Choose **New team** to select a manager. The inspector lets you respond to pendi
 decisions, interrupt active work and retire idle workers. The manager handles
 delegation, redirection and sub-manager retirement. Check the roster for the outcome.
 
-**Communication** shows recent messages and active waits by team. The graph
-and list distinguish **Waiting for reply** from **Waiting for workers**.
-A delivered timestamp means the message reached a turn or inbox read. It
-does not certify acceptance. A message can remain visible after its author
-retires. See [native communication](web-teams.md#native-communication-trial).
+**Communication** shows messages, pending decisions and waits by team.
+Choose a recent pair under **Exchange**. Use **Older messages** to move
+back 100 at a time. Follow a reply to the original request, then return
+with **Back**. Expand **Message details** to copy the relevant IDs.
+A delivered timestamp means the message reached a turn or inbox read.
+Acknowledgment confirms receipt only. A retired worker's history can remain
+visible. See [native communication](web-teams.md#native-communication-trial).
+
+**Direct links** in a conversation menu or worker inspector shows linked
+devices and repositories, invitation status and pending transfers. Select
+**View exchange** to read an active link. Use **Refresh** to update receipts
+and retry state. Neither view starts a turn or changes an inbox. A pending
+transfer does not establish that the peer is offline.
 
 ## Control Centre
 

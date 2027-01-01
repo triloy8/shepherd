@@ -2,9 +2,10 @@
 
 **Handoff · 2027-01-01.** [M6 storage](swarm-storage.md) and [M7 local receipts](swarm-delivery.md)
 are on the draft branch alongside [M8 local and Fleet links](web-teams.md#direct-conversation-links).
-Before deployment, rehearse migration and run a live receipt and revocation trial.
-Next, verify M8c on two real devices, then start the M9 communication workspace.
-M9–M11 remain open. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
+[M9 communication inspection](web-ui.md) is available on the branch.
+Rehearse migration and verify receipts and revocation on two real devices
+before deployment. Next, build the
+M10 read-only Logbook explorer. M11 tasks remain optional. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
 and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
 Both were drafts at handoff. Check the actual branch and running host before
 assuming a capability is deployed.
@@ -21,7 +22,7 @@ teach collaboration practices. Logbook preserves project knowledge.
 | [M6 · SQLite](swarm-storage.md) | Implemented on the branch. SQLite replaces file snapshots on each host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
 | [M7 · Delivery](swarm-delivery.md) | Implemented on the branch. Conversations use local addresses, optional acknowledgments and durable waits. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
 | [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Direct links work locally and through Fleet, with durable retries and explicit consent across repositories. | Test offline replay and revocation without widening access or duplicating inbox entries. |
-| [M9 · Workspace](swarm-workspace.md) | Inspect communication paths, receipts, outstanding decisions and evidence. | Trace a handoff on phone and desktop without waking agents. |
+| [M9 · Workspace](swarm-workspace.md) | Implemented on the branch. Inspect requests, replies, decisions, receipts and pending transfers. | Trace a handoff on phone and desktop without waking agents. |
 | [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Start with the explorer and non-waking modes. Resolve wake policy before enabling automatic turns. |
 | [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Demonstrate a gap in handoffs using messages and Logbook before adding the primitive. |
 
@@ -51,7 +52,7 @@ lives in the companion skills repository. See the [tool reference](web-teams.md#
 | Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |
 | Knowledge | Opt-in Logbook search, read, publish and reply for mapped web projects, including solo conversations. | Subscriptions, change cursors for notifications and board UI. |
 | Guidance | Tool schemas and short role instructions work without loading a skill. | M3 is in [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38). It moves experimental strategies into Research and trims Swarm guidance. |
-| Presentation | M4 adds a chat shortcut, recent peer links and assignment cards grouped by manager. Communication shows messages and waits. | Explicit milestones, persistent task history and links from evidence to acceptance decisions. |
+| Presentation | The M9 inspector adds selectable peer traffic, paginated history, receipt timelines and per-conversation direct links. | Explicit milestones, persistent task history and links from evidence to acceptance decisions. |
 
 ## M5 policy proposal
 

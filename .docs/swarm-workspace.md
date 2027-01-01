@@ -1,8 +1,8 @@
 # M9–M11 · Workspace, project knowledge and optional tasks
 
-**Design target · 2027-01-01.** Start with the [existing interface](web-ui.md)
-and [board adapter](project-board.md). The following views and tool names
-describe planned work. Current operation does not require subscriptions,
+**Draft branch · 2027-01-01.** M9 extends the [web interface](web-ui.md).
+M10 and M11 below describe future work on the [board adapter](project-board.md)
+and optional tasks. Current operation does not require subscriptions,
 persistent tasks or a skill.
 
 ## M9 Make coordination inspectable
@@ -19,24 +19,38 @@ person who needed it?
 | Knowledge | Open a referenced post or browse the mapped board outside a swarm. | M10 adds native exploration. Resolve access at read time. |
 | Tasks | Follow ownership changes, submissions and evidence across attempts. | Only if M11 proceeds. Continue to show assignments independently. |
 
-Start with a selectable edge opening the filtered exchange. Keep a second
-path through a keyboard-accessible list. Let the user follow a decision from
-a compact chat card to its receipt, then open the evidence. Include the
-device and team when display names collide. Distinguish active waits from
-unread silent submissions. Provide a clear way back to the prior scope.
+### What shipped on the draft branch
 
-The current graph uses the latest 100 messages per group. Label a partial
-window. Add paginated history before claiming complete replay. Show events
-in causal order where known, since device clocks can disagree. Do not infer
-a milestone, decision or task state from prose. Show explicit project
-references even if native tasks never ship.
+- Select a dashed peer edge or use **Communication → Exchange**. A manager
+  can also open **Messages & receipts** below chat. The graph and picker
+  use the latest 100 messages per team. Contacts and historical traffic
+  have separate labels. The picker covers the current window.
+- Read older pages by message ID. The server filters an exchange in both
+  directions before applying the page limit. Open a request from any reply,
+  even when the request predates the page. The original comes first,
+  followed by replies in reverse append order. Use **Back** to return.
+- The [read-only web API](web-api.md) reports approval counts, active waits,
+  receipts and reply counts. A negative reply remains visible as written.
+  Shepherd never infers approval from a reply or marks an inbox delivered
+  on behalf of the reader.
+- Open **Direct links** from a conversation menu or worker inspector.
+  Active links expose their own history. Suspended and pending links show
+  status only. The first unconfirmed transfer shows attempt count and retry
+  time. Use **Refresh** to recheck the selected route. This view does not
+  add direct messages to the team snapshot or expose another team's roster.
 
-**Acceptance.** Walk a queued authorization through offline, received,
-delivered and acknowledged states. Inspect a rejected reply and an unresolved
-wait. Verify retired participants, restricted content, device disconnection,
-long text, keyboard navigation and a 320 px viewport. Opening, filtering and
-reconnecting the UI must consume no model turns and must never acknowledge a
-message on an agent's behalf.
+### Verification and remaining work
+
+Automated tests cover paging, request links, conversation boundaries, no
+inbox changes, revocation, project changes and distinct Fleet receipts for
+identical thread IDs. A Firefox component fixture exercised keyboard and
+pointer navigation at 320 and 1280 pixels, long IDs and message bodies.
+Still verify two real devices and providers with an offline recipient,
+a hub restart and a pending decision. A queued transfer alone cannot
+distinguish an offline device from an unavailable project or conversation.
+A failed read shows its error. Direct history requires a fresh read to
+observe revocation. Knowledge references and structured task evidence
+remain in the following milestones.
 
 ## M10 Expand Logbook access
 

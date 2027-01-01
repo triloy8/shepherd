@@ -552,3 +552,27 @@ dialog.swarmWorkspace { width: 100vw; height: 100dvh; border: 0; border-radius: 
     summary { cursor: pointer; padding: 12px 14px; color: var(--accent); }
   }
 }
+
+.swarmDialog {
+  .wires .peerHit { stroke: transparent; stroke-width: 20; pointer-events: stroke; cursor: pointer; }
+  .peerExchange:is(:hover, :focus-visible) .peerWire { stroke-width: 3.5; opacity: 1; }
+  .peerExchange:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .swarmCommunication {
+    min-height: 0;
+    small { color: var(--muted); font-size: 12px; }
+    .exchangeToolbar, .exchangePicker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin: 10px 0; }
+    .exchangePicker { color: var(--muted); font-size: 13px; }
+    .exchangePicker select { min-width: 0; width: min(100%, 340px); color: var(--text); background: var(--card); padding: 8px; min-height: 42px; border: 1px solid var(--line); border-radius: 9px; }
+    .exchangeAction { min-height: 40px; padding: 6px 9px; font-size: 13px; font-weight: 500; color: var(--accent); border-radius: 9px; }
+    .exchangeAction:hover { background: #81a2be1a; }
+    li .exchangeAction { margin: 6px 0 -4px -9px; }
+    .transferNote { border-inline-start: 3px solid var(--accent); padding-inline-start: 10px; margin-block: 10px; }
+    .receiptSteps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+    .receiptSteps span { min-width: 0; }
+    .receiptSteps .unresolved { color: var(--accent); font-weight: 500; }
+  }
+}
+.swarmDialog .peerIdentity { color: var(--muted); font-size: 12px; margin-block: 6px; }
+.swarmDialog .peerIdentity summary { cursor: pointer; padding-block: 6px; }
+.swarmInspector .swarmCommunication li { background: var(--bg); }
+.swarmDialog .swarmCommunication .exchangeAction:focus-visible { outline-offset: -2px; }

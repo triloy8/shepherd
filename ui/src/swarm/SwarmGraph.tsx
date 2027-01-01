@@ -6,6 +6,7 @@ import {
   type PointerEvent,
 } from "react";
 import { Minus, Plus, Scan, Network } from "../icons";
+import type { Exchange } from "./CommunicationInspector";
 import { tone, type Team, type Worker, type PickAgent } from "./team";
 
 type Node = { contacts?: Set<string>; worker?: Worker; x: number; y: number; parent?: Node };
@@ -128,9 +129,10 @@ const zoom = (cam: Camera, at: Point, factor: number, to = at) => {
     y: to.y + ((cam.y - at.y) * scale) / cam.scale,
   };
 };
-export function SwarmGraph({ teams, pick, focus }: {
+export function SwarmGraph({ teams, pick, focus, inspect }: {
   teams: Team[];
   pick: PickAgent;
+  inspect: (exchange: Exchange) => void;
   focus: (id: string) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -277,7 +279,7 @@ export function SwarmGraph({ teams, pick, focus }: {
                       className="wires"
                       width={width}
                       height={treeHeight}
-                      aria-hidden="true"
+                      aria-label="Team connections"
                     >
                       {nodes.map(({ worker, x, y, parent }) => {
                         if (!parent || !worker) return null;
@@ -305,9 +307,21 @@ export function SwarmGraph({ teams, pick, focus }: {
                           </g>
                         );
                       })}
-                      {showPeers && peers.map(([a, b], index) =>
-                        <path className="peerWire" key={JSON.stringify([a.worker!.id, b.worker!.id])}
-                          d={peerPath(a, b, layout.stacked, width, index)} />)}
+                      {showPeers && peers.map(([a, b], index) => {
+                        const first = a.worker!, second = b.worker!;
+                        const pair: [string, string] = [first.id, second.id];
+                        const open = () => inspect({ team: team.key, group: first.group.id, pair });
+                        const path = peerPath(a, b, layout.stacked, width, index);
+                        const label = `Messages between ${first.name} and ${second.name} in ${team.title} on ${team.source.device.name}`;
+                        return <g key={JSON.stringify(pair)} role="button" aria-label={label} tabIndex={0} className="peerExchange"
+                          onClick={open} onKeyDown={event => {
+                            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); }
+                          }}>
+                          <title>{label}</title>
+                          <path className="peerHit" d={path} />
+                          <path className="peerWire" d={path} />
+                        </g>;
+                      })}
                     </svg>
                     {nodes.map(({ worker, x, y, contacts }) => {
                       const id = worker?.id ?? group.managerThreadId;

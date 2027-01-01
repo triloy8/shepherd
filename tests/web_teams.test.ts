@@ -1459,3 +1459,65 @@ test("two Fleet web bridges recover a dropped relay confirmation without duplica
     expect(b.store.communication.read().messages).toHaveLength(2);
   } finally { a.dispose(); b.dispose(); }
 });
+
+test("the direct link inspector enforces conversation scope and never collects an inbox or changes waits", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const open = async () => {
+      const row = await (await h.request("/conversations", "POST", { project: "owner/repo" })).json();
+      h.active.set(row.threadId, "manager-turn");
+      return row;
+    };
+    const a = await open(), b = await open(), stranger = await open();
+    const to = { deviceId: "local", threadId: b.threadId };
+    const { linkId } = await h.manage(a.threadId, "agent_link", { action: "offer", to, requestId: "invite" }) as { linkId: string };
+    const path = (id: string) => "/conversations/" + id + "/links";
+    const read = (id: string) => h.request(path(id) + "?link=" + encodeURIComponent(linkId));
+    expect((await read(b.id)).status).toBe(404);
+    await h.manage(b.threadId, "agent_link", { action: "accept", linkId });
+    const { messageId } = await h.manage(a.threadId, "agent_request", { to, requestId: "ask", body: "Private", acknowledgment: "required" }) as { messageId: string };
+    await h.manage(a.threadId, "agent_wait", { until: "reply", messageId });
+    const before = h.store.communication.read();
+    const calls = h.calls.slice();
+    expect(await (await h.request(path(b.id))).json()).toMatchObject({ links: [{ linkId, status: "active", peer: { threadId: a.threadId } }] });
+    expect(await (await read(b.id)).json()).toMatchObject({ messages: [{ id: messageId, from: "peer", to: "self", replies: 0 }] });
+    expect(await (await read(a.id)).json()).toMatchObject({ messages: [{ id: messageId, from: "self", to: "peer" }], waits: [{ threadId: "self" }] });
+    expect((await read(stranger.id)).status).toBe(404);
+    expect(h.calls).toEqual(calls);
+    expect(h.store.communication.read()).toEqual(before);
+    await h.manage(a.threadId, "agent_link", { action: "revoke", linkId });
+    expect((await read(b.id)).status).toBe(404);
+  } finally { h.dispose(); }
+});
+
+test("team history pages by append order, filters both directions and follows old requests without marking delivery", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const team = await h.create(), other = await h.create();
+    const manager = team.managerThreadId;
+    h.active.set(manager, "manager-turn");
+    const add = async (name: string) => (await h.manage(manager, "swarm_delegate", { name, requestId: name, assignment: "check" }) as { threadId: string }).threadId;
+    const a = await add("A"), b = await add("B");
+    const to = { deviceId: "local", threadId: b };
+    const { messageId } = await h.manage(a, "agent_request", { to, delivery: "queued", requestId: "ask", body: "Deploy?" }, "turn-1") as { messageId: string };
+    for (let i = 0; i < 102; i++) await h.manage(a, "agent_message", { to, requestId: String(i), body: "update" }, "turn-1");
+    await h.manage(b, "agent_reply", { replyTo: messageId, requestId: "answer", body: "No", delivery: "queued" }, "turn-1");
+    await h.manage(manager, "agent_message", { to, requestId: "separate", body: "different exchange" });
+    const original = h.store.communication.read();
+    const url = "/swarms/" + team.id + "/messages?";
+    const filter = "a=" + b + "&b=" + a;
+    const recent = await (await h.request(url + filter)).json();
+    expect(recent.messages).toHaveLength(100);
+    expect(recent.messages.at(-1).body).toBe("No");
+    expect(recent.before).toBe(recent.messages[0].id);
+    const older = await (await h.request(url + filter + "&before=" + recent.before)).json();
+    expect(older.messages).toHaveLength(4);
+    expect(older.messages[0]).toMatchObject({ id: messageId, replies: 1 });
+    expect(older.before).toBeUndefined();
+    const thread = await (await h.request(url + "request=" + messageId)).json();
+    expect(thread.request.body).toBe("Deploy?");
+    expect(thread.messages.map((m: { body: string }) => m.body)).toEqual(["No"]);
+    expect(await (await h.request("/swarms/" + other.id + "/messages?request=" + messageId)).json()).toEqual({ teamContact: true, messages: [], waits: [] });
+    expect(h.store.communication.read()).toEqual(original);
+  } finally { h.dispose(); }
+});

@@ -1,5 +1,5 @@
 import type { MailFrame } from "./agent_mail.js";
-import type { AgentCommunication, AgentMessage, AgentWait } from "../../shared/protocol/agent_communication.js";
+import type { AgentCommunication, AgentMessage, AgentWait, Contact, ExchangeQuery } from "../../shared/protocol/agent_communication.js";
 
 export type WakeRoute = Pick<AgentMessage, "id" | "groupId" | "from" | "to">;
 
@@ -24,7 +24,8 @@ export interface AgentCommunicationStore {
   link(id: string): AgentLink | undefined;
   offer(link: AgentLink): AgentLink;
   updateLink(id: string, status: "active" | "revoked"): void;
-  snapshot(groupId: string): AgentCommunication;
+  transfer(linkId: string): Contact["transfer"];
+  snapshot(groupId: string, query?: ExchangeQuery): AgentCommunication;
   message(id: string): AgentMessage | undefined;
   sent(sender: string, requestId: string): AgentMessage | undefined;
   reply(requestId: string): AgentMessage | undefined;

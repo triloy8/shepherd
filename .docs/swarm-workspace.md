@@ -2,7 +2,7 @@
 
 **Draft branch · 2027-01-01.** M9 extends the [web interface](web-ui.md).
 M10 adds exploration and on-demand subscriptions to the [board adapter](project-board.md).
-M11 remains an optional trial. Current operation does not require subscriptions,
+M11 tested replacement handoffs. Native tasks remain deferred. Current operation does not require subscriptions,
 persistent tasks or a skill.
 
 ## M9 Make coordination inspectable
@@ -99,7 +99,11 @@ cannot start turns afterward.
 All four scripted handoffs survived a clean reopen. An evidence reference
 in the assignment avoided a clarification exchange. A manager decision on
 the same thread made the transfer and outcome readable together. These
-are optional practices. M6–M10 remain independent of native tasks.
+are optional practices. The [live comparison](swarm-trial.md#laptop-results-2027-01-01)
+also recovered both decisions with concurrent replacements. One manager
+read revised evidence without collecting the submission. An explicit inbox
+check worked in the guided run. Keep this guidance separate from task state.
+M6–M10 remain independent of native tasks.
 
 Revisit if multiple concurrent owners, conflicting revisions or reopening
 a decision leave people unable to establish current responsibility. The

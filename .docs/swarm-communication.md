@@ -24,7 +24,7 @@ teach collaboration practices. Logbook preserves project knowledge.
 | [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Direct links work locally and through Fleet, with durable retries and explicit consent across repositories. | Test offline replay and revocation without widening access or duplicating inbox entries. |
 | [M9 · Workspace](swarm-workspace.md) | Implemented on the branch. Inspect requests, replies, decisions, receipts and pending transfers. | Trace a handoff on phone and desktop without waking agents. |
 | [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Observe, Digest and Notify are available. Resolve wake policy before enabling automatic turns. |
-| [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Four scripted handoffs recovered after reopen. Check concurrent revisions with live agents before adding a task ID. |
+| [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Four scripted handoffs survived reopen. The [guided live trial](swarm-trial.md#laptop-results-2027-01-01) recovered both decisions. Revisit competing revisions of the same job. |
 
 M5a and M5b are separate policy tracks. Neither blocks local storage work.
 The interface remains the first presentation priority. Build it on observable

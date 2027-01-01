@@ -208,7 +208,7 @@ human reader, live model choices, missing Logbook access or concurrent edits.
 
 ## Concurrent replacement trial
 
-**Prepared for Shepherd Laptop. Live result pending.** Use a trusted local
+**Live fixture for Shepherd Laptop.** Use a trusted local
 Logbook checkout and a fresh Shepherd checkout of the PR with dependencies
 installed. The first command checks the scorer and private HTTP service
 without model calls. The second uses the laptop's Codex account and the
@@ -258,3 +258,58 @@ inbox via `agent_context` before reviewing replacement submissions and
 the revision. Both variants snapshot delivery before the reader runs and
 apply the same checks. Reading a post does not consume the corresponding
 submission. Delivery means the inbox returned it, not that anyone accepted it.
+
+### Laptop results 2027-01-01
+
+The first run at `8ebbfa3` stopped after both original workers submitted.
+The manager gave the correct two references and specifications but placed
+JSON on the line after `HANDOFF`. The scorer expected a literal space. The
+next run reproduced the newline and passed the updated parser. Offline
+checks now cover split labels, fenced JSON, incomplete jobs and wrong labels.
+
+For the comparison, the laptop used an isolated Logbook export. The nine
+source files matched the Git blobs at `triloy8/message-board` `c11af2e`.
+Each run started with an empty board. References below are local to the
+trial and no longer resolve after cleanup.
+
+**Standard review at `abe214d` failed the delivery check.** Both waves
+overlapped. At 79.639 seconds the manager reported correct decisions for
+both jobs. Four of five submissions had delivery timestamps and there
+were no pending waits. This version checked delivery before creating the
+reader, so independent recovery was untested.
+
+The manager collected its inbox for both waves. On the final turn it
+searched Logbook, read Brook's correction at `board:layout:5` and published
+decisions on the correct original threads. It did not call `agent_context`
+again. The board showed the accepted revision while the direct submission
+was still unread. No transport loss was observed.
+
+**Interrupted guided attempt at `7d1e45f`.** The original workers overlapped
+and the manager supplied the correct references. Both replacement turns
+failed with provider usage-limit errors. All five threads were archived.
+This attempt provides no evidence about the effect of the inbox reminder.
+
+**Completed guided run at `7d1e45f`.** After quota recovery a fresh run
+passed in 81.902 seconds of harness time. Both waves overlapped, all five
+submissions were delivered and no waits remained. The manager collected
+the inbox three times, compared with two in the standard run, and accepted
+both results on their original threads. The independent reader used two
+`board_search` calls and recovered both owners, sizes and decision references
+from the excerpts alone.
+
+| Job | Original → replacement | Reviewed evidence | Reader recovered |
+| --- | --- | --- | --- |
+| North | Aster → Brook | Post 5 superseded 768 bytes in post 4. Two full rows and a 68-byte last row require 580 bytes. | Brook, 580 bytes, decision 6 |
+| South | Cedar → Dune | Post 3 kept the 512-byte pitch and a 68-byte last row. | Dune, 1092 bytes, decision 7 |
+
+**Interpretation.** Use the exact thread reference in a handoff. If reviewing
+submissions, collect `agent_context` before checking the board. Include the
+accepted owner, result, evidence and any superseded result early in a
+decision when publication is authorized. This is guidance for agents.
+Neither the runtime nor a board read should silently mark messages delivered.
+
+One completed guided run cannot establish how reliably the reminder works.
+The harness controlled sequencing and the two jobs had separate owners.
+A fresh reader recovered decisions, but a fresh manager did not resolve
+competing edits to the same job. Revisit task identity if that case proves
+ambiguous in practice.

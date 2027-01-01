@@ -1,10 +1,10 @@
 # M7–M8 · Conversation messaging and delivery
 
 **Draft branch · 2027-01-01.** M7 implements [team-scoped tools](web-teams.md#native-communication-trial)
-with [local persistence](swarm-storage.md). M8 adds [direct links](web-teams.md#direct-conversation-links) on one host.
+with [local persistence](swarm-storage.md). M8 adds [direct links](web-teams.md#direct-conversation-links) on one host or across Fleet.
 Fleet hosts use their device ID. Standalone hosts use `local` within that
-installation only. The runtime rejects foreign device IDs before lookup.
-Stored routes are local thread IDs scoped by the host database.
+installation only. Standalone hosts reject foreign device IDs. Fleet routes bind
+both devices and never fall back to a local thread.
 
 ## M7 Make contact independent of delegation
 
@@ -132,26 +132,49 @@ wake submission. Even if both conversations move into the same repository,
 the old grant remains suspended. Context hides links outside the caller's
 original project. Either endpoint may revoke using the link ID.
 
-### M8c · Fleet routing remains open
+### M8c · Fleet routing
 
-1. Route a permitted exchange over Fleet between two hosts. Keep local
-   custody of outbound messages at the sender and inboxes at the recipient.
-   Fleet supplies transport. It does not move the team or replicate SQLite.
-2. Exercise disconnects in both directions. An offline destination remains
-   queued at the origin. On reconnect verify current authorization and
-   destination identity again. Retry the original ID with bounded backoff.
-   Commit receipt at the destination before confirming it to the origin.
-   Replay of a received ID returns the existing receipt. Reject conflicting
-   content. Preserve reply links across devices.
+Implemented on the draft branch. See [the operating guide](web-teams.md#across-fleet-devices)
+and [SQLite upgrade](swarm-storage.md#m8c-upgrade). The same two-party
+link protocol applies. A remote offer defaults to the sender's repository
+unless the sender specifies `peerProject`. The destination checks the
+address and project before recording the invitation.
 
-The [current Fleet transport](fleet.md) keeps connections in memory. It
-does not already provide this durable route. Decide hub relay behavior,
-offline retention, expiry and retry limits before rollout. Never redirect a
-message to a local thread when its intended device disappears.
+1. The source commits each operation and a durable frame in local SQLite.
+   Frames carry immutable source, destination, link and operation IDs.
+   Equal thread labels on two devices remain distinct.
+2. The hub checks the authenticated socket identity and routes only to its
+   own endpoint or a current node connection. Nodes use their current Fleet
+   membership and hub connection. The hub keeps no relay queue. It is
+   trusted to read and forward frames. There is no end-to-end encryption
+   layer between agents beyond the Fleet transport.
+3. The destination checks the local endpoint, project, route and allowed
+   event. It derives sender and recipient from the link. Replies must
+   reference a request on the same link. A duplicate message with matching
+   contents receives another confirmation. Conflicting contents fail.
+4. Only a matching return confirmation clears the original transfer.
+   The origin records `receivedAt` when it learns of the commit. Delivery
+   and explicit acknowledgment travel back as separate durable events.
+   A reply can satisfy a receipt wait. Clocks across devices may differ.
 
-**Acceptance.** Test two devices with colliding thread labels, two users of
-different providers, an offline sender after delivery, a lost return receipt,
-a restarted relay and a grant revoked while disconnected. Verify one logical
-inbox entry, no unauthorized wake, no leaked history and correct status in
-the [workspace](swarm-workspace.md). Do not promise exactly-once provider
-execution in the crash window described in [M6](swarm-storage.md).
+**Retry policy.** Keep one unconfirmed frame at the front of each link.
+Process up to 32 links per batch. Retry after 1, 2, 4, 8 and 16 seconds,
+then every 30 seconds. Idle queues have no polling timer. There is no
+automatic expiry. A bad address, wrong repository, incompatible version or
+closed conversation can leave frames pending. Reopen the original endpoints
+or revoke and offer a fresh link. No team moves between hosts.
+
+**Revocation.** Either endpoint can cancel its local pending transfers and
+waits and queue a revocation in one transaction. The peer applies it on
+receipt. A disconnected peer may still use data already committed there.
+Pending frames on a revoked route cannot re-enable the link. A new link has
+a new ID. Already accepted provider turns cannot be recalled. The provider
+crash window described in M6 still permits replay of a wake.
+
+**Verification.** Isolated tests cover colliding thread IDs, durable retry,
+lost confirmations, project drift, revoked grants, conflicting duplicate
+content and outbox rollback. Loopback sockets exercise hub and node routing,
+source binding and membership loss. Before rollout, repeat on two devices
+with different providers, restart the real hub during delivery, disconnect
+each side in turn and check one inbox entry and one matching wake. Inspect
+receipt state via the tools until [M9](swarm-workspace.md) adds the workspace.

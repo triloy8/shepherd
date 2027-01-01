@@ -81,8 +81,8 @@ manager watches or a production deployment.
 
 ## Direct conversation links
 
-For conversations outside the same team, both endpoints must be open on
-the same web host. Each needs an `owner/repo` project identity, including
+For conversations outside the same team, open each endpoint on its own
+web host. Use one installation or two devices in the same [Fleet](fleet.md). Each needs an `owner/repo` project identity, including
 local checkouts where Shepherd resolved a repository. A path alone is
 insufficient. There is no global conversation directory.
 
@@ -129,6 +129,26 @@ exchange messages. Omit `peerProject` for revocation. A changed project
 suspends delivery. The endpoint still in its original project can see
 `available: false` and revoke. Restoring both original projects restores
 an unrevoked link.
+
+### Across Fleet devices
+
+Upgrade the hub and participating nodes together. Exchange the full
+`agent_context().self` address, including the stable Fleet `deviceId`.
+Use the same offer, accept, message and revoke calls as above. Share the
+exact repository name too when crossing projects. The receiving conversation
+must be open in its original project to receive new work. An offer to a
+missing address or mismatched project can stay pending until revoked.
+
+Check `agent_context().links[].pendingTransfers` for the number of outbound
+frames awaiting confirmation. This includes invitations and receipts.
+`available` reflects local eligibility. It cannot establish remote presence.
+Repeat the exact send with its original `requestId` to inspect `receivedAt`,
+`deliveredAt` and `acknowledgedAt`. Use `fromAddress` for a new direct message
+to a remote sender, or `replyTo` with the original ID to answer a request.
+
+Revocation takes effect locally immediately. A disconnected peer learns
+about it after reconnecting. [Fleet delivery details](swarm-delivery.md#m8c--fleet-routing)
+cover replay, custody and limits.
 
 A link grants no access to history, decisions, delegation or Logbook.
 Direct traffic is outside the team inspector. The host retains messages in

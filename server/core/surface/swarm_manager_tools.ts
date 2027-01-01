@@ -25,7 +25,7 @@ export function swarmManagerRegistrations(handler: SwarmManagerHandler): Dynamic
     ["swarm_interrupt", "Interrupt the current turn of a worker in your team. This does not mark its task complete.", { threadId: str("Worker thread ID in your team.") }, ["threadId"]],
     ["swarm_retire", "Retire an idle worker whose wave is finished so it is no longer opened or watched on future dispatches. History remains readable via swarm_report.", { threadId: str("Worker thread ID in your team.") }, ["threadId"]],
     ["swarm_rename", "Give the manager conversation a concise task title based on the user's request.", { name: str("Conversation title, at most 120 characters.") }, ["name"]],
-    ["agent_link", "Offer silent contact to a known local address outside your team (to, requestId). Only the recipient may accept. Across repositories both sides must name the other repository. Either endpoint may revoke using linkId. Linked sends default to queued and cannot request wakes.", {
+    ["agent_link", "Offer silent contact to a known local or Fleet address outside your team (to, requestId). Only the recipient may accept. Across repositories both sides must name the other repository. Fleet offers and messages can remain queued offline. Either endpoint may revoke using linkId. Linked sends default to queued and cannot request wakes.", {
       action: { type: "string", enum: ["offer", "accept", "revoke"] }, to: addressed.to,
       peerProject: str("Exact other owner/repo for cross-project offer and accept. Omit for same repository or revoke."),
       requestId: message.requestId, linkId: str("Link ID from agent_context for accept or revoke."),

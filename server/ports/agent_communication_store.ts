@@ -1,3 +1,4 @@
+import type { MailFrame } from "./agent_mail.js";
 import type { AgentCommunication, AgentMessage, AgentWait } from "../../shared/protocol/agent_communication.js";
 
 export type WakeRoute = Pick<AgentMessage, "id" | "groupId" | "from" | "to">;
@@ -13,6 +14,12 @@ export type AgentLink = {
 };
 
 export interface AgentCommunicationStore {
+  atomic<T>(write: () => T): T;
+  enqueue(frame: MailFrame): void;
+  due(source: string, now: number): MailFrame[];
+  nextAttempt(source: string): number | undefined;
+  pendingTransfers(linkId: string): number;
+  confirm(frame: MailFrame): void;
   links(threadId: string): AgentLink[];
   link(id: string): AgentLink | undefined;
   offer(link: AgentLink): AgentLink;

@@ -41,7 +41,7 @@ function validate(groups: SwarmGroup[], { messages, waits }: AgentCommunication)
     const member = (id: string) => team && (team.managerThreadId === id || owners.get(id) === team);
     const request = m.replyTo && seen.get(m.replyTo);
     const key = JSON.stringify([m.from, m.requestId]);
-    if (m.acknowledgment !== undefined || m.acknowledgmentUnavailable !== undefined || keys.has(key) || m.from === m.to || !member(m.from) || !member(m.to) ||
+    if (m.receivedAt !== undefined || m.acknowledgment !== undefined || m.acknowledgmentUnavailable !== undefined || keys.has(key) || m.from === m.to || !member(m.from) || !member(m.to) ||
         ((m.kind === "submit" || m.kind === "escalate") && team?.managerThreadId !== m.to) ||
         (m.kind === "reply" ? !request || request.kind !== "request" || request.from !== m.to ||
           request.to !== m.from || request.groupId !== m.groupId : m.replyTo !== undefined)) {

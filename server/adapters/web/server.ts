@@ -28,7 +28,11 @@ export function createWebSurface(store: (directory: string) => SwarmStore, fleet
 }
 export function createWebChatAdapter(context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore, serve?: WebServe, assetsLoader: () => Promise<UiAssets> = loadUiAssets, extension?: FleetHub, board?: ProjectBoard) {
   return withStore(store, db => createWebAdapter(context, config, serve, assetsLoader, {
-    extension, createApi: activeConfig => new WebChatApi(context, activeConfig, db, board),
+    extension, createApi: activeConfig => {
+      const api = new WebChatApi(context, activeConfig, db, board);
+      extension?.bindMail(api);
+      return api;
+    },
   }));
 }
 

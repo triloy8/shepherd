@@ -1,3 +1,4 @@
+import { AgentMail, remoteAddress, remoteKey } from "./agent_mail.js";
 import { randomUUID } from "node:crypto";
 import type { AgentCommunication, AgentMessage, AgentWait, Delivery } from "../../../shared/protocol/agent_communication.js";
 import type { DynamicToolCallParams, JsonValue } from "../../../shared/protocol/dynamic_tools.js";
@@ -6,6 +7,7 @@ import type { AgentCommunicationStore, AgentLink, WakeRoute } from "../../ports/
 
 type Options = {
   deviceId: string;
+  fleet?: boolean;
   projects: () => Map<string, string>;
   store: AgentCommunicationStore;
   groups: () => SwarmGroup[];
@@ -37,7 +39,21 @@ export class AgentCommunicationService {
   private readonly recovering = new Map<string, AgentWait>();
   private readonly waking = new Set<string>();
 
-  constructor(private readonly options: Options) {}
+  readonly mail?: AgentMail;
+
+  constructor(private readonly options: Options) {
+    if (options.fleet) this.mail = new AgentMail(options.deviceId, options.store, link => this.available(link));
+  }
+
+  private address(threadId: string) {
+    return remoteAddress(this.options.deviceId, threadId) ?? { deviceId: this.options.deviceId, threadId };
+  }
+
+  external(message: AgentMessage) {
+    const from = this.address(message.from), to = this.address(message.to);
+    return from.threadId === message.from && to.threadId === message.to ? message
+      : { ...message, from: from.threadId, to: to.threadId, fromAddress: from, toAddress: to };
+  }
 
   private groups(groups = this.options.groups()) {
     const inactive = new Set<string>();
@@ -49,10 +65,14 @@ export class AgentCommunicationService {
     return groups.filter(g => g.lifecycle === "active" && !inactive.has(g.managerThreadId));
   }
 
-  private localTarget(target: JsonValue | undefined) {
+  private targetKey(target: JsonValue | undefined) {
     if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).length !== 2 ||
-        target.deviceId !== this.options.deviceId) throw new Error("Choose a local conversation address from agent_context.");
-    return text(target.threadId, "threadId", 256);
+        typeof target.deviceId !== "string" || (!this.mail && target.deviceId !== this.options.deviceId)) {
+      throw new Error("Choose a conversation address from agent_context.");
+    }
+    const thread = text(target.threadId, "threadId", 256);
+    if (thread.startsWith("fleet@")) throw Error("Invalid conversation address.");
+    return target.deviceId === this.options.deviceId ? thread : remoteKey(this.options.deviceId, target.deviceId, thread);
   }
 
   // One snapshot per synchronous check. Never carry it across a provider open.
@@ -73,7 +93,9 @@ export class AgentCommunicationService {
   }
 
   private available(link: AgentLink, projects = this.linkProjects()) {
-    return projects.get(link.sender) === link.senderProject && projects.get(link.recipient) === link.recipientProject;
+    const matches = (id: string, project: string) => id.startsWith("fleet@")
+      ? !!this.mail && !!remoteAddress(this.options.deviceId, id) : projects.get(id) === project;
+    return matches(link.sender, link.senderProject) && matches(link.recipient, link.recipientProject);
   }
 
   private visible(groups: SwarmGroup[], message: WakeRoute) {
@@ -88,25 +110,35 @@ export class AgentCommunicationService {
   private manageLink(threadId: string, args: Record<string, JsonValue>, groups: SwarmGroup[]) {
     const { store } = this.options;
     if (args.action === "offer" && args.linkId === undefined) {
-      const recipient = this.localTarget(args.to);
+      const recipient = this.targetKey(args.to);
       const projects = this.linkProjects();
       const senderProject = projects.get(threadId);
-      const recipientProject = projects.get(recipient);
       const expected = args.peerProject === undefined ? senderProject : args.peerProject;
-      if (!senderProject || !recipientProject || threadId === recipient || groups.some(g => includes(g, recipient))
+      const remote = remoteAddress(this.options.deviceId, recipient);
+      const recipientProject = remote ? expected : projects.get(recipient);
+      if (!senderProject || typeof recipientProject !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(recipientProject)
+          || recipientProject.length > 256 || threadId === recipient || groups.some(g => includes(g, recipient))
           || recipientProject !== expected) {
-        throw Error("Choose an available local conversation outside your team. For another repository supply its exact peerProject.");
+        throw Error("Choose an available conversation outside your team. For another repository supply its exact peerProject.");
       }
-      const link = store.offer({ id: "link:" + randomUUID(), sender: threadId, recipient, senderProject, recipientProject,
-        requestId: text(args.requestId, "requestId", 128), status: "pending" });
-      return { linkId: link.id, status: link.status };
+      const requestId = text(args.requestId, "requestId", 128);
+      return store.atomic(() => {
+        const id = "link:" + randomUUID();
+        const link = store.offer({ id, sender: threadId, recipient, senderProject, recipientProject, requestId, status: "pending" });
+        if (remote && link.id === id) this.mail!.queue(recipient, id, { kind: "offer", sender: threadId,
+          recipient: remote.threadId, senderProject, recipientProject, requestId });
+        return { linkId: link.id, status: link.status };
+      });
     }
     const link = store.link(text(args.linkId, "linkId", 128));
     if (!link || (threadId !== link.sender && threadId !== link.recipient) || args.to !== undefined || args.requestId !== undefined) {
       throw Error("Invalid link operation.");
     }
     if (args.action === "revoke" && args.peerProject === undefined) {
-      store.updateLink(link.id, "revoked");
+      if (link.status !== "revoked") store.atomic(() => {
+        store.updateLink(link.id, "revoked");
+        this.mail?.queue(threadId === link.sender ? link.recipient : link.sender, link.id, { kind: "revoke" });
+      });
       return { linkId: link.id, status: "revoked" };
     }
     if (args.action !== "accept" || threadId !== link.recipient || link.status === "revoked" || !this.available(link)) {
@@ -114,7 +146,10 @@ export class AgentCommunicationService {
     }
     const expected = args.peerProject === undefined ? link.recipientProject : args.peerProject;
     if (expected !== link.senderProject) throw Error("Confirm the inviting repository with peerProject from agent_context.");
-    store.updateLink(link.id, "active");
+    if (link.status === "pending") store.atomic(() => {
+      store.updateLink(link.id, "active");
+      this.mail?.queue(link.sender, link.id, { kind: "accept" });
+    });
     return { linkId: link.id, status: "active" };
   }
 
@@ -169,7 +204,7 @@ export class AgentCommunicationService {
 
   async handle(params: DynamicToolCallParams): Promise<unknown> {
     const { threadId, turnId, tool, arguments: args } = params;
-    if (params.namespace !== "shepherd" || !turnId || this.options.activeTurn(threadId) !== turnId) {
+    if (threadId.startsWith("fleet@") || params.namespace !== "shepherd" || !turnId || this.options.activeTurn(threadId) !== turnId) {
       throw new Error("Only the active Shepherd turn may communicate.");
     }
     const send = sends.get(tool);
@@ -195,13 +230,16 @@ export class AgentCommunicationService {
         throw new Error("Only the active recipient of a required acknowledgment can confirm receipt.");
       }
       if (!message.acknowledgedAt) {
-        store.acknowledge(message.id, new Date().toISOString());
+        store.atomic(() => {
+          store.acknowledge(message.id, new Date().toISOString());
+          this.mail?.queue(message.from, message.groupId, { kind: "ack", messageId: message.id });
+        });
         this.changed([message.groupId]);
       }
       return { messageId: message.id, acknowledgedAt: store.message(message.id)!.acknowledgedAt };
     }
     if (tool === "agent_context") {
-      const address = (threadId: string) => ({ deviceId: this.options.deviceId, threadId });
+      const address = (id: string) => this.address(id);
       const participants = groups.flatMap(g => [
         { groupId: g.id, threadId: g.managerThreadId, name: "Manager", role: "manager", relation: "parent" },
         ...g.members.filter(m => !m.retiredAt).map(m => ({
@@ -219,15 +257,17 @@ export class AgentCommunicationService {
         const peer = incoming ? link.sender : link.recipient;
         const peerProject = incoming ? link.senderProject : link.recipientProject;
         return { linkId: link.id, address: address(peer), incoming, status: link.status, peerProject,
+          ...(remoteAddress(this.options.deviceId, peer) ? { pendingTransfers: store.pendingTransfers(link.id) } : {}),
           crossProject: project !== peerProject, available: this.available(link, projects) };
       });
+      const routes = participants.map(p => ({ groupId: p.groupId, sender: p.threadId }));
       for (const link of links) {
+        if (link.available && link.status === "active") routes.push({ groupId: link.linkId, sender: this.targetKey(link.address) });
         if (link.available && link.status === "active") participants.push({
           address: link.address, threadId: link.address.threadId, groupId: link.linkId,
           name: link.crossProject ? "Linked conversation in " + link.peerProject : "Linked conversation", role: "conversation", relation: "linked",
         });
       }
-      const routes = participants.map(p => ({ groupId: p.groupId, sender: p.threadId }));
       const { inbox, remaining } = store.inbox(threadId, routes);
       this.markDelivered(inbox);
       const capabilities = ["agent_context", "agent_link"];
@@ -238,7 +278,7 @@ export class AgentCommunicationService {
       return { self: address(threadId), project, participants, links, capabilities,
         pendingAcknowledgments: store.obligations("receipt", threadId, routes).map(obligation),
         outstandingRequests: store.obligations("reply", threadId, routes).map(obligation),
-        wait: wait && this.visibleWait(wait, groups) ? wait : undefined, inbox, remaining };
+        wait: wait && this.visibleWait(wait, groups) ? wait : undefined, inbox: inbox.map(m => this.external(m)), remaining };
     }
     if (tool === "agent_wait") return this.wait(threadId, groups, args);
     if (!send) throw new Error("Unknown agent tool.");
@@ -263,7 +303,7 @@ export class AgentCommunicationService {
       to = group.managerThreadId;
       groupId = group.id;
     } else {
-      to = this.localTarget(args.to);
+      to = this.targetKey(args.to);
       groupId = groups.find(g => includes(g, to))?.id ?? store.links(threadId).find(link =>
         link.status === "active" && (link.sender === to || link.recipient === to) && this.available(link))?.id;
     }
@@ -282,10 +322,13 @@ export class AgentCommunicationService {
       createdAt: new Date().toISOString(), ...(replyTo ? { replyTo } : {}), ...(acknowledgment ? { acknowledgment } : {}),
     };
     if (!previous) {
-      store.append(message);
+      store.atomic(() => {
+        store.append(message);
+        this.mail?.queue(message.to, groupId, { kind: "message", message: this.external(message) });
+      });
       this.changed([groupId]);
     }
-    return { messageId: message.id, message };
+    return { messageId: message.id, message: this.external(message) };
   }
 
   private wait(threadId: string, groups: SwarmGroup[], args: Record<string, JsonValue>) {
@@ -311,7 +354,7 @@ export class AgentCommunicationService {
       const reply = this.options.store.reply(messageId);
       if (reply) {
         this.markDelivered([reply]);
-        return { waiting: false, reply };
+        return { waiting: false, reply: this.external(reply) };
       }
     } else if (until === "children" && args.messageId === undefined) {
       const group = groups.find(g => g.managerThreadId === threadId);
@@ -334,7 +377,10 @@ export class AgentCommunicationService {
 
   private markDelivered(batch: AgentMessage[], resolved?: AgentWait) {
     if (!batch.length && !resolved) return;
-    this.options.store.delivered(batch, new Date().toISOString(), resolved);
+    this.options.store.atomic(() => {
+      this.options.store.delivered(batch, new Date().toISOString(), resolved);
+      for (const m of batch) if (!m.deliveredAt) this.mail?.queue(m.from, m.groupId, { kind: "delivered", messageId: m.id });
+    });
     this.changed([...batch.map(m => m.groupId), ...(resolved ? [resolved.groupId] : [])]);
   }
 

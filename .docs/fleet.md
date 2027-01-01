@@ -24,6 +24,15 @@ Check the actual MagicDNS names in the Tailscale console. A duplicate name may r
 
 Enable MagicDNS and HTTPS on the tailnet. Use [private Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) on the hub's standard HTTPS port directly to the loopback web listener. Do not use Funnel, an untrusted proxy or port forwarding. Shepherd trusts local processes on the hub. It expects Serve to overwrite the forwarded client address and uses that address to look up the peer in the local network map. Keep the listener private and use current Tailscale versions.
 
+## Agent messaging
+
+The hub relays direct conversation traffic over the existing authenticated
+WebSockets, including between two workers. Only the two endpoints persist
+their exchange. The trusted hub can read frames in transit. Each participating
+device must appear in the relevant current network maps. Communication
+uses stable device IDs and requires an explicit conversation link. The
+browser proxy cannot inject messaging frames. See [delivery and revocation](swarm-delivery.md#m8c--fleet-routing).
+
 ## Prepare each checkout
 
 Install Bun, Git, Bash, tmux and flock. Authenticate each device’s provider
@@ -103,7 +112,7 @@ bun run service:logs
 After reboot, WSL shutdown or Android terminating the chroot, reopen your Linux shell and repeat `bun run service:run`. No login scripts or scheduled tasks are needed. While tmux runs, the supervisor restarts Shepherd after a deploy or crash. Repeated failures back off from two seconds to one minute. The log rotates at startup above 5 MiB and retains one previous file.
 
 Status reports the supervisor. Check `logs/shepherd.log` or `bun run service:logs`
-for the current role and check the dashboard for connected devices. Disconnected workers retry discovery. No commands are queued while offline. An interrupted agent turn may need to be resumed manually.
+for the current role and check the dashboard for connected devices. Disconnected workers retry discovery. Dashboard commands are never queued offline. [Agent messages](web-teams.md#across-fleet-devices) have a separate durable queue. An interrupted agent turn may need to be resumed manually.
 
 ### Troubleshooting
 

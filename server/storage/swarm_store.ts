@@ -14,6 +14,22 @@ const receipts = `
     WHERE acknowledged_at IS NULL AND json_extract(payload,'$.acknowledgment') = 'required';
   PRAGMA user_version = 2;
 `;
+const mailSchema = `
+  ALTER TABLE messages ADD COLUMN received_at TEXT;
+  CREATE TABLE outbox (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    link_id TEXT NOT NULL REFERENCES links(id),
+    source TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX mail_due ON outbox(source, retry_at);
+  CREATE INDEX mail_order ON outbox(link_id, seq);
+  PRAGMA user_version = 5;
+`;
 const communicationSchema = `
   CREATE TABLE links (
     id TEXT PRIMARY KEY CHECK(id GLOB 'link:*'),
@@ -56,7 +72,7 @@ const communicationSchema = `
     request TEXT GENERATED ALWAYS AS (json_extract(payload,'$.messageId')) STORED REFERENCES messages(id)
   ) STRICT;
   ${receipts}
-  PRAGMA user_version = 4;
+  ${mailSchema}
 `;
 
 // Both message and wait rows now reference either a team or a direct link.
@@ -145,12 +161,12 @@ function open(directory: string | null) {
   const db = new Database(path, { readwrite: true });
   try {
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
-    if (version !== 1 && version !== 2 && version !== 3 && version !== 4) throw Error(`Unsupported swarm database version ${version}.`);
+    if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw Error(`Unsupported swarm database version ${version}.`);
     if (db.query<{ application_id: number }, []>("PRAGMA application_id").get()?.application_id !== applicationId) {
       throw Error("Unrecognized swarm database.");
     }
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2500; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
-    if (version !== 4) db.transaction(() => {
+    if (version !== 5) db.transaction(() => {
       const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
       if (current === 1) db.exec(receipts);
       if (current === 1 || current === 2) db.exec(upgradeRoutes);
@@ -160,6 +176,7 @@ function open(directory: string | null) {
         UPDATE links SET recipientProject = senderProject;
         PRAGMA user_version = 4;
       `);
+      if (current === 3 || current === 4) db.exec(mailSchema);
       if (db.query("PRAGMA foreign_key_check").get()) throw Error("Invalid communication routes.");
     }).immediate();
     if (!initialized) {

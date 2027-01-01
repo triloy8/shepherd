@@ -87,12 +87,26 @@ using the revoked route. Message history remains on the host.
 
 ## M8b upgrade
 
-New databases and imports use version 4. Opening a version 3 database
+Opening a version 3 database
 renames the original link project to `senderProject` and copies its value
 into `recipientProject` for every existing link in one transaction. All
 previous invitations, active links and revocations retain their same-project
-scope and IDs. Upgrades from versions 1 and 2 build the version 4 tables
-directly. Older binaries reject version 4. Back up before upgrading.
+scope and IDs.
+
+## M8c upgrade
+
+Fresh stores, imports and upgrades now use version 5. Versions 1 and 2
+rebuild communication tables directly. Versions 3 and 4 add a nullable
+`received_at` on messages and an indexed outbox in the upgrade transaction.
+Back up each stopped host separately. Older binaries reject version 5.
+
+A local send and its outbound frame commit together. The destination commits
+before responding. Recording confirmation removes the corresponding outbox
+row and stamps the outgoing message in one transaction. Retry deadlines and
+attempt counts survive restart. Pending frames can contain message bodies.
+Keep database backups private. Moving a database between devices is
+unsupported. Remote endpoint keys and outbound frames bind the original
+device identity.
 
 ## Storage boundaries
 

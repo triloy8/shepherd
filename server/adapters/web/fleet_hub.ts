@@ -1,3 +1,5 @@
+import type { MailEndpoint, MailFrame } from "../../ports/agent_mail.js";
+import { mailPrefix, readMail } from "./fleet_mail.js";
 import { isIP } from "node:net";
 import { FleetCoordinator, memberByAddress } from "../../core/surface_api.js";
 import type { FleetDiscovery, FleetPeer } from "../../ports/fleet.js";
@@ -66,6 +68,22 @@ export class FleetHub {
     this.fleet.dispose();
   }
 
+  private endpoint?: MailEndpoint;
+
+  bindMail(endpoint: MailEndpoint) {
+    this.endpoint = endpoint;
+    endpoint.connectMail(frame => {
+      if (frame.source === this.fleet.membership?.self.id) this.relay(frame);
+    });
+  }
+
+  private relay(frame: MailFrame) {
+    const view = this.fleet.membership;
+    if (!view) return;
+    if (frame.destination === view.self.id) this.endpoint?.receiveMail(frame);
+    else this.fleet.connection(frame.destination)?.socket.send(mailPrefix + JSON.stringify(frame));
+  }
+
   readonly websocket = {
     idleTimeout: 45,
     maxPayloadLength: frameLimit,
@@ -78,8 +96,10 @@ export class FleetHub {
     },
     message: (socket: Socket, data: string | Buffer) => {
       const active = this.fleet.connection(socket.data.id);
-      if (active?.socket === socket && typeof data === "string") active.remote.message(data);
-      else socket.close();
+      if (active?.socket !== socket || typeof data !== "string") return socket.close();
+      if (!data.startsWith(mailPrefix)) return active.remote.message(data);
+      const frame = readMail(data);
+      if (frame?.source === socket.data.id) this.relay(frame);
     },
     close: (socket: Socket) => {
       const active = this.fleet.connection(socket.data.id);

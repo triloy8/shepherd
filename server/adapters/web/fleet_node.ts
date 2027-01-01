@@ -1,3 +1,5 @@
+import type { MailEndpoint } from "../../ports/agent_mail.js";
+import { mailPrefix, readMail } from "./fleet_mail.js";
 import { discoverHub, type SurfaceAdapter, type SurfaceAdapterContext } from "../../core/surface_api.js";
 import type { FleetDiscovery } from "../../ports/fleet.js";
 import type { WebChatApi } from "./api.js";
@@ -5,12 +7,15 @@ import { NodeRequests } from "./fleet_transport.js";
 
 export function fleetNode(
   context: SurfaceAdapterContext,
-  api: Pick<WebChatApi, "fetch" | "dispose" | "presentSignal">,
+  api: Pick<WebChatApi, "fetch" | "dispose" | "presentSignal"> & Partial<MailEndpoint>,
   discovery: FleetDiscovery,
   supervised: boolean,
   dial = (url: string) => new WebSocket(url),
 ): SurfaceAdapter {
-  let target = discoverHub(discovery.initial);
+  const self = discovery.initial.self.id;
+  let membership: typeof discovery.initial | null = discovery.initial;
+  let target = discoverHub(membership);
+  const known = (id: string) => membership?.self.id === self && membership.peers.some(p => p.id === id && p.role);
   let unwatch: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -67,8 +72,15 @@ export function fleetNode(
       }
       if (event.data === "ready") {
         ready = true;
+        api.connectMail?.(frame => {
+          if (socket === ws && ws.readyState === WebSocket.OPEN && frame.source === self && known(frame.destination))
+            ws.send(mailPrefix + JSON.stringify(frame));
+        });
         delay = 1000;
         context.reportHealth({ state: "ready", detail: "connected to " + origin });
+      } else if (ready && typeof event.data === "string" && event.data.startsWith(mailPrefix)) {
+        const frame = readMail(event.data);
+        if (frame?.destination === self && known(frame.source)) api.receiveMail?.(frame);
       } else if (ready && event.data !== "pong") void calls.message(event.data);
     };
     ws.onerror = () => {}; // The close event schedules a single retry.
@@ -83,6 +95,7 @@ export function fleetNode(
     async start() {
       context.reportHealth({ state: "degraded", detail: "Discovering fleet hub" });
       unwatch = discovery.watch((view) => {
+        membership = view;
         const next = discoverHub(view);
         if (next?.id === target?.id && next?.origin === target?.origin) return;
         disconnect();

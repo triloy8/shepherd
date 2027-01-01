@@ -20,7 +20,7 @@ function memoryStore() {
   stores.add(store);
   return store;
 }
-function harness(store = memoryStore(), manager = false) {
+function harness(store = memoryStore(), manager = false, deviceId?: string) {
   let handler: import("../server/ports/swarm_runtime.js").SwarmManagerHandler | undefined;
   let watchFails = false;
   let connected = false;
@@ -35,7 +35,7 @@ function harness(store = memoryStore(), manager = false) {
     connect: fn => { handler = fn; connected = true; return () => { connected = false; }; },
     watch: async (_params, _group, threads) => { h.calls.push(`watch:${threads.map(t => t.threadId).join(",")}`); return { success: !watchFails, contentItems: [{ type: "text", text: watchFails ? "watch unavailable" : "watching" }] }; },
   };
-  const api = new WebChatApi(h.context, h.config, store);
+  const api = new WebChatApi(h.context, { ...h.config, deviceId }, store);
   const request = (path: string, method = "GET", data?: unknown, headers: Record<string, string> = {}) => api.fetch(new Request(`http://127.0.0.1/api${path}`, {
     method, headers: { ...(data === undefined ? {} : { "content-type": "application/json" }), ...headers }, ...(data === undefined ? {} : { body: JSON.stringify(data) }),
   }));
@@ -1414,4 +1414,48 @@ test("cross-project links require the exact peer repository on both sides and co
     await expect(h.manage(b, "agent_reply", { replyTo: messageId, body: "late", requestId: "late" })).rejects.toThrow();
     expect(await context(a)).toMatchObject({ participants: [], links: [] });
   } finally { h.dispose(); }
+});
+
+test("two Fleet web bridges recover a dropped relay confirmation without duplicate inbox delivery", async () => {
+  const a = harness(memoryStore(), true, "hub"), b = harness(memoryStore(), true, "node");
+  try {
+    const open = async (h: typeof a) => {
+      const { threadId } = await (await h.request("/conversations", "POST", { project: "owner/repo" })).json();
+      h.active.set(threadId, "manager-turn");
+      return threadId as string;
+    };
+    const from = await open(a), to = await open(b);
+    expect(from).toBe(to);
+    const address = { deviceId: "node", threadId: to };
+    let relay = true;
+    const connect = () => {
+      a.api.connectMail(frame => queueMicrotask(() => { if (relay) b.api.receiveMail(frame); }));
+      b.api.connectMail(frame => queueMicrotask(() => { if (relay) a.api.receiveMail(frame); }));
+    };
+    connect();
+    const { linkId } = await a.manage(from, "agent_link", { action: "offer", to: address, requestId: "offer" }) as { linkId: string };
+    await Bun.sleep(5);
+    await b.manage(to, "agent_link", { action: "accept", linkId });
+    await Bun.sleep(5);
+    b.api.connectMail(() => { relay = false; });
+    const { messageId } = await a.manage(from, "agent_request", { to: address, body: "Which test?", requestId: "request" }) as { messageId: string };
+    await Bun.sleep(5);
+    expect(relay).toBe(false);
+    expect(await a.manage(from, "agent_context", {})).toMatchObject({ links: [{ pendingTransfers: 1 }] });
+    expect(await b.manage(to, "agent_context", {})).toMatchObject({ inbox: [{ id: messageId }] });
+    await a.manage(from, "agent_wait", { until: "reply", messageId });
+    a.active.set(from, null);
+    await b.manage(to, "agent_reply", { replyTo: messageId, body: "Test A", requestId: "reply" });
+    relay = true;
+    connect();
+    for (let i = 0; i < 100 && (a.store.communication.wait(from) || !a.store.communication.message(messageId)?.receivedAt); i++) {
+      await Bun.sleep(25);
+    }
+    expect(a.store.communication.message(messageId)?.receivedAt).toBeTruthy();
+    expect(a.store.communication.message(messageId)?.deliveredAt).toBeTruthy();
+    expect(a.store.communication.wait(from)).toBeUndefined();
+    expect(a.calls.filter(c => c === "submit:" + from)).toHaveLength(1);
+    expect(await b.manage(to, "agent_context", {})).toMatchObject({ inbox: [] });
+    expect(b.store.communication.read().messages).toHaveLength(2);
+  } finally { a.dispose(); b.dispose(); }
 });

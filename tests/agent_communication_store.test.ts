@@ -218,7 +218,7 @@ test("version one upgrades in place and ready receipt waits survive reopening", 
   const { dir, db } = fixture();
   new SqliteSwarmStore(dir).close();
   const raw = new Database(db);
-  raw.exec("DROP TABLE links; DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
+  raw.exec("DROP TABLE outbox; DROP TABLE links; DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
   raw.close();
   const upgraded = new SqliteSwarmStore(dir);
   expect(upgraded.communication.read()).toEqual(snapshot());
@@ -268,7 +268,8 @@ test("version three upgrades both endpoints of existing links without broadening
   first.communication.append({ ...snapshot().messages[0]!, groupId: link.id });
   first.close();
   const db = new Database(join(dir, "shepherd.db"));
-  db.exec(`ALTER TABLE links DROP COLUMN recipientProject;
+  db.exec(`DROP TABLE outbox; ALTER TABLE messages DROP COLUMN received_at;
+    ALTER TABLE links DROP COLUMN recipientProject;
     ALTER TABLE links RENAME COLUMN senderProject TO project;
     PRAGMA user_version=3;`);
   db.close();

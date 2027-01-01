@@ -11,6 +11,7 @@ export type AgentMessage = {
   createdAt: string;
   requestId: string;
   replyTo?: string;
+  receivedAt?: string;
   deliveredAt?: string;
   acknowledgment?: "required";
   acknowledgedAt?: string;
@@ -49,6 +50,7 @@ function validMessage(message: AgentMessage): boolean {
     && (message.replyTo === undefined || identifier(message.replyTo))
     && (message.acknowledgment === undefined || (message.acknowledgment === "required" && ["message", "request"].includes(message.kind)))
     && (message.acknowledgedAt === undefined || (message.acknowledgment === "required" && !!message.deliveredAt && timestamp(message.acknowledgedAt)))
+    && (message.receivedAt === undefined || timestamp(message.receivedAt))
     && (message.deliveredAt === undefined || timestamp(message.deliveredAt));
 }
 

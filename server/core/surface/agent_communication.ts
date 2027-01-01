@@ -130,8 +130,11 @@ export class AgentCommunicationService {
         return { linkId: link.id, status: link.status };
       });
     }
+    if (args.to !== undefined || args.requestId !== undefined) {
+      throw Error("Only offers use to and requestId. Omit both when accepting or revoking a link by linkId.");
+    }
     const link = store.link(text(args.linkId, "linkId", 128));
-    if (!link || (threadId !== link.sender && threadId !== link.recipient) || args.to !== undefined || args.requestId !== undefined) {
+    if (!link || (threadId !== link.sender && threadId !== link.recipient)) {
       throw Error("Invalid link operation.");
     }
     if (args.action === "revoke" && args.peerProject === undefined) {

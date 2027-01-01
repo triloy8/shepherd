@@ -257,6 +257,7 @@ test("linked traffic rechecks project and membership and a revoked wake fails fi
   h.busy.add("solo");
   const to = { deviceId: "local", threadId: "solo" };
   const { linkId } = await h.call("a", "agent_link", { action: "offer", to, requestId: "offer" }) as { linkId: string };
+  await expect(h.call("solo", "agent_link", { action: "accept", linkId, requestId: "accept" })).rejects.toThrow("Only offers");
   await h.call("solo", "agent_link", { action: "accept", linkId });
   const { messageId } = await h.call("a", "agent_request", { ...required, to }) as { messageId: string };
   await h.call("a", "agent_wait", { until: "reply", messageId });

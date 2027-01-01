@@ -6,7 +6,7 @@ import { configureLogbook } from "../server/adapters/web/logbook";
 import { WebChatApi } from "../server/adapters/web/api";
 import { boardRegistrations } from "../server/core/surface/board_tools";
 import { DynamicToolRegistry } from "../server/core/conversation/dynamic_tool_registry";
-import { FileSwarmStore } from "../server/storage/swarm_store";
+import { SqliteSwarmStore } from "../server/storage/swarm_store";
 import { webHarness } from "./helpers/web_harness";
 import type { BoardDraft } from "../server/ports/project_board";
 import type { JsonValue } from "../shared/protocol/dynamic_tools";
@@ -51,7 +51,9 @@ function fixture() {
     const removers = boardRegistrations(board, active).map(tool => registry.register(tool));
     return () => removers.forEach(remove => remove());
   };
-  const api = new WebChatApi(h.context, h.config, new FileSwarmStore(directory), configureLogbook(env));
+  const store = new SqliteSwarmStore(directory);
+  cleanup.push(() => store.close());
+  const api = new WebChatApi(h.context, h.config, store, configureLogbook(env));
   cleanup.push(() => { api.dispose(); h.api.dispose(); });
   async function create(project = "owner/repo") {
     const { threadId } = await api.browser.create(project);

@@ -47,8 +47,8 @@ delivery start an idle recipient or wait for a busy turn to finish. Neither
 interrupts an active turn. Requests and replies default to wake. Delivery
 means the message entered a turn or was collected through the inbox.
 
-The host saves messages and waits in `agent-communication/snapshot.json`
-under the swarm directory. Restart retries pending wakes and gives managers
+The host saves messages and waits in the local `shepherd.db` under the swarm
+directory. Restart retries pending wakes and gives managers
 waiting on children a reconciliation prompt to restore process-local watches.
 If a message wakes the manager first, the same turn carries both instructions.
 A crash between provider acceptance and the delivery receipt can replay a
@@ -82,7 +82,7 @@ its published posts in Logbook.
 - `SwarmManagerService` verifies the active caller, provisions isolated workers,
   installs watches before dispatch, and handles reports, decisions and interruption.
 - Shared browser transport supplies history, controls, assets and SSE.
-- The web surface composition supplies `FileSwarmStore`; core depends on its port.
+- The web surface composition supplies `SqliteSwarmStore`; core depends on its port.
 - `ui/src/swarm` contains the workspace, graph, list, inspector, team creation, API and roster hooks.
 
 The separate Orbit application, surface registration, listener, configuration
@@ -91,8 +91,8 @@ surface aliases remain. Deployment migration is documented in `deploy/README.md`
 
 ## Persistence and authority
 
-The [M6 storage plan](swarm-storage.md) describes a future SQLite migration.
-The current web surface still stores JSON in `~/.shepherd/swarm-groups`. Override the
+Read the [SQLite migration and rollback guide](swarm-storage.md) before first
+start. The database lives in `~/.shepherd/swarm-groups`. Override the
 path with `SHEPHERD_SWARM_STATE_DIR` in `envs/web.env`. Saved manager thread IDs
 rebind through web on resume. A delegated manager can create a child team. A leaf worker cannot delegate. A manager can control
 only its own members during its current active turn. Duplicate dispatch IDs

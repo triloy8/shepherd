@@ -7,12 +7,12 @@ import { WebChatApi } from "../../server/adapters/web/api";
 import { readRuntimeConfig } from "../../server/config/runtime_environment";
 import { SWARM_WORKER_INSTRUCTIONS, type SurfaceAdapterContext } from "../../server/core/surface_api";
 import { createSurfaceHost } from "../../server/runtime/surface_host";
-import { FileSwarmStore } from "../../server/storage/swarm_store";
+import { SqliteSwarmStore } from "../../server/storage/swarm_store";
 
 if (!process.argv.includes("--live")) throw new Error("Pass --live to use your configured Codex account.");
 
 const directory = mkdtempSync(join(homedir(), "shepherd-m1-"));
-const store = new FileSwarmStore(directory);
+const store = new SqliteSwarmStore(directory);
 const threads: string[] = [];
 let api: WebChatApi;
 let context: SurfaceAdapterContext;
@@ -93,5 +93,6 @@ try {
     } catch (error) { console.warn("Trial thread cleanup failed", error); }
   }
   await host.stop();
+  store.close();
   rmSync(directory, { recursive: true, force: true });
 }

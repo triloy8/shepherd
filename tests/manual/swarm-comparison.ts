@@ -15,7 +15,7 @@ import {
   type SurfaceAdapterContext,
 } from "../../server/core/surface_api";
 import { createSurfaceHost } from "../../server/runtime/surface_host";
-import { FileSwarmStore } from "../../server/storage/swarm_store";
+import { SqliteSwarmStore } from "../../server/storage/swarm_store";
 
 const problem = "A renderer uploads a 17 x 3 texture. Produce the smallest valid staging layout. " +
   "The legacy allocator reserves 204 bytes. The last row needs no trailing padding. " +
@@ -52,8 +52,9 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
   const server = startServer(db, { host: "127.0.0.1", port: 0, token });
   const dir = mkdtempSync(join(homedir(), "shepherd-comparison-"));
   const project = "~/" + basename(dir);
-  const store = new FileSwarmStore(dir);
-  const credentials = join(dir, "test.env");
+  const stateDir = mkdtempSync(join(homedir(), "shepherd-trial-state-"));
+  const store = new SqliteSwarmStore(stateDir);
+  const credentials = join(stateDir, "test.env");
   writeFileSync(credentials, `LOGBOOK_URL=${server.url.origin}\nLOGBOOK_WRITE_TOKEN=${token}\n`, { mode: 0o600 });
   const env = { SHEPHERD_POLICY: "workspace", SHEPHERD_DEFAULT_PROVIDER: "codex" };
   const board = configureLogbook({ ...env, SHEPHERD_LOGBOOK_CONFIG: credentials,
@@ -75,6 +76,8 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
       }
       console.log("PASS", arm, "isolated board, retry, scoring. Guidance characters", guidance.length);
     } finally {
+      store.close();
+      rmSync(stateDir, { recursive: true, force: true });
       server.stop(true);
       db.close();
       rmSync(dir, { recursive: true, force: true });
@@ -163,6 +166,8 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
     }
     try { await host.stop(); }
     finally {
+      store.close();
+      rmSync(stateDir, { recursive: true, force: true });
       server.stop(true);
       db.close();
       rmSync(dir, { recursive: true, force: true });

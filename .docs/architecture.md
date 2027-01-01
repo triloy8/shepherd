@@ -62,6 +62,7 @@ The contracts in `server/ports/` describe what Core and the adapters need from e
 - `deployment.ts` defines checkout, validation and rebuild operations.
 - `swarm_store.ts` defines team persistence. `agent_communication_store.ts`
   stores messages and active waits separately from membership revisions.
+  The web surface uses a [local SQLite store](swarm-storage.md) on hubs and nodes.
 - `provider_session.ts`: a `Provider` per agent (history, catalog, `openSession`) and the
   `ThreadSession` it opens to run one thread (turns, steering, interrupts, approvals,
   workspace changes, compaction, skills).

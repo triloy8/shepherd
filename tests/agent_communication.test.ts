@@ -1,14 +1,17 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentCommunicationService } from "../server/core/surface/agent_communication.js";
-import { MemoryAgentCommunicationStore } from "../server/storage/agent_communication_store.js";
+import { SqliteSwarmStore } from "../server/storage/swarm_store.js";
 import type { SwarmGroup } from "../shared/protocol/swarm.js";
 import type { JsonValue } from "../shared/protocol/dynamic_tools.js";
 import { CommunicationInspector } from "../ui/src/swarm/CommunicationInspector";
 import { swarmTree } from "../ui/src/swarm/SwarmGraph";
 import { Assignments } from "../ui/src/swarm/Assignments";
 import { teamsFor } from "../ui/src/swarm/team";
+
+const databases: SqliteSwarmStore[] = [];
+afterEach(() => { for (const database of databases.splice(0)) database.close(); });
 
 function setup() {
   const now = new Date().toISOString();
@@ -17,7 +20,10 @@ function setup() {
     createdAt: now, updatedAt: now, id: "team", managerThreadId: "manager", name: "Team",
     members: ["a", "b", "c"].map(threadId => ({ threadId, joinedAt: now, name: threadId, iconSeed: threadId, assignment: "check" })),
   };
-  const store = new MemoryAgentCommunicationStore();
+  const database = new SqliteSwarmStore(null);
+  databases.push(database);
+  database.save(group, null);
+  const store = database.communication;
   const busy = new Set(["manager", "a", "b", "c"]);
   const batches: string[][] = [];
   let offline = false;
@@ -136,4 +142,26 @@ test("graph groups peer exchanges while assignments show only the latest manager
   expect(cards).toContain("&lt;verified?&gt;");
   expect(cards).not.toContain("old blocker");
   expect(cards).not.toContain("peer question");
+});
+
+test("old requests remain actionable past the inspector window and retired senders cannot fill an inbox page", async () => {
+  const h = setup();
+  const { messageId } = await h.call("a", "agent_request", {
+    to: "b", requestId: "spec", delivery: "queued", body: "Which version?",
+  }) as { messageId: string };
+  await h.call("a", "swarm_wait", { until: "reply", messageId });
+  for (let i = 0; i < 105; i++) {
+    await h.call("c", "agent_message", { to: "b", body: "archived", requestId: String(i) });
+  }
+  h.group.members[2].retiredAt = new Date().toISOString();
+  const snapshot = h.service.snapshot("team");
+  expect(snapshot.messages).toHaveLength(100);
+  expect(snapshot.messages.some(m => m.id === messageId)).toBe(false);
+  expect(snapshot.waits).toHaveLength(1);
+  expect(await h.call("b", "agent_context")).toMatchObject({ inbox: [{ id: messageId }], remaining: 0 });
+  await h.call("b", "agent_reply", { replyTo: messageId, requestId: "version", delivery: "queued", body: "v1" });
+  h.busy.delete("a");
+  await h.service.flush("a");
+  expect(h.batches).toEqual([["v1"]]);
+  expect(h.service.waiting("a")).toBe(false);
 });

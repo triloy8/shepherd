@@ -1,112 +1,112 @@
 # M6 · Local storage for coordination
 
-**Next implementation milestone · planned 2027-01-01.** Start here after
-the [roadmap](swarm-communication.md#implementation-roadmap). The current
-web surface still uses JSON. This guide describes the planned migration. No database or conversion
-command ships with this document.
+**Implemented on the draft branch · 2027-01-01.** The web surface uses
+one local `shepherd.db` per installation. This page describes what happens
+on the first start of that version. Publishing a PR does not migrate a host.
+See the [roadmap](swarm-communication.md#implementation-roadmap) and
+[web team behavior](web-teams.md#native-communication-trial).
 
-## Why start here
+## Before first start
 
-Today each team has one JSON file. All messages and waits share another
-snapshot. A single receipt rewrites the communication history. Each rename
-replaces one file atomically, but membership, inbox and wake changes can span
-files. A crash can leave those changes out of step.
+The directory is the existing absolute `SHEPHERD_SWARM_STATE_DIR`, default
+`~/.shepherd/swarm-groups`. Check the effective directory on each device
+independently. Keep it private, outside workspaces, on a local filesystem
+supporting SQLite WAL, directory sync and hard links. Allow space for the
+original files, a backup, a staged database and journal files. Use the same
+service user. The built-in [Bun SQLite driver](https://bun.sh/docs/runtime/sqlite)
+requires no separate server.
 
-Use one private SQLite database per Shepherd installation through
-[Bun's built-in driver](https://bun.sh/docs/runtime/sqlite). No database
-service, ORM or shared network file is needed. The proposed location is
-`shepherd.db` under the existing absolute `SHEPHERD_SWARM_STATE_DIR`
-(default `~/.shepherd/swarm-groups`). Keep provider histories, reasoning,
-credentials, skill content, Logbook posts and artifacts in their own stores.
-A conversation ID in a record identifies a participant for that exchange.
-There is no independent agent registry.
+1. Stop other writers using this directory, including old Shepherd versions.
+   Do not share it between devices. The first web start performs the conversion.
+   Configuration validation alone never opens the store.
+2. Before a live rollout, rehearse on a private copy. Inventory group IDs,
+   revisions, pending dispatches, waits and messages without logging bodies.
+   Check the source files against the target installation. Standalone helper
+   manifests belong in their own directory.
+3. Start only the intended build. Verify the roster, retired workers, dispatch
+   receipts and waits before accepting new work. A host may automatically
+   resume a pending wake during startup. Account for these writes before
+   deciding whether a rollback is safe.
 
-## First changeset
+## First open and recovery
 
-1. Capture the existing behavior in temporary fixture tests. Include a closed
-   team, a retired member, a sub-manager, a pending dispatch, a sent dispatch,
-   an unread message, a delivered reply and both kinds of wait.
-2. Define narrow operations for membership changes, dispatch receipts, inbox
-   reads, delivery and wait resolution in the storage ports. Preserve revision
-   checks and ordering. Exercise them against a temporary on-disk database
-   that can be closed and reopened. Avoid loading all messages to deliver one.
-3. Build the SQLite adapter and one-time importer. Compare the imported
-   fixture with the old reader before changing startup. Keep the public
-   M1 tools, web responses and visibility rules stable through this milestone.
-4. Switch the web composition for hub and node together once recovery tests
-   pass. Keep JSON reading confined to migration. Remove the old runtime
-   writer. No dual writes, fallback reader or compatibility layer.
+- With no database, the [importer](../server/storage/swarm_migration.ts) reads
+  top-level group files and `agent-communication/snapshot.json` if present.
+  It validates ownership, manager relationships, sender retry keys, dispatch
+  status, routes, replies and wait targets. Closed groups and retired members
+  remain valid history. Invalid input stops startup. Repair the identified
+  source in a private copy before retrying.
+- When legacy files exist, the importer makes a private `pre-sqlite-*`
+  directory with byte-verified copies in the original layout. It leaves the
+  originals untouched. A fresh directory starts with an empty database.
+- The [store](../server/storage/swarm_store.ts) creates a staging database
+  under `.sqlite-import-*`, imports in one transaction, checks SQLite
+  integrity and foreign keys, and compares all exported records with the
+  source. Only a closed database is linked into place. Publication refuses
+  to overwrite an existing destination.
+- A crash before publication can leave staging files or an extra backup.
+  Restart with the same validated inputs. Once published, the database owns
+  the state even if the process died before creating `.sqlite-initialized`.
+  Later opens check the application ID and schema version. The marker guards
+  against silently importing stale JSON if the database goes missing.
+- Unknown versions, missing databases after initialization and damaged stores
+  require investigation. Preserve the entire directory. Never remove the
+  marker to force an import. No dual writes or runtime JSON fallback exist.
 
-| Current seam | What to inspect |
+**Rollback before any new writes.** Stop the host. Preserve the entire current
+directory. Restore the verified pre-migration files into a separate empty
+private directory and point the old build at that directory. Check IDs,
+counts and receipt states against the preflight inventory. Do not mix the
+two layouts or let both builds write to the same directory.
+
+**Rollback after writes or if uncertain.** The old snapshot is stale. Keep
+the stopped database and its companion files together, including any WAL.
+Use a consistent SQLite backup or a complete offline copy. Reconcile newer
+dispatches and provider turns before rollback. No reverse importer is provided.
+Replaying an old pending dispatch can repeat real work.
+
+## Storage boundaries
+
+| Record | Behavior |
 | --- | --- |
-| [SwarmStore](../server/ports/swarm_store.ts) and [AgentCommunicationStore](../server/ports/agent_communication_store.ts) | Revision checks and the whole-snapshot API to replace |
-| [Group files](../server/storage/swarm_store.ts) and [communication snapshot](../server/storage/agent_communication_store.ts) | Input validation, filenames and existing sort order |
-| [Membership](../server/core/surface/swarm_service.ts), [dispatch](../server/core/surface/swarm_manager_service.ts) and [delivery](../server/core/surface/agent_communication.ts) | Authority, state transitions and recovery |
-| [Web configuration](../server/adapters/web/server.ts) and [composition](../server/surface_definitions.ts) | Directory selection, adapter creation and database lifetime |
+| Team | One bounded JSON payload per team with indexed ID and a revision checked in the SQL write. Membership, retirement, roles and dispatch receipts change together. |
+| Message | One immutable payload per message plus a delivery timestamp. Sequence preserves order. Sender and request ID uniquely identify retries. Indexes support reply lookup, recent history and pending delivery. |
+| Wait | One current wait per conversation linked to its group and, for replies, the original request. A submission and removal of the sender's wait commit together. |
+| Pending work | A pending wake is derived from undelivered rows and matching waits. A matching reply can resume a waiter even when queued. Startup reconciles child waits. |
 
-Keep Bun imports in storage and wiring in composition. Follow the
-[architecture boundaries](architecture.md#layers). Check server TypeScript
-and the compiled binary path early, since the current server uses Node types.
+The [communication adapter](../server/storage/agent_communication_store.ts)
+limits visible inbox pages to 20 messages and group snapshots to the latest
+100. Older requests remain individually addressable. Delivery receipts and
+matching wait removal commit together. The provider call happens outside
+the transaction. A crash between provider acceptance and a local receipt can
+still replay a wake. Delivery does not establish explicit acknowledgment.
 
-## Data and transaction boundaries
+The database uses [WAL](https://sqlite.org/wal.html), full synchronization,
+foreign keys and a 2.5-second busy timeout. Keep synchronous operations short.
+Full export is used for migration verification and isolated trials. Provider
+histories, reasoning, credentials, skill content, Logbook posts and artifacts
+stay outside this store. No persistent agent registry, pruning, task tables
+or cross-device replication were added.
 
-These are logical records. Choose table names and indexes with the first
-queries. Add a schema version from the first migration.
+## Code and verification
 
-| Record | Invariant |
-| --- | --- |
-| Team and membership | Preserve group ID, revision, owner, role, assignment, lifecycle and retirement history. Reject stale writes. |
-| Dispatch | Preserve the worker, retry key, pending or sent state and exact turn ID when known. A pending send may already have reached the provider. |
-| Message | Preserve ID, route, body, kind, requested delivery, order, timestamps and reply link. A retry from the same sender with the same key returns the original result. Reject changed content. |
-| Delivery receipt and wait | Preserve the recipient, delivery time, wait condition and matching request. Resolve a wait only for the right participant and condition. |
-| Pending work | A committed delivery that still needs a provider turn must be discoverable after restart. A pending row or a query over durable state can provide this. |
-
-For a matching reply, commit the message and enough information to resume
-the waiter together. Once the recipient collects it or the provider accepts
-the wake, commit the receipt and matching wait resolution together. Preserve
-the immediate answer when the reply arrived before the wait.
-
-Keep transactions short and synchronous. Send network requests and start
-model turns outside them. A provider can accept a turn before Shepherd saves
-the receipt. Reconcile available provider evidence before retrying uncertain
-work and surface ambiguity. SQLite alone cannot guarantee exactly one model
-turn. Evaluate WAL on local storage with a bounded busy timeout. Include
-journal files in the private storage boundary and use a consistent backup
-method. See [SQLite WAL](https://sqlite.org/wal.html).
-
-## Cutover and recovery criteria
-
-- Stop writers before inventory. Identify all team files and
-  `agent-communication/snapshot.json` in the configured directory. Exclude
-  standalone helper manifests. Record counts and revisions without logging
-  message bodies. Create and verify a restorable private backup first.
-- Validate source records and relationships before cutover. Report malformed
-  files, conflicting IDs or missing references with enough context to repair
-  them. Preserve originals. Never silently reset a corrupt store to empty.
-- Import in a transaction, verify integrity, counts, IDs, reply chains,
-  statuses and ordering, then record migration completion. A second startup
-  must neither duplicate nor reimport records. Distinguish a fresh install,
-  interrupted migration and unsupported newer schema.
-- Exercise failure before commit and after commit but before startup finishes.
-  Before new writes, rollback can restore the old binary and verified backup.
-  After new writes, preserve the current database and reconcile newer records
-  before any rollback. Never silently discard them. Deleting backups or
-  converting a live host is outside this documentation change.
-- Verify that ordinary chat creates no team, closed teams cannot deliver,
-  retries preserve IDs, a queued reply can resume its waiter and simultaneous
-  child recovery and escalation survive restart. Measure how much history a
-  single inbox read and receipt touch as the fixture grows.
-
-Start with these existing checks and add importer and crash fixtures alongside
-them. Run the full build and suite sequentially on the laptop.
+- [Storage ports](../server/ports/swarm_store.ts) and [communication operations](../server/ports/agent_communication_store.ts)
+  keep SQLite out of core. See [architecture boundaries](architecture.md#layers).
+- [Membership](../server/core/surface/swarm_service.ts), [dispatch](../server/core/surface/swarm_manager_service.ts)
+  and [delivery](../server/core/surface/agent_communication.ts) own authorization and behavior.
+- [Web configuration](../server/adapters/web/server.ts) and [composition](../server/surface_definitions.ts)
+  supply the store for standalone web, hub and node and close it on shutdown.
+- [Migration fixtures](../tests/agent_communication_store.test.ts) exercise
+  backup recovery, restart, duplicate keys, invalid references, receipt failure
+  and independent inbox and history windows. Use temporary directories.
 
 ```sh
+bun install --frozen-lockfile
 bun test tests/agent_communication_store.test.ts tests/agent_communication.test.ts tests/web_teams.test.ts
 bun test tests/architecture_boundaries.test.ts tests/architecture_layers.test.ts
 bun run check
 bun run test
 ```
 
-Leave new routing grants, acknowledgment tools, subscriptions and task tables
-to their owning milestones. Decide retention and deduplication lifetimes
-before pruning any messages. No retention period is agreed yet.
+The [next delivery milestone](swarm-delivery.md) can build on these records.
+Keep native acknowledgment separate from the current delivery timestamp.

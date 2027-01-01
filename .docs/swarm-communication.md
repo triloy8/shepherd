@@ -1,8 +1,8 @@
 # Swarm communication and project knowledge
 
-**Handoff · 2027-01-01.** Start with [M6 storage](swarm-storage.md#first-changeset).
-This update records the agreed direction. Implementation of M6–M11 has not
-started. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
+**Handoff · 2027-01-01.** [M6 storage](swarm-storage.md) is on the draft branch.
+Rehearse the migration before deployment. [M7 delivery](swarm-delivery.md)
+is the next design milestone. M7–M11 remain unimplemented. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
 and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
 Both were drafts at handoff. Check the actual branch and running host before
 assuming a capability is deployed.
@@ -16,7 +16,7 @@ teach collaboration practices. Logbook preserves project knowledge.
 
 | Sequence | Outcome | Evidence required to move on |
 | --- | --- | --- |
-| [M6 · SQLite](swarm-storage.md) | Replace JSON team and communication state on one host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
+| [M6 · SQLite](swarm-storage.md) | Implemented on the branch. SQLite replaces file snapshots on each host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
 | [M7 · Delivery](swarm-delivery.md) | Address conversations, request optional acknowledgment and wait for receipts. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
 | [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Connect authorized solo conversations, teams, projects and Fleet devices. | Test offline replay and revocation without widening access or duplicating inbox entries. |
 | [M9 · Workspace](swarm-workspace.md) | Inspect communication paths, receipts, outstanding decisions and evidence. | Trace a handoff on phone and desktop without waking agents. |
@@ -36,12 +36,13 @@ instructions in the relevant surface guide.
 
 ## Implementation boundaries
 
-The following describes M1, M2 and M4 in the Shepherd draft. M3 guidance
+The following describes M1, M2, M4 and M6 in the Shepherd draft. M3 guidance
 lives in the companion skills repository. See the [tool reference](web-teams.md#native-communication-trial),
 [Logbook configuration](project-board.md) and [workspace controls](web-ui.md).
 
 | Area | On the branch | Still open |
 | --- | --- | --- |
+| Persistence | M6 imports web team records, messages and waits into local SQLite. | Live rollout, retention policy and provider crash reconciliation. |
 | Identity and reach | Existing conversation IDs on one web host. Active parents, children and peers can exchange messages. | Explicit links outside teams, isolation within a team and cross-device routing. |
 | Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
 | Coordination | Reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |

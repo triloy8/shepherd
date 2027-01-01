@@ -1,23 +1,24 @@
-import { MemoryAgentCommunicationStore } from "../server/storage/agent_communication_store.js";
-import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { FileSwarmStore } from "../server/storage/swarm_store.js";
+import { SqliteSwarmStore } from "../server/storage/swarm_store.js";
 import { SwarmService } from "../server/core/surface/swarm_service.js";
 import { WebChatApi } from "../server/adapters/web/api.js";
 import { createWebChatAdapter, createWebSurface } from "../server/adapters/web/server.js";
 import { webHarness } from "./helpers/web_harness.js";
 import type { SwarmGroup } from "../shared/protocol/swarm.js";
 import type { HistoryTurn, ListModelsRequest, ListThreadTurnsRequest, ListThreadTurnsResponse, ModelSummary } from "../shared/protocol/requests.js";
-import type { SwarmStore } from "../server/ports/swarm_store.js";
 
-function memoryStore(): SwarmStore {
-  const groups = new Map<string, SwarmGroup>();
-  return { communication: new MemoryAgentCommunicationStore(), list: () => structuredClone([...groups.values()]), read: id => structuredClone(groups.get(id) ?? null), save(group, revision) {
-    if ((groups.get(group.id)?.revision ?? null) !== revision) throw new Error("revision conflict");
-    groups.set(group.id, structuredClone(group));
-  } };
+const stores = new Set<SqliteSwarmStore>();
+afterEach(() => {
+  for (const store of stores) store.close();
+  stores.clear();
+});
+function memoryStore() {
+  const store = new SqliteSwarmStore(null);
+  stores.add(store);
+  return store;
 }
 function harness(store = memoryStore(), manager = false) {
   let handler: import("../server/ports/swarm_runtime.js").SwarmManagerHandler | undefined;
@@ -120,26 +121,26 @@ test("swarm routes share origin, body and quiescing protection with browser conv
 
 test("durable group membership survives adapter recreation without restoring bindings or starting turns", async () => {
   const directory = mkdtempSync(join(tmpdir(), "shepherd-swarm-store-"));
-  const h = harness(new FileSwarmStore(directory));
+  const h = harness(new SqliteSwarmStore(directory));
   try {
     const group = await h.create();
     await h.request(`/swarms/${group.id}/members`, "POST", { revision: 1, name: "Solu" });
     h.api.dispose();
-    const next = harness(new FileSwarmStore(directory));
+    h.store.close();
+    const next = harness(new SqliteSwarmStore(directory));
     try {
       expect(next.api.groups.list()[0]!.members[0]!.name).toBe("Solu");
       expect(next.bindings.size).toBe(0);
       const snapshot = await (await next.request(`/swarms/${group.id}`)).json();
       expect(snapshot.manager.conversation).toBeNull(); expect(snapshot.manager.state).toBe("unknown");
       expect(next.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
-    } finally { next.dispose(); }
-    const store = new FileSwarmStore(directory), saved = store.read(group.id)!;
+    } finally { next.dispose(); next.store.close(); }
+    const store = new SqliteSwarmStore(directory), saved = store.read(group.id)!;
     expect(() => store.save({ ...saved, name: "Stale overwrite" }, 1)).toThrow("revision conflict");
-    const file = join(directory, `${group.id}.json`), persisted = readFileSync(file, "utf8");
-    writeFileSync(file, persisted.replace('"version": 1', '"version": 999'));
-    expect(() => new FileSwarmStore(directory).read(group.id)).toThrow("Invalid swarm record");
-    expect(() => new FileSwarmStore(directory).read("../other")).toThrow("Invalid swarm identity");
-  } finally { h.dispose(); rmSync(directory, { recursive: true, force: true }); }
+    expect(() => store.save({ ...saved, version: 999 } as unknown as SwarmGroup, saved.revision)).toThrow("Invalid swarm record");
+    expect(() => store.read("../other")).toThrow("Invalid swarm identity");
+    store.close();
+  } finally { h.dispose(); h.store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("service rejects duplicate active ownership and concurrent changes", async () => {
@@ -1181,7 +1182,7 @@ test("peers request, wait and reply through the web bridge without manager autho
 
 test("restart reconciles a persisted child wait once and delivers pending direct messages", async () => {
   const directory = mkdtempSync(join(tmpdir(), "web-agent-recovery-"));
-  const start = () => harness(new FileSwarmStore(directory), true);
+  const start = () => harness(new SqliteSwarmStore(directory), true);
   let h = start();
   try {
     const group = await h.create();
@@ -1191,17 +1192,17 @@ test("restart reconciles a persisted child wait once and delivers pending direct
     await h.manage(parent, "agent_request", { to: threadId, requestId: "details", body: "Which test?" });
     expect(await h.manage(parent, "swarm_wait", { until: "children" })).toMatchObject({ waiting: true });
     expect(h.store.communication.read().messages[0].deliveredAt).toBeUndefined();
-    h.dispose();
+    h.dispose(); h.store.close();
     h = start();
     await Bun.sleep(0);
     expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual(["submit:" + threadId, "submit:" + parent]);
     expect(h.store.communication.read().messages[0].deliveredAt).toBeString();
     expect(h.store.communication.read().waits).toEqual([]);
-    h.dispose();
+    h.dispose(); h.store.close();
     h = start();
     await Bun.sleep(0);
     expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
-  } finally { h.dispose(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { h.dispose(); h.store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("a child wait on a web-created worker requires a working watch and rechecks after binding", async () => {

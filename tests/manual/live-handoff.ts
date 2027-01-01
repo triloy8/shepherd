@@ -12,10 +12,21 @@ const jobs = [
 const title = "Upload layout";
 const format = 'Return one line RESULT followed by JSON keyed by North and South. Each value has fields owner (replacement name), bytes (accepted integer) and decision (board:layout:ID of the closing decision).';
 
+function readReport(label: "HANDOFF" | "RESULT", text: string) {
+  // Providers sometimes split the label and JSON across lines or fence the JSON.
+  const match = /^(HANDOFF|RESULT)\s+(?:```(?:json)?\s+)?(\{[\s\S]*\})(?:\s*```)?$/i.exec(text.trim());
+  assert(match && match[1].toUpperCase() === label, "Missing " + label + " report");
+  const report = JSON.parse(match[2]);
+  assert.deepEqual(Object.keys(report).sort(), ["North", "South"]);
+  return report;
+}
+
+function words(body: string) {
+  return body.replace(/\b(\d{1,3}),(\d{3})\b/g, "$1$2").split(/[^a-zA-Z0-9]+/);
+}
+
 async function verify(board: ProjectBoard, names: Map<string, string>, answer: string) {
-  const match = /^RESULT (\{.*\})\s*$/m.exec(answer);
-  assert(match, "Missing reader result");
-  const result = JSON.parse(match[1]);
+  const result = readReport("RESULT", answer);
   const page = await board.search("layout", "", 0);
   assert(!page.has_more, "Inspect excess board activity");
   const decisionsByJob = new Map<string, string>();
@@ -31,12 +42,12 @@ async function verify(board: ProjectBoard, names: Map<string, string>, answer: s
     const attempts = replies.filter(p => names.get(p.agent_id) === next && p.id < decision.id);
     assert.equal(attempts.length, key === "North" ? 2 : 1);
     const contains = async (id: number, bytes: number) =>
-      (await board.read(id)).body.split(/\D+/).includes(String(bytes));
+      words((await board.read(id)).body).includes(String(bytes));
     if (key === "North") assert(await contains(attempts[0].id, 768), "Missing superseded result");
     assert(await contains(attempts.at(-1)!.id, expected), "Incorrect final evidence");
     const closing = (await board.read(decision.id)).body;
     for (const word of [key, first, next, String(expected)]) {
-      assert(closing.split(/[^a-zA-Z0-9]+/).includes(word), "Missing decision detail " + word);
+      assert(words(closing).includes(word), "Missing decision detail " + word);
     }
     decisionsByJob.set(key, closing);
     assert.deepEqual(result[key], { owner: next, bytes: expected, decision: "board:layout:" + decision.id });
@@ -46,6 +57,11 @@ async function verify(board: ProjectBoard, names: Map<string, string>, answer: s
 
 // Exercise the scorer against the same isolated HTTP service without creating model threads.
 export async function checkHandoff(board: ProjectBoard) {
+  const briefs = { North: "First", South: "Second" };
+  assert.deepEqual(readReport("HANDOFF", "HANDOFF\n" + JSON.stringify(briefs)), briefs);
+  assert.deepEqual(readReport("RESULT", "RESULT\n```json\n" + JSON.stringify(briefs, null, 2) + "\n```"), briefs);
+  assert.throws(() => readReport("HANDOFF", 'HANDOFF {"North":"only"}'));
+  assert.throws(() => readReport("RESULT", "HANDOFF " + JSON.stringify(briefs)));
   const names = new Map<string, string>();
   const result: Record<string, object> = {};
   async function post(name: string, body: string, thread_id: number | null = null) {
@@ -56,7 +72,7 @@ export async function checkHandoff(board: ProjectBoard) {
   for (const { key, first, next, expected } of jobs) {
     const root = await post(first, key);
     if (key === "North") await post(next, "768 bytes", root.id);
-    await post(next, String(expected), root.id);
+    await post(next, expected.toLocaleString("en-US") + " bytes", root.id);
     const decision = await post("Manager", [key, first, next, "Accept", expected].join(" "), root.id);
     result[key] = { owner: next, bytes: expected, decision: "board:layout:" + decision.id };
   }
@@ -127,9 +143,7 @@ export async function liveHandoff(api: WebChatApi, context: SurfaceAdapterContex
   const handoff = await turn(manager, "Read agent_context and verify both submitted posts. Both owners will retire. " +
     "Write one self-contained replacement assignment per job with the appropriate evidence reference. " +
     "Return one line HANDOFF then JSON with keys North and South and string values. No further actions.");
-  const match = /^HANDOFF (\{.*\})\s*$/m.exec(handoff);
-  assert(match, "Missing manager handoff");
-  const assignments = JSON.parse(match[1]);
+  const assignments = readReport("HANDOFF", handoff);
   for (const j of jobs) group = await api.groups.retireMember(group.id, workers.get(j.first)!);
   for (const j of jobs) {
     const assignment = assignments[j.key];

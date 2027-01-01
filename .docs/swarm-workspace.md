@@ -46,7 +46,8 @@ inbox changes, revocation, project changes and distinct Fleet receipts for
 identical thread IDs. A Firefox component fixture exercised keyboard and
 pointer navigation at 320 and 1280 pixels, long IDs and message bodies.
 The [two-device trial](swarm-trial.md#two-device-fleet-trial) verified the
-protocol with an offline sender. Still verify the UI with an offline recipient,
+protocol with an offline sender. The [restart trial](swarm-trial.md#recipient-restart-during-delivery)
+verified recipient recovery over the wire. Still verify the UI with an offline recipient,
 a hub restart and a pending decision. A queued transfer alone cannot
 distinguish an offline device from an unavailable project or conversation.
 A failed read shows its error. Direct history requires a fresh read to

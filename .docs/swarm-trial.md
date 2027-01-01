@@ -364,3 +364,53 @@ the temporary route. Keep raw logs private. Provider history and managed
 workspaces can persist after archival. The test deliberately uses queued
 delivery. It does not test a wake, a hub crash, a disconnected recipient,
 cross-project consent or browser rendering of receipts.
+
+## Recipient restart during delivery
+
+**Passed 2027-01-01 on `7b2379c`.** The isolated phone hub received a
+queued request from the laptop. After SQLite committed the request the hub
+exited with code 75 before sending the commit confirmation. The trial
+supervisor waited 12 seconds and launched a new process. It reopened the
+same database and conversation. The regular Fleet service, operator
+conversation and foreground Serve route remained independent of the
+restarted process.
+
+The laptop retained one unconfirmed transfer and a reply wait while the
+recipient was offline. The replacement hub found one stored request and
+confirmed the retry with the same frame and message IDs. It collected the
+inbox, acknowledged receipt and then replied. Both stores ended with one
+request, one matching reply and no pending transfers. Both endpoints
+confirmed revocation.
+
+| Event on the laptop | Elapsed from node start |
+| --- | ---: |
+| Reply wait recorded with one pending transfer | 48.073 s |
+| Request commit confirmed after reconnect | 73.398 s |
+| Delivery and explicit acknowledgment observed | 91.334 s |
+| Reply committed | 101.187 s |
+| Automatic response completed with `68` | 103.306 s |
+| Revocation confirmed and node checks passed | 113.973 s |
+
+The laptop counted one automatic turn for its own reply wait. Its archived
+history confirmed one agent-message turn among four completed turns. The phone
+counted zero automatic turns. A direct link still cannot request a wake.
+The runner also checked that the wait cleared. This single run exercises
+a lost transport confirmation. The separate window between provider
+acceptance and local recording of a wake remains untested here. Do not
+infer a general exactly-once guarantee.
+
+### Repeat the outage
+
+Use the [same two-device setup](#repeat-on-a-private-fleet), replacing
+`--hub` with `--restart-hub` and `--node` with `--restart-node`. Keep the
+temporary Serve command running across the restart. Only the test supervisor
+should restart its child. Do not restart the dashboard or the operator's
+service. Verify the two process IDs differ, the request ID matches, the hub
+reports `replayed: true` and the node reports `wakes: 1`. Stop the temporary
+Serve route after both sides finish. A failed supervisor run retains its
+private directory for diagnosis. Inspect the checkpoint and thread state
+before removing that directory.
+
+An earlier attempt on `163c84d` stopped before the outage when the recipient
+included `requestId` on accept. The tool now describes that field as offer-only
+and reports how to correct the call. Validation remains strict.

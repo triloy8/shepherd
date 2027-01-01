@@ -4,7 +4,9 @@
 are on the draft branch alongside [M8 local and Fleet links](web-teams.md#direct-conversation-links).
 [M9 communication inspection](web-ui.md) is available on the branch.
 The [two-device trial](swarm-trial.md#two-device-fleet-trial) verified receipts
-and revocation. Rehearse migration and restart recovery before deployment. [M10](project-board.md) adds the Logbook explorer and
+and revocation. The [recipient restart trial](swarm-trial.md#recipient-restart-during-delivery)
+verified replay after a lost confirmation. Rehearse migration before deployment.
+[M10](project-board.md) adds the Logbook explorer and
 on-demand subscriptions. The [M11 handoff trial](swarm-trial.md#m11-replacement-trial) supports deferring native tasks. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
 and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
 Both were drafts at handoff. Check the actual branch and running host before
@@ -46,7 +48,7 @@ lives in the companion skills repository. See the [tool reference](web-teams.md#
 | Area | On the branch | Still open |
 | --- | --- | --- |
 | Persistence | M6 imports web team records, messages and waits into local SQLite. | Live rollout, retention policy and provider crash reconciliation. |
-| Identity and reach | Device and conversation IDs across Fleet. Teams stay on their original host. | Isolation within a team, transfer expiry and live hub restart recovery. |
+| Identity and reach | Device and conversation IDs across Fleet. Teams stay on their original host. | Isolation within a team, transfer expiry and the provider wake crash window. |
 | Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
 | Coordination | Acknowledgment, reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
 | Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |

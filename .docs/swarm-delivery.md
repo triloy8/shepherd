@@ -176,6 +176,7 @@ lost confirmations, project drift, revoked grants, conflicting duplicate
 content and outbox rollback. Loopback sockets exercise hub and node routing,
 source binding and membership loss. The [live Fleet trial](swarm-trial.md#two-device-fleet-trial)
 verified sender disconnection, recovery, acknowledgment, reply and revocation
-across Antigravity and Codex. Before rollout, restart an isolated hub during
-delivery, disconnect the recipient and check one inbox entry and one matching wake. Inspect
+across Antigravity and Codex. The [recipient restart trial](swarm-trial.md#recipient-restart-during-delivery)
+verified one stored request after retry and one wake for the sender's reply
+wait. Before rollout, inspect
 receipt state in the [M9 workspace](swarm-workspace.md) and compare it with the tools.

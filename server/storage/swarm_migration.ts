@@ -41,7 +41,7 @@ function validate(groups: SwarmGroup[], { messages, waits }: AgentCommunication)
     const member = (id: string) => team && (team.managerThreadId === id || owners.get(id) === team);
     const request = m.replyTo && seen.get(m.replyTo);
     const key = JSON.stringify([m.from, m.requestId]);
-    if (keys.has(key) || m.from === m.to || !member(m.from) || !member(m.to) ||
+    if (m.acknowledgment !== undefined || m.acknowledgmentUnavailable !== undefined || keys.has(key) || m.from === m.to || !member(m.from) || !member(m.to) ||
         ((m.kind === "submit" || m.kind === "escalate") && team?.managerThreadId !== m.to) ||
         (m.kind === "reply" ? !request || request.kind !== "request" || request.from !== m.to ||
           request.to !== m.from || request.groupId !== m.groupId : m.replyTo !== undefined)) {
@@ -53,7 +53,7 @@ function validate(groups: SwarmGroup[], { messages, waits }: AgentCommunication)
   const waiting = new Set<string>();
   for (const [i, w] of waits.entries()) {
     const request = w.messageId && seen.get(w.messageId);
-    if (waiting.has(w.threadId) || (w.until === "children"
+    if (w.until === "acknowledgment" || waiting.has(w.threadId) || (w.until === "children"
       ? w.messageId !== undefined || teams.get(w.groupId)?.managerThreadId !== w.threadId
       : !request || request.kind !== "request" || request.from !== w.threadId || request.groupId !== w.groupId)) {
       throw Error(`Invalid wait relationship at index ${i} in agent-communication/snapshot.json.`);

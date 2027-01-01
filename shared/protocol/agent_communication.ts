@@ -12,12 +12,15 @@ export type AgentMessage = {
   requestId: string;
   replyTo?: string;
   deliveredAt?: string;
+  acknowledgment?: "required";
+  acknowledgedAt?: string;
+  acknowledgmentUnavailable?: string;
 };
 
 export type AgentWait = {
   threadId: string;
   groupId: string;
-  until: "reply" | "children";
+  until: "acknowledgment" | "reply" | "children";
   messageId?: string;
   createdAt: string;
 };
@@ -44,13 +47,15 @@ function validMessage(message: AgentMessage): boolean {
     && typeof message.body === "string" && message.body.trim().length > 0
     && timestamp(message.createdAt)
     && (message.replyTo === undefined || identifier(message.replyTo))
+    && (message.acknowledgment === undefined || (message.acknowledgment === "required" && ["message", "request"].includes(message.kind)))
+    && (message.acknowledgedAt === undefined || (message.acknowledgment === "required" && !!message.deliveredAt && timestamp(message.acknowledgedAt)))
     && (message.deliveredAt === undefined || timestamp(message.deliveredAt));
 }
 
 function validWait(wait: AgentWait): boolean {
   return !!wait && identifier(wait.threadId) && identifier(wait.groupId)
-    && (wait.until === "reply" || wait.until === "children")
-    && (wait.messageId === undefined || identifier(wait.messageId))
+    && (wait.until === "acknowledgment" || wait.until === "reply" || wait.until === "children")
+    && (wait.until === "children" ? wait.messageId === undefined : identifier(wait.messageId))
     && timestamp(wait.createdAt);
 }
 

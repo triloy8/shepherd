@@ -65,13 +65,21 @@ Use a consistent SQLite backup or a complete offline copy. Reconcile newer
 dispatches and provider turns before rollback. No reverse importer is provided.
 Replaying an old pending dispatch can repeat real work.
 
+## M7 upgrade
+
+The first M7 open of a recognized version 1 database adds a nullable
+`acknowledged_at` column and indexes for outstanding requests and receipts
+in one transaction. Schema version 2 preserves existing waits and delivery
+timestamps. Older binaries reject this version. Back up the stopped database
+before upgrading. Fresh imports go directly to version 2.
+
 ## Storage boundaries
 
 | Record | Behavior |
 | --- | --- |
 | Team | One bounded JSON payload per team with indexed ID and a revision checked in the SQL write. Membership, retirement, roles and dispatch receipts change together. |
-| Message | One immutable payload per message plus a delivery timestamp. Sequence preserves order. Sender and request ID uniquely identify retries. Indexes support reply lookup, recent history and pending delivery. |
-| Wait | One current wait per conversation linked to its group and, for replies, the original request. A submission and removal of the sender's wait commit together. |
+| Message | One immutable payload per message plus separate delivery and acknowledgment timestamps. Sequence preserves order. Sender and request ID uniquely identify retries. Indexes support reply lookup, recent history and pending delivery. |
+| Wait | One current wait per conversation linked to its group and, for replies or receipts, the original message. A submission and removal of the sender's wait commit together. |
 | Pending work | A pending wake is derived from undelivered rows and matching waits. A matching reply can resume a waiter even when queued. Startup reconciles child waits. |
 
 The [communication adapter](../server/storage/agent_communication_store.ts)
@@ -108,5 +116,7 @@ bun run check
 bun run test
 ```
 
-The [next delivery milestone](swarm-delivery.md) can build on these records.
-Keep native acknowledgment separate from the current delivery timestamp.
+A [required receipt](swarm-delivery.md) uses the first confirmation time.
+A linked reply and its confirmation commit together. A satisfied receipt
+wait stays recoverable until a wake succeeds or the sender collects the
+result. No separate acknowledgment message is created.

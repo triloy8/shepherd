@@ -1,8 +1,10 @@
 # M7–M8 · Conversation messaging and delivery
 
-**Design target · 2027-01-01.** [Current tools](web-teams.md#native-communication-trial)
-are team-scoped. The examples below describe proposed behavior after
-[local persistence](swarm-storage.md). They are not commands available today.
+**Draft branch · 2027-01-01.** M7 implements [team-scoped tools](web-teams.md#native-communication-trial)
+with [local persistence](swarm-storage.md). M8 remains a design target.
+Fleet hosts use their device ID. Standalone hosts use `local` within that
+installation only. The runtime rejects foreign device IDs before lookup.
+Stored routes are local thread IDs scoped by the host database.
 
 ## M7 Make contact independent of delegation
 
@@ -20,10 +22,9 @@ for another conversation. The runtime binds the sender to the active turn.
 The agent chooses the recipient and delivery preference.
 
 Keep `agent_context` as the entry point for the inbox, outstanding requests,
-reachable addresses and capabilities. Generalize `swarm_wait` to `agent_wait`
-when waits become conversation-scoped. Keep child waits manager-only.
-Update provider schemas, role instructions, examples and tests together at
-cutover. No legacy alias. Leave hierarchical submission and escalation
+reachable addresses and capabilities. Use `agent_wait` for receipts, replies
+and manager-only child waits. The old wait tool and string destinations
+have been removed. Refresh tool discovery for existing sessions. Leave hierarchical submission and escalation
 attached to the responsible manager.
 
 ## Delivery, acknowledgment and reply
@@ -44,11 +45,11 @@ does not approve a change, accept work or authorize execution. A rejection
 can both acknowledge a request and deny it. Keep approval decisions bound
 to their existing authority checks.
 
-**Proposed exchange.** A Director sends a decision that must reach a
+**Example exchange.** A Director sends a decision that must reach a
 Coordinator before the Director can close the handoff.
 
 ```text
-Director     agent_message(to=coordinator, body=decision, delivery=wake,
+Director     agent_message(to=coordinator.address, body=decision, delivery=wake,
                            acknowledgment=required, requestId=decisionKey)
 Shepherd     returns messageId
 Coordinator  agent_ack(messageId)
@@ -76,11 +77,16 @@ Shepherd     returns the existing receipt or registers a durable wait
 [The trials](swarm-trial.md) showed why this matters. Two teams produced the
 right answer with unread authorizations. A later team returned a private
 decision reference before editing. The reference was a test instrument.
-A native acknowledgment should use message IDs and authenticated participants.
+The native version uses the original message ID and active recipient turn.
+The inspector shows why an unconfirmed receipt became unavailable. The
+sender can recheck via `agent_wait`. Revocation does not start a new turn.
+There is no automatic expiry or cancellation tool.
 
-**Acceptance.** Test immediate, delayed, duplicate, wrong-recipient and
-post-restart acknowledgments. Test a negative reply, a silent message with
-no waiter, a busy recipient and a closed team. Verify independently that
+**Regression coverage.** Automated tests cover immediate, delayed, duplicate, wrong-recipient and
+post-restart acknowledgments, a negative reply, a silent message with
+no waiter, a busy recipient and a closed team.
+
+**Before rollout.** Verify independently that
 the approval system rejected any unauthorized decision. Repeat the delivery
 trial with different supported providers and no Swarm skill.
 

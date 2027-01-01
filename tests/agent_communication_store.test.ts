@@ -213,3 +213,23 @@ test("invalid team ownership fails before conversion and leaves the original ros
     expect(JSON.parse(readFileSync(join(dir, "team.json"), "utf8"))).toEqual(team());
   }
 });
+
+test("version one upgrades in place and ready receipt waits survive reopening", () => {
+  const { dir, db } = fixture();
+  new SqliteSwarmStore(dir).close();
+  const raw = new Database(db);
+  raw.exec("DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
+  raw.close();
+  const upgraded = new SqliteSwarmStore(dir);
+  expect(upgraded.communication.read()).toEqual(snapshot());
+  const message = { ...snapshot().messages[0]!, id: "new", requestId: "new", acknowledgment: "required" as const };
+  upgraded.communication.append(message);
+  const wait = { ...snapshot().waits[0]!, until: "acknowledgment" as const, messageId: message.id };
+  upgraded.communication.setWait(wait);
+  upgraded.communication.acknowledge(message.id, now);
+  upgraded.close();
+  const reopened = new SqliteSwarmStore(dir);
+  expect(reopened.communication.readyAcknowledgments()).toEqual([wait]);
+  expect(reopened.communication.message(message.id)?.acknowledgedAt).toBe(now);
+  reopened.close();
+});

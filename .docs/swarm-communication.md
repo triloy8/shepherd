@@ -1,8 +1,9 @@
 # Swarm communication and project knowledge
 
-**Handoff · 2027-01-01.** [M6 storage](swarm-storage.md) is on the draft branch.
-Rehearse the migration before deployment. [M7 delivery](swarm-delivery.md)
-is the next design milestone. M7–M11 remain unimplemented. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
+**Handoff · 2027-01-01.** [M6 storage](swarm-storage.md) and [M7 local receipts](swarm-delivery.md)
+are on the draft branch. Rehearse migration and run a live receipt trial before
+deployment. M8–M11 remain open. Next, define who can create and revoke
+same-host links outside a team before extending reach. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
 and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
 Both were drafts at handoff. Check the actual branch and running host before
 assuming a capability is deployed.
@@ -17,7 +18,7 @@ teach collaboration practices. Logbook preserves project knowledge.
 | Sequence | Outcome | Evidence required to move on |
 | --- | --- | --- |
 | [M6 · SQLite](swarm-storage.md) | Implemented on the branch. SQLite replaces file snapshots on each host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
-| [M7 · Delivery](swarm-delivery.md) | Address conversations, request optional acknowledgment and wait for receipts. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
+| [M7 · Delivery](swarm-delivery.md) | Implemented on the branch. Conversations use local addresses, optional acknowledgments and durable waits. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
 | [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Connect authorized solo conversations, teams, projects and Fleet devices. | Test offline replay and revocation without widening access or duplicating inbox entries. |
 | [M9 · Workspace](swarm-workspace.md) | Inspect communication paths, receipts, outstanding decisions and evidence. | Trace a handoff on phone and desktop without waking agents. |
 | [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Start with the explorer and non-waking modes. Resolve wake policy before enabling automatic turns. |
@@ -43,9 +44,9 @@ lives in the companion skills repository. See the [tool reference](web-teams.md#
 | Area | On the branch | Still open |
 | --- | --- | --- |
 | Persistence | M6 imports web team records, messages and waits into local SQLite. | Live rollout, retention policy and provider crash reconciliation. |
-| Identity and reach | Existing conversation IDs on one web host. Active parents, children and peers can exchange messages. | Explicit links outside teams, isolation within a team and cross-device routing. |
+| Identity and reach | Device and conversation IDs on one web host. Active parents, children and peers can exchange messages. | Explicit links outside teams, isolation within a team and cross-device routing. |
 | Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
-| Coordination | Reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
+| Coordination | Acknowledgment, reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
 | Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |
 | Knowledge | Opt-in Logbook search, read, publish and reply for mapped web projects, including solo conversations. | Subscriptions, change cursors for notifications and board UI. |
 | Guidance | Tool schemas and short role instructions work without loading a skill. | M3 is in [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38). It moves experimental strategies into Research and trims Swarm guidance. |
@@ -133,7 +134,7 @@ a swarm and let independent reviewers stay isolated until submission.
 These are the delivery goals. Today silent and queued messages are collected
 through the inbox. Urgent and wake behave alike for busy recipients. See
 [M7 receipts](swarm-delivery.md#delivery-acknowledgment-and-reply) for how
-the sender will distinguish delivery from explicit acknowledgment.
+the sender distinguishes delivery from explicit acknowledgment.
 
 | Delivery | Runtime behavior |
 | --- | --- |
@@ -220,7 +221,7 @@ The [paired layout trial and implementation follow-up](swarm-trial.md) used
 Shepherd `e1f07c8`. Both initial teams produced correct arithmetic with unread
 decisions. A follow-up required a matching acknowledgment before editing and
 verified it from the event order. A fresh Reader recovered the handoff from
-Logbook. This was an agent-level instruction. M7 still needs native receipts.
+Logbook. This was an agent-level instruction. M7 now supports native receipts. The live trial still needs a rerun with those tools.
 
 ### Chromedome acceptance scenario
 

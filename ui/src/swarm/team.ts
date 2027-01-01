@@ -53,7 +53,7 @@ export function teamsFor(source: Source, manager: string | null, showRetired: bo
     const waits = new Map<string, string>();
     if (group.lifecycle === "active") for (const live of liveBranch) {
       for (const wait of state.details.get(live.id)?.snapshot?.communication?.waits ?? []) {
-        waits.set(wait.threadId, wait.until === "children" ? "Waiting for workers" : "Waiting for reply");
+        waits.set(wait.threadId, wait.until === "children" ? "Waiting for workers" : wait.until === "acknowledgment" ? "Waiting for acknowledgment" : "Waiting for reply");
       }
     }
     const activity = teamActivity(source, liveBranch, total, waits.size > 0);

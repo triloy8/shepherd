@@ -23,6 +23,7 @@ function GroupCommunication({ team, group }: { team: Team; group: SwarmGroup }) 
           const request = messages.find(message => message.id === wait.messageId);
           return <li key={wait.threadId}>
             <strong>{name(wait.threadId)}</strong> waiting for {wait.until === "children" ? "child agents"
+              : wait.until === "acknowledgment" ? "an acknowledgment"
               : request ? "a reply from " + name(request.to) : "a reply"}
             <small>Since <Timestamp value={wait.createdAt} /></small>
           </li>;
@@ -38,6 +39,9 @@ function GroupCommunication({ team, group }: { team: Team; group: SwarmGroup }) 
             <p dir="auto">{message.body}</p>
             <small>Created <Timestamp value={message.createdAt} />
               {message.deliveredAt && <> · Delivered <Timestamp value={message.deliveredAt} /></>}
+              {message.acknowledgedAt ? <> · Acknowledged <Timestamp value={message.acknowledgedAt} /></>
+                : message.acknowledgment && (message.acknowledgmentUnavailable
+                  ? " · Acknowledgment unavailable · " + message.acknowledgmentUnavailable : " · Acknowledgment pending")}
             </small>
           </li>)}
       </ol>}

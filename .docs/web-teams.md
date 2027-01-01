@@ -29,11 +29,23 @@ Closing the parent team also disables messaging in its child teams.
 Peer messages never authorize management actions.
 
 - `agent_context` lists participants and collects up to 20 inbox messages.
-  Check `remaining` to drain a backlog. Use conversation IDs for addressing.
+  Check `remaining` to drain a backlog. Copy the participant's `address`
+  object into `to`. Both `deviceId` and `threadId` are required.
+  The oldest 20 delivered items needing receipt and the oldest 20 unanswered
+  requests appear separately in `pendingAcknowledgments` and `outstandingRequests`.
+  Confirm or answer them to advance each list.
 - `agent_message` queues information. `agent_request` asks for a reply.
   Call `agent_reply` with the original request's `messageId` as `replyTo`.
   Reuse the same sender-scoped `requestId` and payload for a retry.
-- `swarm_wait` with `until: "reply"` and `messageId` registers a reply wait.
+- Add `acknowledgment: "required"` to a message or request when receipt matters.
+  The recipient calls `agent_ack({messageId})` with the incoming message's `id`.
+  A linked reply also confirms receipt, even if it declines the request.
+  Receipt grants no approval. Reading the inbox records delivery only.
+- `agent_wait` with `until: "acknowledgment"` and the outgoing `messageId`
+  returns an existing `acknowledgedAt`, reports `unavailable` for a lost route,
+  or registers a durable wait. Only one wait is active per conversation.
+  A new pending wait replaces the previous one.
+- `agent_wait` with `until: "reply"` and `messageId` registers a reply wait.
   A manager can use `until: "children"` to wait for its team. This installs
   watches before checking which workers are still busy. When the result
   says `waiting: true`, finish the turn. The ordinary completion notice to the

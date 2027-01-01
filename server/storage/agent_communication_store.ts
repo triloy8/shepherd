@@ -2,11 +2,12 @@ import type { Database } from "bun:sqlite";
 import type { AgentCommunicationStore, WakeRoute } from "../ports/agent_communication_store.js";
 import { isAgentCommunication, type AgentMessage, type AgentWait } from "../../shared/protocol/agent_communication.js";
 
-type Row = { payload: string; delivered_at: string | null };
+type Row = { payload: string; delivered_at: string | null; acknowledged_at: string | null };
 
 function decode(row: Row): AgentMessage {
   const message: AgentMessage = JSON.parse(row.payload);
   if (row.delivered_at) message.deliveredAt = row.delivered_at;
+  if (row.acknowledged_at) message.acknowledgedAt = row.acknowledged_at;
   return message;
 }
 
@@ -19,20 +20,20 @@ export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
   }
 
   message(id: string) {
-    return this.one("SELECT payload, delivered_at FROM messages WHERE id = ?", id);
+    return this.one("SELECT payload, delivered_at, acknowledged_at FROM messages WHERE id = ?", id);
   }
 
   sent(sender: string, requestId: string) {
-    return this.one("SELECT payload, delivered_at FROM messages WHERE sender = ? AND request_id = ?", sender, requestId);
+    return this.one("SELECT payload, delivered_at, acknowledged_at FROM messages WHERE sender = ? AND request_id = ?", sender, requestId);
   }
 
   reply(requestId: string) {
-    return this.one("SELECT payload, delivered_at FROM messages WHERE reply_to = ? ORDER BY seq LIMIT 1", requestId);
+    return this.one("SELECT payload, delivered_at, acknowledged_at FROM messages WHERE reply_to = ? ORDER BY seq LIMIT 1", requestId);
   }
 
   snapshot(groupId: string) {
     const messages = this.db.query<Row, [string]>(`
-      SELECT payload, delivered_at FROM messages WHERE group_id = ? ORDER BY seq DESC LIMIT 100
+      SELECT payload, delivered_at, acknowledged_at FROM messages WHERE group_id = ? ORDER BY seq DESC LIMIT 100
     `).all(groupId).reverse().map(decode);
     const waits = this.db.query<{ payload: string }, [string]>(
       "SELECT payload FROM waits WHERE group_id = ? ORDER BY rowid"
@@ -46,12 +47,37 @@ export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
       AND (group_id, sender) IN (SELECT json_extract(value,'$.groupId'), json_extract(value,'$.sender') FROM json_each(?))`;
     const allowed = JSON.stringify(routes);
     const inbox = this.db.query<Row, [string, string]>(
-      `SELECT payload, delivered_at ${filter} ORDER BY seq LIMIT 20`
+      `SELECT payload, delivered_at, acknowledged_at ${filter} ORDER BY seq LIMIT 20`
     ).all(recipient, allowed).map(decode);
     const count = inbox.length < 20 ? inbox.length : this.db.query<{ n: number }, [string, string]>(
       `SELECT count(*) AS n ${filter}`
     ).get(recipient, allowed)!.n;
     return { inbox, remaining: count - inbox.length };
+  }
+
+  obligations(kind: "receipt" | "reply", recipient: string, routes: { groupId: string; sender: string }[]) {
+    const pending = kind === "receipt"
+      ? "acknowledged_at IS NULL AND json_extract(payload,'$.acknowledgment') = 'required'"
+      : "json_extract(payload,'$.kind') = 'request' AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.reply_to = messages.id)";
+    return this.db.query<Row, [string, string]>(`
+      SELECT payload, delivered_at, acknowledged_at FROM messages
+      WHERE recipient = ? AND delivered_at IS NOT NULL AND ${pending}
+        AND (group_id, sender) IN (SELECT json_extract(value,'$.groupId'), json_extract(value,'$.sender') FROM json_each(?))
+      ORDER BY seq LIMIT 20
+    `).all(recipient, JSON.stringify(routes)).map(decode);
+  }
+
+  acknowledge(id: string, at: string) {
+    this.db.run(`UPDATE messages SET acknowledged_at = ?, delivered_at = coalesce(delivered_at, ?)
+      WHERE id = ? AND acknowledged_at IS NULL AND json_extract(payload,'$.acknowledgment') = 'required'`, [at, at, id]);
+  }
+
+  readyAcknowledgments(recipient?: string) {
+    return this.db.query<{ payload: string }, [string | null]>(`
+      SELECT w.payload FROM waits w JOIN messages m ON m.id = w.request
+      WHERE w.thread = coalesce(?, w.thread) AND json_extract(w.payload,'$.until') = 'acknowledgment'
+        AND m.acknowledged_at IS NOT NULL
+    `).all(recipient ?? null).map(row => JSON.parse(row.payload) as AgentWait);
   }
 
   wakeCandidates(recipient?: string) {
@@ -74,6 +100,7 @@ export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
     if (!isAgentCommunication({ messages: [message], waits: [] })) throw new Error("Invalid agent message.");
     this.db.transaction(() => {
       this.insert(message);
+      if (message.kind === "reply") this.acknowledge(message.replyTo!, message.createdAt);
       if (message.kind === "submit") this.db.run("DELETE FROM waits WHERE thread = ?", [message.from]);
     })();
   }
@@ -93,22 +120,22 @@ export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
     this.db.run("INSERT OR REPLACE INTO waits(payload) VALUES (?)", [JSON.stringify(wait)]);
   }
 
-  delivered(messages: AgentMessage[], at: string, children?: AgentWait) {
+  delivered(messages: AgentMessage[], at: string, resolved?: AgentWait) {
     this.db.transaction(() => {
       for (const m of messages) {
         this.db.run("UPDATE messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL", [at, m.id]);
         if (m.kind === "reply") this.db.run(
           "DELETE FROM waits WHERE thread = ? AND group_id = ? AND request = ?", [m.to, m.groupId, m.replyTo!]);
       }
-      if (children) this.db.run(
-        "DELETE FROM waits WHERE thread = ? AND group_id = ? AND request IS NULL AND payload = ?",
-        [children.threadId, children.groupId, JSON.stringify(children)]);
+      if (resolved) this.db.run(
+        "DELETE FROM waits WHERE thread = ? AND group_id = ? AND payload = ?",
+        [resolved.threadId, resolved.groupId, JSON.stringify(resolved)]);
     })();
   }
 
   /** Full export for migration verification and isolated trials only. */
   read() {
-    const messages = this.db.query<Row, []>("SELECT payload, delivered_at FROM messages ORDER BY seq").all().map(decode);
+    const messages = this.db.query<Row, []>("SELECT payload, delivered_at, acknowledged_at FROM messages ORDER BY seq").all().map(decode);
     return { messages, waits: this.waits() };
   }
 }

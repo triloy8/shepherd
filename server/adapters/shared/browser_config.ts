@@ -1,4 +1,5 @@
 export type WebConfig = {
+  deviceId?: string;
   hostname: "127.0.0.1";
   port: number;
   origins: string[];

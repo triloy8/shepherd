@@ -12,12 +12,13 @@ const turn = { threadId: "self", turnId: "active" };
 const message = { body: "Review", requestId: "operation" };
 const calls = {
   agent_context: {},
-  agent_message: { to: "other", ...message },
-  agent_request: { to: "other", ...message },
+  agent_message: { to: { deviceId: "local", threadId: "other" }, ...message },
+  agent_request: { to: { deviceId: "local", threadId: "other" }, ...message },
+  agent_ack: { messageId: "request" },
   agent_reply: { replyTo: "request", ...message },
   swarm_submit: message,
   swarm_escalate: message,
-  swarm_wait: { until: "reply" },
+  agent_wait: { until: "reply" },
 };
 
 function registry() {
@@ -36,8 +37,12 @@ test("Codex exposes strict Shepherd communication schemas and preserves the orig
   for (const [tool, args] of Object.entries(calls)) {
     const properties: Record<string, unknown> = Object.fromEntries(Object.keys(args).map(key => [key, { type: "string" }]));
     if ("to" in args || "replyTo" in args) properties.delivery = { type: "string", enum: ["silent", "queued", "wake", "urgent"] };
-    if (tool === "swarm_wait") {
-      properties.until = { type: "string", enum: ["reply", "children"] };
+    if ("to" in args) {
+      properties.to = { type: "object", required: ["deviceId", "threadId"], additionalProperties: false };
+      properties.acknowledgment = { type: "string", enum: ["required"] };
+    }
+    if (tool === "agent_wait") {
+      properties.until = { type: "string", enum: ["reply", "acknowledgment", "children"] };
       properties.messageId = { type: "string" };
     }
     const schema = namespace.tools.find(spec => spec.name === tool)?.inputSchema;

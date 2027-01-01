@@ -61,7 +61,7 @@ async function trial() {
   for (const [threadId, name] of [[asker, "asker"], [responder, "responder"]]) {
     group = await api.groups.addMember(group.id, group.revision, { name, threadId, assignment: "Communication trial" });
   }
-  await send(asker, 'Use agent_context to find responder. Send agent_request to responder with body "Reply with only ORANGE", delivery "queued", requestId "color". Register swarm_wait until reply using its messageId and end this turn. On the subsequent reply turn, call swarm_submit to parent with the exact reply body and requestId "handoff".');
+  await send(asker, 'Use agent_context to find responder. Send agent_request to responder with body "Reply with only ORANGE", delivery "queued", requestId "color". Register agent_wait until reply using its messageId and end this turn. On the subsequent reply turn, call swarm_submit to parent with the exact reply body and requestId "handoff".');
   const pending = store.communication.read();
   assert.equal(pending.waits.length, 1);
   assert.equal(pending.waits[0].messageId, pending.messages[0].id);

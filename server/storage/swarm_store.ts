@@ -7,6 +7,13 @@ import { SqliteAgentCommunicationStore } from "./agent_communication_store.js";
 import { legacyState, syncDirectory } from "./swarm_migration.js";
 
 const applicationId = 0x53485044; // SHPD
+const receipts = `
+  ALTER TABLE messages ADD COLUMN acknowledged_at TEXT;
+  CREATE INDEX requests ON messages(recipient, seq) WHERE json_extract(payload,'$.kind') = 'request';
+  CREATE INDEX obligations ON messages(recipient, seq)
+    WHERE acknowledged_at IS NULL AND json_extract(payload,'$.acknowledgment') = 'required';
+  PRAGMA user_version = 2;
+`;
 const schema = `
   CREATE TABLE teams (
     payload TEXT NOT NULL,
@@ -38,7 +45,7 @@ const schema = `
     request TEXT GENERATED ALWAYS AS (json_extract(payload,'$.messageId')) STORED REFERENCES messages(id)
   ) STRICT;
   PRAGMA application_id = ${applicationId};
-  PRAGMA user_version = 1;
+  ${receipts}
 `;
 
 function groupRecord(row: { payload: string }): SwarmGroup {
@@ -97,11 +104,14 @@ function open(directory: string | null) {
   const db = new Database(path, { readwrite: true });
   try {
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
-    if (version !== 1) throw Error(`Unsupported swarm database version ${version}.`);
+    if (version !== 1 && version !== 2) throw Error(`Unsupported swarm database version ${version}.`);
     if (db.query<{ application_id: number }, []>("PRAGMA application_id").get()?.application_id !== applicationId) {
       throw Error("Unrecognized swarm database.");
     }
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2500; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
+    if (version === 1) db.transaction(() => {
+      if (db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version === 1) db.exec(receipts);
+    }).immediate();
     if (!initialized) {
       writeFileSync(marker, "shepherd.db\n", { mode: 0o600, flag: "wx", flush: true });
       syncDirectory(directory);

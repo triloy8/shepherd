@@ -15,6 +15,7 @@ import { WebChatApi } from "./api.js";
 export function createWebSurface(store: (directory: string) => SwarmStore, fleet?: FleetDiscovery, supervised = false): SurfaceDefinition {
   return { configure(environment) {
     const config = readWebConfig(environment);
+    if (fleet) config.deviceId = fleet.initial.self.id;
     const board = configureLogbook(environment);
     const directory = environment.SHEPHERD_SWARM_STATE_DIR ?? join(homedir(), ".shepherd", "swarm-groups");
     if (!isAbsolute(directory)) throw new Error("SHEPHERD_SWARM_STATE_DIR must be an absolute path.");

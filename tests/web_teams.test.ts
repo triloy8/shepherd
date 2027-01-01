@@ -1121,11 +1121,11 @@ test("web provisioning honors provider, role, nested manager limits and authorit
     expect((await retire(parent)).status).toBe(404);
     h.active.set(sub.threadId, "manager-turn");
     h.active.set(threadId, "turn-1");
-    const send = (requestId: string) => h.manage(threadId, "agent_request", { to: sub.threadId, body: "Question", requestId }, "turn-1");
+    const send = (requestId: string) => h.manage(threadId, "agent_request", { to: { deviceId: "local", threadId: sub.threadId }, body: "Question", requestId }, "turn-1");
     await send("before");
     await h.api.groups.close(parent.id, parent.revision);
     await expect(send("after")).rejects.toThrow("participant");
-    await expect(h.manage(sub.threadId, "agent_request", { to: threadId, body: "Question", requestId: "reverse" })).rejects.toThrow("participant");
+    await expect(h.manage(sub.threadId, "agent_request", { to: { deviceId: "local", threadId: threadId }, body: "Question", requestId: "reverse" })).rejects.toThrow("participant");
     expect(await h.manage(sub.threadId, "agent_context")).toMatchObject({ participants: [], inbox: [] });
     const restarted = harness(h.store, true);
     try {
@@ -1148,13 +1148,13 @@ test("peers request, wait and reply through the web bridge without manager autho
     }) as { threadId: string }).threadId;
     const a = await delegate("a"), b = await delegate("b");
     const read = async () => (await (await h.request("/swarms/" + group.id)).json()).communication;
-    const args = { to: b, body: "Which alignment?", requestId: "ask" };
+    const args = { to: { deviceId: "local", threadId: b }, body: "Which alignment?", requestId: "ask" };
     await expect(h.manage(a, "agent_request", args, "stale")).rejects.toThrow("active");
-    await expect(h.manage(a, "agent_request", { ...args, to: "other" }, "turn-1")).rejects.toThrow("participant");
+    await expect(h.manage(a, "agent_request", { ...args, to: { deviceId: "local", threadId: "other" } }, "turn-1")).rejects.toThrow("participant");
     const request = await h.manage(a, "agent_request", args, "turn-1") as { messageId: string };
     expect(await h.manage(a, "agent_request", args, "turn-1")).toEqual(request);
     await expect(h.manage(a, "agent_request", { ...args, body: "Different" }, "turn-1")).rejects.toThrow("requestId");
-    expect(await h.manage(a, "swarm_wait", { until: "reply", messageId: request.messageId }, "turn-1")).toMatchObject({ waiting: true });
+    expect(await h.manage(a, "agent_wait", { until: "reply", messageId: request.messageId }, "turn-1")).toMatchObject({ waiting: true });
     expect((await read()).waits).toHaveLength(1);
     expect(await h.manage(b, "agent_context", {}, "turn-1")).toMatchObject({ inbox: [{ from: a, body: args.body }] });
     expect(await h.manage(b, "agent_context", {}, "turn-1")).toMatchObject({ inbox: [] });
@@ -1189,8 +1189,8 @@ test("restart reconciles a persisted child wait once and delivers pending direct
     const parent = group.managerThreadId;
     h.active.set(parent, "manager-turn");
     const { threadId } = await h.manage(parent, "swarm_delegate", { name: "worker", assignment: "Inspect", requestId: "one" }) as { threadId: string };
-    await h.manage(parent, "agent_request", { to: threadId, requestId: "details", body: "Which test?" });
-    expect(await h.manage(parent, "swarm_wait", { until: "children" })).toMatchObject({ waiting: true });
+    await h.manage(parent, "agent_request", { to: { deviceId: "local", threadId: threadId }, requestId: "details", body: "Which test?" });
+    expect(await h.manage(parent, "agent_wait", { until: "children" })).toMatchObject({ waiting: true });
     expect(h.store.communication.read().messages[0].deliveredAt).toBeUndefined();
     h.dispose(); h.store.close();
     h = start();
@@ -1214,10 +1214,10 @@ test("a child wait on a web-created worker requires a working watch and rechecks
     });
     const child = (await response.json()).group.members[0].threadId;
     h.active.set(group.managerThreadId, "manager-turn");
-    await h.manage(group.managerThreadId, "agent_request", { to: child, body: "Ready?", requestId: "ready" });
+    await h.manage(group.managerThreadId, "agent_request", { to: { deviceId: "local", threadId: child }, body: "Ready?", requestId: "ready" });
     await Bun.sleep(0);
     expect(h.active.get(child)).toBe("turn-1");
-    const wait = () => h.manage(group.managerThreadId, "swarm_wait", { until: "children" });
+    const wait = () => h.manage(group.managerThreadId, "agent_wait", { until: "children" });
     h.failWatch(true);
     await expect(wait()).rejects.toThrow("watch unavailable");
     expect(h.store.communication.read().waits).toEqual([]);
@@ -1241,7 +1241,7 @@ test("restart delivers watch reconciliation together with a manager escalation",
     const { managerThreadId: manager } = await h.create();
     h.active.set(manager, "manager-turn");
     const { threadId } = await h.manage(manager, "swarm_delegate", { name: "worker", assignment: "Inspect", requestId: "one" }) as { threadId: string };
-    await h.manage(manager, "swarm_wait", { until: "children" });
+    await h.manage(manager, "agent_wait", { until: "children" });
     await h.manage(threadId, "swarm_escalate", { requestId: "urgent", body: "Missing input" }, "turn-1");
     h.dispose();
     h = harness(store, true);
@@ -1256,5 +1256,40 @@ test("restart delivers watch reconciliation together with a manager escalation",
     expect(prompts[0]).toContain("Missing input");
     expect(prompts[0]).toContain("swarm_status");
     expect(store.communication.read().waits).toEqual([]);
+  } finally { h.dispose(); }
+});
+
+test("the web bridge wakes a receipt waiter without treating acknowledgment as a reply", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const group = await h.create();
+    const parent = group.managerThreadId;
+    h.active.set(parent, "manager-turn");
+    const worker = await h.manage(parent, "swarm_delegate", {
+      name: "worker", requestId: "worker", assignment: "Check alignment.",
+    }) as { threadId: string };
+    const { messageId } = await h.manage(parent, "agent_request", {
+      to: { deviceId: "local", threadId: worker.threadId }, acknowledgment: "required",
+      body: "Which alignment?", delivery: "queued", requestId: "ask",
+    }) as { messageId: string };
+    await h.manage(parent, "agent_wait", { until: "acknowledgment", messageId });
+    h.active.set(parent, null);
+    const submit = h.context.ingress.submitTurn;
+    const prompts: string[] = [];
+    h.context.ingress.submitTurn = async (id, req) => {
+      prompts.push(JSON.stringify(req.input));
+      return submit(id, req);
+    };
+    const call = (tool: string, args = {}) => h.manage(worker.threadId, tool, args, "turn-1");
+    await call("agent_context");
+    await call("agent_ack", { messageId });
+    await call("agent_ack", { messageId });
+    await Bun.sleep(0);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Receipt confirmed for message " + messageId);
+    expect(await call("agent_context")).toMatchObject({ pendingAcknowledgments: [], outstandingRequests: [{ messageId }] });
+    await call("agent_reply", { replyTo: messageId, body: "No", requestId: "deny", delivery: "queued" });
+    expect(await call("agent_context")).toMatchObject({ outstandingRequests: [] });
+    expect(prompts).toHaveLength(1);
   } finally { h.dispose(); }
 });

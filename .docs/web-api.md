@@ -563,8 +563,11 @@ Token input/output/total counts may be null. `last` and `total` token breakdowns
 in append order and current waits for that team. The roster refreshes after
 a `swarm` event. A message carries sender and recipient conversation IDs,
 kind, delivery mode, body, request ID, creation time and optional reply and
-delivery information. A wait names the conversation and the condition
-(`reply` with a message ID, or `children`). See the
+delivery information. A required receipt adds `acknowledgment: "required"`
+and, once confirmed, `acknowledgedAt`. An unfulfilled receipt can carry an
+`acknowledgmentUnavailable` reason when the route closes. A wait names the
+conversation and condition (`reply` or `acknowledgment` with a message ID,
+or `children`). See the
 [wire types](../shared/protocol/agent_communication.ts).
 
 Reading the snapshot leaves delivery receipts unchanged. Agent inbox reads

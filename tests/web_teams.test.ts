@@ -1293,3 +1293,81 @@ test("the web bridge wakes a receipt waiter without treating acknowledgment as a
     expect(prompts).toHaveLength(1);
   } finally { h.dispose(); }
 });
+
+test("solo links require mutual consent, stay private and cannot revive queued work after revoke", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const solo = async (project = "owner/repo") => {
+      const { threadId } = await (await h.request("/conversations", "POST", { project })).json();
+      h.active.set(threadId, "manager-turn");
+      return threadId as string;
+    };
+    const a = await solo(), b = await solo(), c = await solo(), other = await solo("other/repo");
+    const address = (threadId: string) => ({ deviceId: "local", threadId });
+    const offer = { action: "offer", to: address(b), requestId: "contact" };
+    const send = { to: address(b), body: "Which test?", requestId: "question", acknowledgment: "required" };
+    const context = (id: string) => h.manage(id, "agent_context", {});
+    expect(await context(a)).toMatchObject({ participants: [], links: [] });
+    for (const to of [address(other), address(a), address("unknown"), { deviceId: "remote", threadId: b }]) {
+      await expect(h.manage(a, "agent_link", { ...offer, to })).rejects.toThrow();
+    }
+    await expect(h.manage(a, "agent_link", offer, "stale")).rejects.toThrow("active");
+    const pending = await h.manage(a, "agent_link", offer) as { linkId: string };
+    expect(await h.manage(a, "agent_link", offer)).toEqual(pending);
+    const accept = { action: "accept", linkId: pending.linkId };
+    const revoke = { ...accept, action: "revoke" };
+    expect(await context(b)).toMatchObject({ participants: [], links: [{ status: "pending", incoming: true, address: address(a) }] });
+    expect(await context(c)).toMatchObject({ participants: [], links: [] });
+    await expect(h.manage(a, "agent_request", send)).rejects.toThrow("participant");
+    await expect(h.manage(a, "agent_link", accept)).rejects.toThrow();
+    await expect(h.manage(c, "agent_link", revoke)).rejects.toThrow();
+    await expect(h.manage(c, "agent_link", accept)).rejects.toThrow();
+    expect(await h.manage(b, "agent_link", accept)).toMatchObject({ status: "active" });
+    expect(await context(a)).toMatchObject({ participants: [{ relation: "linked", address: address(b) }] });
+    await expect(h.manage(b, "swarm_submit", { body: "test", requestId: "test" })).rejects.toThrow("parent");
+    await expect(h.manage(a, "agent_request", { ...send, delivery: "wake" })).rejects.toThrow("queued");
+    const { messageId } = await h.manage(a, "agent_request", send) as { messageId: string };
+    expect(h.store.communication.message(messageId)?.delivery).toBe("queued");
+    await h.manage(a, "agent_wait", { until: "acknowledgment", messageId });
+    await h.manage(b, "agent_link", revoke);
+    expect(h.store.communication.wait(a)).toBeUndefined();
+    expect(await h.manage(a, "agent_link", offer)).toMatchObject({ status: "revoked" });
+    await expect(h.manage(b, "agent_link", accept)).rejects.toThrow();
+    expect(await h.manage(a, "agent_wait", { until: "acknowledgment", messageId })).toMatchObject({ unavailable: "Access revoked" });
+    const next = await h.manage(a, "agent_link", { ...offer, requestId: "again" }) as { linkId: string };
+    await h.manage(b, "agent_link", { ...accept, linkId: next.linkId });
+    expect(await context(b)).toMatchObject({ inbox: [], outstandingRequests: [] });
+    await expect(h.manage(b, "agent_ack", { messageId })).rejects.toThrow();
+    await expect(h.manage(b, "agent_reply", { replyTo: messageId, body: "old", requestId: "old" })).rejects.toThrow();
+    expect(h.store.list()).toEqual([]);
+  } finally { h.dispose(); }
+});
+
+test("cross-team links resume explicit waiters without exposing direct exchanges in either team", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const first = await h.create(), second = await h.create();
+    const a = first.managerThreadId, b = second.managerThreadId;
+    h.active.set(a, "manager-turn");
+    h.active.set(b, "manager-turn");
+    const to = { deviceId: "local", threadId: b };
+    const { linkId } = await h.manage(a, "agent_link", { action: "offer", to, requestId: "link" }) as { linkId: string };
+    await h.manage(b, "agent_link", { action: "accept", linkId });
+    const { messageId } = await h.manage(a, "agent_request", { to, body: "Private", requestId: "ask" }) as { messageId: string };
+    await h.manage(a, "agent_wait", { until: "reply", messageId });
+    expect(await h.manage(b, "agent_context", {})).toMatchObject({ inbox: [{ id: messageId }] });
+    const submit = h.context.ingress.submitTurn;
+    const prompts: string[] = [];
+    h.context.ingress.submitTurn = async (id, req) => {
+      prompts.push(JSON.stringify(req.input));
+      return submit(id, req);
+    };
+    h.active.set(a, null);
+    await h.manage(b, "agent_reply", { replyTo: messageId, body: "Confirmed", requestId: "reply" });
+    await Bun.sleep(0);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Confirmed");
+    for (const team of [first, second]) expect(h.store.communication.snapshot(team.id)).toEqual({ messages: [], waits: [] });
+    expect(h.store.communication.wait(a)).toBeUndefined();
+  } finally { h.dispose(); }
+});

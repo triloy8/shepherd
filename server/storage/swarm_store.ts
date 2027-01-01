@@ -14,18 +14,26 @@ const receipts = `
     WHERE acknowledged_at IS NULL AND json_extract(payload,'$.acknowledgment') = 'required';
   PRAGMA user_version = 2;
 `;
-const schema = `
-  CREATE TABLE teams (
-    payload TEXT NOT NULL,
-    id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.id')) STORED UNIQUE NOT NULL,
-    revision INTEGER GENERATED ALWAYS AS (json_extract(payload,'$.revision')) STORED NOT NULL
+const communicationSchema = `
+  CREATE TABLE links (
+    id TEXT PRIMARY KEY CHECK(id GLOB 'link:*'),
+    project TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    recipient TEXT NOT NULL CHECK(recipient <> sender),
+    requestId TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending','active','revoked')),
+    UNIQUE(sender, requestId)
   ) STRICT;
+  CREATE UNIQUE INDEX live_pair ON links(min(sender,recipient), max(sender,recipient)) WHERE status <> 'revoked';
+  CREATE INDEX incoming_links ON links(recipient, status);
   CREATE TABLE messages (
     seq INTEGER PRIMARY KEY,
     payload TEXT NOT NULL,
     delivered_at TEXT,
     id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.id')) STORED UNIQUE NOT NULL,
-    group_id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.groupId')) STORED NOT NULL REFERENCES teams(id),
+    group_id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.groupId')) STORED NOT NULL,
+    team_id TEXT GENERATED ALWAYS AS (CASE WHEN group_id NOT GLOB 'link:*' THEN group_id END) REFERENCES teams(id),
+    link_id TEXT GENERATED ALWAYS AS (CASE WHEN group_id GLOB 'link:*' THEN group_id END) REFERENCES links(id),
     sender TEXT GENERATED ALWAYS AS (json_extract(payload,'$.from')) STORED NOT NULL,
     recipient TEXT GENERATED ALWAYS AS (json_extract(payload,'$.to')) STORED NOT NULL,
     request_id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.requestId')) STORED NOT NULL,
@@ -41,11 +49,43 @@ const schema = `
   CREATE TABLE waits (
     payload TEXT NOT NULL,
     thread TEXT GENERATED ALWAYS AS (json_extract(payload,'$.threadId')) STORED UNIQUE NOT NULL,
-    group_id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.groupId')) STORED NOT NULL REFERENCES teams(id),
+    group_id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.groupId')) STORED NOT NULL,
+    team_id TEXT GENERATED ALWAYS AS (CASE WHEN group_id NOT GLOB 'link:*' THEN group_id END) REFERENCES teams(id),
+    link_id TEXT GENERATED ALWAYS AS (CASE WHEN group_id GLOB 'link:*' THEN group_id END) REFERENCES links(id),
     request TEXT GENERATED ALWAYS AS (json_extract(payload,'$.messageId')) STORED REFERENCES messages(id)
   ) STRICT;
-  PRAGMA application_id = ${applicationId};
   ${receipts}
+  PRAGMA user_version = 3;
+`;
+
+// Both message and wait rows now reference either a team or a direct link.
+const upgradeRoutes = `
+  ALTER TABLE waits RENAME TO old_waits;
+  ALTER TABLE messages RENAME TO old_messages;
+  DROP INDEX recent;
+  DROP INDEX replies;
+  -- Keep self-referential foreign key checks indexed while dropping the old rows.
+  CREATE INDEX old_reply_refs ON old_messages(reply_to);
+  DROP INDEX inbox;
+  DROP INDEX pending;
+  DROP INDEX requests;
+  DROP INDEX obligations;
+  ${communicationSchema}
+  INSERT INTO messages(seq, payload, delivered_at, acknowledged_at)
+    SELECT seq, payload, delivered_at, acknowledged_at FROM old_messages ORDER BY seq;
+  INSERT INTO waits(payload) SELECT payload FROM old_waits ORDER BY rowid;
+  DROP TABLE old_waits;
+  DROP TABLE old_messages;
+`;
+
+const schema = `
+  CREATE TABLE teams (
+    payload TEXT NOT NULL,
+    id TEXT GENERATED ALWAYS AS (json_extract(payload,'$.id')) STORED UNIQUE NOT NULL,
+    revision INTEGER GENERATED ALWAYS AS (json_extract(payload,'$.revision')) STORED NOT NULL
+  ) STRICT;
+  ${communicationSchema}
+  PRAGMA application_id = ${applicationId};
 `;
 
 function groupRecord(row: { payload: string }): SwarmGroup {
@@ -104,13 +144,16 @@ function open(directory: string | null) {
   const db = new Database(path, { readwrite: true });
   try {
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
-    if (version !== 1 && version !== 2) throw Error(`Unsupported swarm database version ${version}.`);
+    if (version !== 1 && version !== 2 && version !== 3) throw Error(`Unsupported swarm database version ${version}.`);
     if (db.query<{ application_id: number }, []>("PRAGMA application_id").get()?.application_id !== applicationId) {
       throw Error("Unrecognized swarm database.");
     }
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2500; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
-    if (version === 1) db.transaction(() => {
-      if (db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version === 1) db.exec(receipts);
+    if (version !== 3) db.transaction(() => {
+      const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+      if (current === 1) db.exec(receipts);
+      if (current === 1 || current === 2) db.exec(upgradeRoutes);
+      if (db.query("PRAGMA foreign_key_check").get()) throw Error("Invalid communication routes.");
     }).immediate();
     if (!initialized) {
       writeFileSync(marker, "shepherd.db\n", { mode: 0o600, flag: "wx", flush: true });

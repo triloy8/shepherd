@@ -2,7 +2,20 @@ import type { AgentCommunication, AgentMessage, AgentWait } from "../../shared/p
 
 export type WakeRoute = Pick<AgentMessage, "id" | "groupId" | "from" | "to">;
 
+export type AgentLink = {
+  id: string;
+  sender: string;
+  recipient: string;
+  project: string;
+  requestId: string;
+  status: "pending" | "active" | "revoked";
+};
+
 export interface AgentCommunicationStore {
+  links(threadId: string): AgentLink[];
+  link(id: string): AgentLink | undefined;
+  offer(link: AgentLink): AgentLink;
+  updateLink(id: string, status: "active" | "revoked"): void;
   snapshot(groupId: string): AgentCommunication;
   message(id: string): AgentMessage | undefined;
   sent(sender: string, requestId: string): AgentMessage | undefined;

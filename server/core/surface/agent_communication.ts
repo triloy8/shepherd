@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { AgentCommunication, AgentMessage, AgentWait, Delivery } from "../../../shared/protocol/agent_communication.js";
 import type { DynamicToolCallParams, JsonValue } from "../../../shared/protocol/dynamic_tools.js";
 import type { SwarmGroup } from "../../../shared/protocol/swarm.js";
-import type { AgentCommunicationStore, WakeRoute } from "../../ports/agent_communication_store.js";
+import type { AgentCommunicationStore, AgentLink, WakeRoute } from "../../ports/agent_communication_store.js";
 
 type Options = {
   deviceId: string;
+  projects: () => Map<string, string>;
   store: AgentCommunicationStore;
   groups: () => SwarmGroup[];
   activeTurn: (id: string) => string | null;
@@ -32,18 +33,13 @@ function includes(group: SwarmGroup, id: string) {
   return group.managerThreadId === id || group.members.some(m => m.threadId === id && !m.retiredAt);
 }
 
-function visible(groups: SwarmGroup[], message: WakeRoute) {
-  return groups.some(g => g.id === message.groupId && includes(g, message.from) && includes(g, message.to));
-}
-
 export class AgentCommunicationService {
   private readonly recovering = new Map<string, AgentWait>();
   private readonly waking = new Set<string>();
 
   constructor(private readonly options: Options) {}
 
-  private groups() {
-    const groups = this.options.groups();
+  private groups(groups = this.options.groups()) {
     const inactive = new Set<string>();
     for (const group of groups) {
       for (const member of group.members) {
@@ -53,26 +49,95 @@ export class AgentCommunicationService {
     return groups.filter(g => g.lifecycle === "active" && !inactive.has(g.managerThreadId));
   }
 
+  private localTarget(target: JsonValue | undefined) {
+    if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).length !== 2 ||
+        target.deviceId !== this.options.deviceId) throw new Error("Choose a local conversation address from agent_context.");
+    return text(target.threadId, "threadId", 256);
+  }
+
+  // One snapshot per synchronous check. Never carry it across a provider open.
+  private linkProjects() {
+    const projects = this.options.projects();
+    const groups = this.options.groups();
+    const active = new Set(this.groups(groups).map(g => g.id));
+    for (const [id, project] of projects) {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(project)) projects.delete(id);
+    }
+    for (const group of groups) {
+      const eligible = (id: string) => active.has(group.id) && projects.get(id) === group.project;
+      if (!eligible(group.managerThreadId)) projects.delete(group.managerThreadId);
+      for (const member of group.members) {
+        if (member.retiredAt || !eligible(member.threadId)) projects.delete(member.threadId);
+      }
+    }
+    return projects;
+  }
+
+  private available(link: AgentLink, projects = this.linkProjects()) {
+    return projects.get(link.sender) === link.project && projects.get(link.recipient) === link.project;
+  }
+
+  private visible(groups: SwarmGroup[], message: WakeRoute) {
+    if (!message.groupId.startsWith("link:")) {
+      return groups.some(g => g.id === message.groupId && includes(g, message.from) && includes(g, message.to));
+    }
+    const link = this.options.store.link(message.groupId);
+    return link?.status === "active" && ((link.sender === message.from && link.recipient === message.to)
+      || (link.recipient === message.from && link.sender === message.to)) && this.available(link);
+  }
+
+  private manageLink(threadId: string, args: Record<string, JsonValue>, groups: SwarmGroup[]) {
+    const { store } = this.options;
+    if (args.action === "offer" && args.linkId === undefined) {
+      const recipient = this.localTarget(args.to);
+      const projects = this.linkProjects();
+      const project = projects.get(threadId);
+      if (!project || threadId === recipient || groups.some(g => includes(g, recipient)) || projects.get(recipient) !== project) {
+        throw Error("Choose an available conversation outside your team in the same repository.");
+      }
+      const link = store.offer({ id: "link:" + randomUUID(), sender: threadId, recipient, project,
+        requestId: text(args.requestId, "requestId", 128), status: "pending" });
+      return { linkId: link.id, status: link.status };
+    }
+    const link = store.link(text(args.linkId, "linkId", 128));
+    if (!link || (threadId !== link.sender && threadId !== link.recipient) || args.to !== undefined || args.requestId !== undefined) {
+      throw Error("Invalid link operation.");
+    }
+    if (args.action === "revoke") {
+      store.updateLink(link.id, "revoked");
+      return { linkId: link.id, status: "revoked" };
+    }
+    if (args.action !== "accept" || threadId !== link.recipient || link.status === "revoked" || !this.available(link)) {
+      throw Error("Only the addressed conversation can accept an available invitation.");
+    }
+    store.updateLink(link.id, "active");
+    return { linkId: link.id, status: "active" };
+  }
+
   /** Revalidate after an asynchronous conversation open, immediately before submitting. */
   canDeliver(id: string, messages: AgentMessage[], recovery?: AgentWait) {
     const groups = this.groups();
     const wait = recovery && this.options.store.wait(id);
-    return messages.every(m => m.to === id && visible(groups, m)) && (!recovery ||
+    return messages.every(m => m.to === id && this.visible(groups, m) &&
+      (!m.groupId.startsWith("link:") || (m.kind === "reply" && this.options.store.wait(id)?.messageId === m.replyTo))) && (!recovery ||
       (wait?.until === recovery.until && wait.messageId === recovery.messageId &&
        wait.groupId === recovery.groupId && wait.createdAt === recovery.createdAt && this.visibleWait(wait, groups)));
   }
 
   private changed(groupIds: string[]) {
-    for (const id of new Set(groupIds)) this.options.changed(id);
+    for (const id of new Set(groupIds)) if (!id.startsWith("link:")) this.options.changed(id);
   }
 
   private visibleWait(wait: AgentWait, groups: SwarmGroup[]) {
     if (wait.until === "children") return groups.some(g => g.id === wait.groupId && g.managerThreadId === wait.threadId);
     const request = this.options.store.message(wait.messageId!);
-    return !!request && visible(groups, request);
+    return !!request && this.visible(groups, request);
   }
 
   private unavailable(message: AgentMessage) {
+    if (message.groupId.startsWith("link:")) {
+      return this.options.store.link(message.groupId)?.status === "active" ? "Link suspended" : "Access revoked";
+    }
     const group = this.options.groups().find(g => g.id === message.groupId);
     if (group && group.lifecycle !== "active") return "Team closed";
     if (group?.members.some(m => m.retiredAt && (m.threadId === message.from || m.threadId === message.to))) return "Participant retired";
@@ -83,7 +148,7 @@ export class AgentCommunicationService {
     const { messages, waits } = this.options.store.snapshot(groupId);
     const groups = this.groups().filter(g => g.id === groupId);
     for (const m of messages) {
-      if (m.acknowledgment && !m.acknowledgedAt && !visible(groups, m)) m.acknowledgmentUnavailable = this.unavailable(m);
+      if (m.acknowledgment && !m.acknowledgedAt && !this.visible(groups, m)) m.acknowledgmentUnavailable = this.unavailable(m);
     }
     return { messages, waits: waits.filter(w => this.visibleWait(w, groups)) };
   }
@@ -104,7 +169,7 @@ export class AgentCommunicationService {
       throw new Error("Only the active Shepherd turn may communicate.");
     }
     const send = sends.get(tool);
-    const fields = send ? ["body", "requestId", ...send.fields] : tool === "agent_wait" ? ["until", "messageId"] : tool === "agent_ack" ? ["messageId"] : [];
+    const fields = tool === "agent_link" ? ["action", "to", "requestId", "linkId"] : send ? ["body", "requestId", ...send.fields] : tool === "agent_wait" ? ["until", "messageId"] : tool === "agent_ack" ? ["messageId"] : [];
     if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(k => !fields.includes(k))) {
       throw new Error("Unexpected agent tool arguments.");
     }
@@ -118,9 +183,10 @@ export class AgentCommunicationService {
     }
     const groups = this.groups().filter(g => includes(g, threadId));
     const store = this.options.store;
+    if (tool === "agent_link") return this.manageLink(threadId, args, groups);
     if (tool === "agent_ack") {
       const message = store.message(text(args.messageId, "messageId", 256));
-      if (!message?.acknowledgment || message.to !== threadId || !visible(groups, message)) {
+      if (!message?.acknowledgment || message.to !== threadId || !this.visible(groups, message)) {
         throw new Error("Only the active recipient of a required acknowledgment can confirm receipt.");
       }
       if (!message.acknowledgedAt) {
@@ -138,15 +204,28 @@ export class AgentCommunicationService {
           relation: g.managerThreadId === threadId ? "child" : "peer",
         })),
       ]).filter(p => p.threadId !== threadId).map(p => ({ ...p, address: address(p.threadId) }));
+      const records = store.links(threadId);
+      const projects = records.length ? this.linkProjects() : undefined;
+      const links = records.map(link => {
+        const incoming = link.recipient === threadId;
+        const peer = incoming ? link.sender : link.recipient;
+        return { linkId: link.id, address: address(peer), incoming, status: link.status, available: this.available(link, projects) };
+      });
+      for (const link of links) {
+        if (link.available && link.status === "active") participants.push({
+          address: link.address, threadId: link.address.threadId, groupId: link.linkId,
+          name: "Linked conversation", role: "conversation", relation: "linked",
+        });
+      }
       const routes = participants.map(p => ({ groupId: p.groupId, sender: p.threadId }));
       const { inbox, remaining } = store.inbox(threadId, routes);
       this.markDelivered(inbox);
-      const capabilities = ["agent_context"];
+      const capabilities = ["agent_context", "agent_link"];
       if (participants.length) capabilities.push("agent_message", "agent_request", "agent_reply", "agent_ack", "agent_wait");
       if (participants.some(p => p.relation === "parent")) capabilities.push("swarm_submit", "swarm_escalate");
       const wait = store.wait(threadId);
       const obligation = (m: AgentMessage) => ({ messageId: m.id, from: address(m.from), body: m.body });
-      return { self: address(threadId), participants, capabilities,
+      return { self: address(threadId), participants, links, capabilities,
         pendingAcknowledgments: store.obligations("receipt", threadId, routes).map(obligation),
         outstandingRequests: store.obligations("reply", threadId, routes).map(obligation),
         wait: wait && this.visibleWait(wait, groups) ? wait : undefined, inbox, remaining };
@@ -156,84 +235,90 @@ export class AgentCommunicationService {
 
     const body = text(args.body, "body", 4096);
     const requestId = text(args.requestId, "requestId", 128);
-    const delivery = args.delivery === undefined ? send.delivery : args.delivery;
+    let delivery = args.delivery === undefined ? send.delivery : args.delivery;
     if (delivery !== "silent" && delivery !== "queued" && delivery !== "wake" && delivery !== "urgent") throw new Error("Invalid delivery.");
     const { kind } = send;
-    let group: SwarmGroup | undefined, to: string, replyTo: string | undefined;
+    let groupId: string | undefined, to: string, replyTo: string | undefined;
     if (kind === "reply") {
       replyTo = text(args.replyTo, "replyTo", 256);
       const original = store.message(replyTo);
-      if (original?.kind !== "request" || original.to !== threadId) throw new Error("Reply requires a request addressed to you.");
+      if (original?.kind !== "request" || original.to !== threadId || !this.visible(groups, original)) {
+        throw new Error("Reply requires a request addressed to you.");
+      }
       to = original.from;
-      group = groups.find(g => g.id === original.groupId);
+      groupId = original.groupId;
     } else if (kind === "submit" || kind === "escalate") {
-      group = groups.find(g => g.managerThreadId !== threadId);
+      const group = groups.find(g => g.managerThreadId !== threadId);
       if (!group) throw new Error("No active parent manager.");
       to = group.managerThreadId;
+      groupId = group.id;
     } else {
-      const target = args.to;
-      if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).length !== 2 ||
-          target.deviceId !== this.options.deviceId) throw new Error("Choose a local conversation address from agent_context.");
-      to = text(target.threadId, "threadId", 256);
-      group = groups.find(g => includes(g, to));
+      to = this.localTarget(args.to);
+      groupId = groups.find(g => includes(g, to))?.id ?? store.links(threadId).find(link =>
+        link.status === "active" && (link.sender === to || link.recipient === to) && this.available(link))?.id;
     }
-    if (!group || to === threadId || !includes(group, to)) throw new Error("Choose another active participant in your team.");
+    if (!groupId || to === threadId) throw new Error("Choose another active participant.");
+    if (groupId.startsWith("link:")) {
+      if (args.delivery === undefined) delivery = "queued";
+      if (delivery !== "queued" && delivery !== "silent") throw Error("Linked conversations allow only queued or silent delivery.");
+    }
     const acknowledgment = args.acknowledgment;
     if (acknowledgment !== undefined && acknowledgment !== "required") throw new Error("Invalid acknowledgment.");
     const previous = store.sent(threadId, requestId);
-    if (previous && (previous.groupId !== group.id || previous.to !== to || previous.kind !== kind || previous.replyTo !== replyTo
+    if (previous && (previous.groupId !== groupId || previous.to !== to || previous.kind !== kind || previous.replyTo !== replyTo
       || previous.acknowledgment !== acknowledgment || previous.body !== body || previous.delivery !== delivery)) throw new Error("This requestId belongs to a different message.");
     const message: AgentMessage = previous ?? {
-      id: randomUUID(), groupId: group.id, from: threadId, to, kind, body, delivery, requestId,
+      id: randomUUID(), groupId, from: threadId, to, kind, body, delivery, requestId,
       createdAt: new Date().toISOString(), ...(replyTo ? { replyTo } : {}), ...(acknowledgment ? { acknowledgment } : {}),
     };
     if (!previous) {
       store.append(message);
-      this.changed([group.id]);
+      this.changed([groupId]);
     }
     return { messageId: message.id, message };
   }
 
   private wait(threadId: string, groups: SwarmGroup[], args: Record<string, JsonValue>) {
     const { until } = args;
-    let group: SwarmGroup | undefined, messageId: string | undefined;
+    let groupId: string, messageId: string | undefined;
     if (until === "acknowledgment") {
       messageId = text(args.messageId, "messageId", 256);
       const store = this.options.store;
       const message = store.message(messageId);
       if (!message?.acknowledgment || message.from !== threadId) throw new Error("Wait requires your own message with required acknowledgment.");
       const existing = store.wait(threadId);
-      if (message.acknowledgedAt || !visible(groups, message)) {
+      if (message.acknowledgedAt || !this.visible(groups, message)) {
         if (existing?.until === until && existing.messageId === messageId) this.markDelivered([], existing);
         return message.acknowledgedAt ? { waiting: false, messageId, acknowledgedAt: message.acknowledgedAt }
           : { waiting: false, messageId, unavailable: this.unavailable(message) };
       }
-      group = groups.find(g => g.id === message.groupId)!;
+      groupId = message.groupId;
     } else if (until === "reply") {
       messageId = text(args.messageId, "messageId", 256);
       const request = this.options.store.message(messageId);
-      if (request?.kind !== "request" || request.from !== threadId || !visible(groups, request)) throw new Error("Wait requires your own request to an active participant.");
-      group = groups.find(g => g.id === request.groupId)!;
+      if (request?.kind !== "request" || request.from !== threadId || !this.visible(groups, request)) throw new Error("Wait requires your own request to an active participant.");
+      groupId = request.groupId;
       const reply = this.options.store.reply(messageId);
       if (reply) {
         this.markDelivered([reply]);
         return { waiting: false, reply };
       }
     } else if (until === "children" && args.messageId === undefined) {
-      group = groups.find(g => g.managerThreadId === threadId);
+      const group = groups.find(g => g.managerThreadId === threadId);
       if (!group) throw new Error("Only managers can wait for their own children.");
+      groupId = group.id;
       if (!group.members.some(m => !m.retiredAt && (this.options.activeTurn(m.threadId) || this.waiting(m.threadId)))) {
         this.settled(threadId);
         return { waiting: false };
       }
     } else throw new Error("Invalid wait arguments.");
     const existing = this.options.store.wait(threadId);
-    if (existing && existing.groupId === group.id && existing.messageId === messageId && existing.until === until) {
+    if (existing && existing.groupId === groupId && existing.messageId === messageId && existing.until === until) {
       return { waiting: true, wait: existing };
     }
-    const wait: AgentWait = { threadId, groupId: group.id, until, createdAt: new Date().toISOString(), ...(messageId ? { messageId } : {}) };
+    const wait: AgentWait = { threadId, groupId, until, createdAt: new Date().toISOString(), ...(messageId ? { messageId } : {}) };
     this.options.store.setWait(wait);
-    this.changed(existing ? [existing.groupId, group.id] : [group.id]);
+    this.changed(existing ? [existing.groupId, groupId] : [groupId]);
     return { waiting: true, wait };
   }
 
@@ -258,7 +343,7 @@ export class AgentCommunicationService {
     const groups = this.groups();
     const batches = new Map<string, string[]>();
     for (const m of messages) {
-      if (this.waking.has(m.to) || !visible(groups, m)) continue;
+      if (this.waking.has(m.to) || !this.visible(groups, m)) continue;
       const batch = batches.get(m.to) ?? [];
       if (batch.length < 20) batch.push(m.id);
       batches.set(m.to, batch);

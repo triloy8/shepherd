@@ -218,7 +218,7 @@ test("version one upgrades in place and ready receipt waits survive reopening", 
   const { dir, db } = fixture();
   new SqliteSwarmStore(dir).close();
   const raw = new Database(db);
-  raw.exec("DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
+  raw.exec("DROP TABLE links; DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
   raw.close();
   const upgraded = new SqliteSwarmStore(dir);
   expect(upgraded.communication.read()).toEqual(snapshot());
@@ -232,4 +232,29 @@ test("version one upgrades in place and ready receipt waits survive reopening", 
   expect(reopened.communication.readyAcknowledgments()).toEqual([wait]);
   expect(reopened.communication.message(message.id)?.acknowledgedAt).toBe(now);
   reopened.close();
+});
+
+test("link consent, messages and revocation survive restart separately from team membership", () => {
+  const dir = temporaryDirectory();
+  const first = new SqliteSwarmStore(dir);
+  const link = first.communication.offer({ id: "link:test", project: "owner/repo", sender: "a", recipient: "b",
+    requestId: "invite", status: "pending" });
+  first.close();
+  const second = new SqliteSwarmStore(dir);
+  expect(second.communication.links("b")).toEqual([link]);
+  second.communication.updateLink(link.id, "active");
+  second.communication.append({ ...snapshot().messages[0]!, groupId: link.id });
+  second.communication.setWait({ ...snapshot().waits[0]!, groupId: link.id });
+  second.close();
+  const third = new SqliteSwarmStore(dir);
+  expect(third.list()).toEqual([]);
+  expect(third.communication.links("a")[0]?.status).toBe("active");
+  expect(third.communication.message("m1")?.groupId).toBe(link.id);
+  third.communication.updateLink(link.id, "revoked");
+  third.close();
+  const last = new SqliteSwarmStore(dir);
+  expect(last.communication.wait("a")).toBeUndefined();
+  expect(last.communication.links("a")).toEqual([]);
+  expect(last.communication.offer(link).status).toBe("revoked");
+  last.close();
 });

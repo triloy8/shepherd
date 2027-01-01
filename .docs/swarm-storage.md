@@ -71,7 +71,20 @@ The first M7 open of a recognized version 1 database adds a nullable
 `acknowledged_at` column and indexes for outstanding requests and receipts
 in one transaction. Schema version 2 preserves existing waits and delivery
 timestamps. Older binaries reject this version. Back up the stopped database
-before upgrading. Fresh imports go directly to version 2.
+before upgrading.
+
+## M8a upgrade
+
+Fresh imports now go directly to version 3. Opening version 1 or 2 upgrades
+in one transaction. Version 3 adds a links table and rebuilds messages and
+waits with foreign keys to the appropriate team or link. Allow disk space
+for the old and new tables, indexes and WAL during conversion. Keep the
+stopped backup for rollback. M7 binaries cannot open the upgraded file.
+
+Each unordered pair can have one pending or active link. A revoked row
+preserves the original offer key so replay cannot grant access. A fresh
+offer needs a new key and fresh consent. Revocation removes only waits
+using the revoked route. Message history remains on the host.
 
 ## Storage boundaries
 

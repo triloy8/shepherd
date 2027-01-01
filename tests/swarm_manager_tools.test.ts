@@ -12,6 +12,7 @@ const turn = { threadId: "self", turnId: "active" };
 const message = { body: "Review", requestId: "operation" };
 const calls = {
   agent_context: {},
+  agent_link: { action: "accept" },
   agent_message: { to: { deviceId: "local", threadId: "other" }, ...message },
   agent_request: { to: { deviceId: "local", threadId: "other" }, ...message },
   agent_ack: { messageId: "request" },
@@ -40,6 +41,12 @@ test("Codex exposes strict Shepherd communication schemas and preserves the orig
     if ("to" in args) {
       properties.to = { type: "object", required: ["deviceId", "threadId"], additionalProperties: false };
       properties.acknowledgment = { type: "string", enum: ["required"] };
+    }
+    if (tool === "agent_link") {
+      properties.action = { type: "string", enum: ["offer", "accept", "revoke"] };
+      properties.to = { type: "object", required: ["deviceId", "threadId"] };
+      properties.requestId = { type: "string" };
+      properties.linkId = { type: "string" };
     }
     if (tool === "agent_wait") {
       properties.until = { type: "string", enum: ["reply", "acknowledgment", "children"] };

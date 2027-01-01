@@ -26,9 +26,10 @@ function setup() {
   const store = database.communication;
   const busy = new Set(["manager", "a", "b", "c"]);
   const batches: string[][] = [];
+  const projects = new Map(["a", "b", "c", "manager", "solo"].map(id => [id, group.project]));
   let offline = false;
   const service = new AgentCommunicationService({
-    deviceId: "local", store, groups: () => [group], activeTurn: id => busy.has(id) ? "turn" : null, changed() {},
+    projects: () => new Map(projects), deviceId: "local", store, groups: () => [group], activeTurn: id => busy.has(id) ? "turn" : null, changed() {},
     watchChildren: async () => {},
     wake: async (_, batch) => {
       if (offline) throw new Error("offline");
@@ -38,7 +39,7 @@ function setup() {
   const call = (threadId: string, tool: string, args: JsonValue = {}) => service.handle({
     threadId, turnId: "turn", namespace: "shepherd", tool, callId: "call", arguments: args,
   });
-  return { store, service, group, call, batches, busy, offline: (value: boolean) => { offline = value; } };
+  return { store, service, group, call, batches, busy, projects, offline: (value: boolean) => { offline = value; } };
 }
 
 test("busy peers batch once and failed delivery remains retryable", async () => {
@@ -249,4 +250,30 @@ test("revoked acknowledgment routes cannot be confirmed or mistaken for success"
     expect(await h.call("a", "agent_wait", args)).toEqual({ waiting: false, messageId, unavailable: reason });
     expect(h.store.wait("a")).toBeUndefined();
   }
+});
+
+test("linked traffic rechecks project and membership and a revoked wake fails final validation", async () => {
+  const h = setup();
+  h.busy.add("solo");
+  const to = { deviceId: "local", threadId: "solo" };
+  const { linkId } = await h.call("a", "agent_link", { action: "offer", to, requestId: "offer" }) as { linkId: string };
+  await h.call("solo", "agent_link", { action: "accept", linkId });
+  const { messageId } = await h.call("a", "agent_request", { ...required, to }) as { messageId: string };
+  await h.call("a", "agent_wait", { until: "reply", messageId });
+  h.projects.set("solo", "other/repo");
+  expect(await h.call("solo", "agent_context")).toMatchObject({ participants: [], inbox: [] });
+  await expect(h.call("solo", "agent_ack", { messageId })).rejects.toThrow("recipient");
+  h.projects.set("solo", h.group.project);
+  expect(await h.call("solo", "agent_context")).toMatchObject({ inbox: [{ id: messageId }] });
+  await h.call("solo", "agent_reply", { replyTo: messageId, body: "yes", requestId: "reply" });
+  const reply = h.store.reply(messageId)!;
+  expect(h.service.canDeliver("a", [reply])).toBe(true);
+  h.group.members[0]!.retiredAt = new Date().toISOString();
+  expect(h.service.canDeliver("a", [reply])).toBe(false);
+  delete h.group.members[0]!.retiredAt;
+  await h.call("a", "agent_link", { action: "revoke", linkId });
+  expect(h.service.canDeliver("a", [reply])).toBe(false);
+  h.busy.clear();
+  await h.service.flush();
+  expect(h.batches).toEqual([]);
 });

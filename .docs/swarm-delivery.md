@@ -1,7 +1,7 @@
 # M7–M8 · Conversation messaging and delivery
 
 **Draft branch · 2027-01-01.** M7 implements [team-scoped tools](web-teams.md#native-communication-trial)
-with [local persistence](swarm-storage.md). M8 remains a design target.
+with [local persistence](swarm-storage.md). M8 adds [direct links](web-teams.md#direct-conversation-links) on one host.
 Fleet hosts use their device ID. Standalone hosts use `local` within that
 installation only. The runtime rejects foreign device IDs before lookup.
 Stored routes are local thread IDs scoped by the host database.
@@ -92,10 +92,35 @@ trial with different supported providers and no Swarm skill.
 
 ## M8 Extend reach in stages
 
-1. Exercise explicit links between solo conversations and different swarms
-   on one host. Cover cross-project contact separately from same-project
-   contact. Decide who may establish, inspect and revoke a link before
-   enabling each new scope. Preserve existing restrictions by default.
+### M8a · Same repository on one host
+
+Implemented on the draft branch. Both conversations must be open on the
+same web host with the same explicit `owner/repo`. Each uses its active turn.
+An offer requires a known address. The recipient can inspect and accept it.
+Either endpoint can revoke. This allows two solo conversations, two agents
+in different teams, or one of each to exchange queued messages. Links
+are bilateral and non-transitive. No team record or new agent identity is
+created. Existing team routes take precedence for new sends within a team.
+Replies always follow the original route.
+
+Each link has its own `link:` route ID. Recheck project and team eligibility
+at collection and before provider submission. Reopening both conversations
+after restart allows the next communication check to use a persisted link.
+A retired participant or closed team blocks linked delivery. Revocation clears
+matching waits in the same commit, blocks pending delivery and preserves
+historical records. A new link cannot recover messages sent on the old one.
+Already submitted turns cannot be recalled.
+
+Automated tests cover solo and cross-team exchange, same-project checks,
+recipient consent, retirement, revocation, restart and provider schemas.
+Still to exercise live on two providers. Exchange addresses, invite, accept,
+request a receipt, resume an explicit waiter, revoke with an unread message
+and verify the old message stays hidden after reconnecting.
+
+### Remaining stages
+
+1. Decide how to authorize contact across repositories. Address sharing is
+   manual today. Keep discovery opt-in and separate from message authority.
 2. Route a permitted exchange over Fleet between two hosts. Keep local
    custody of outbound messages at the sender and inboxes at the recipient.
    Fleet supplies transport. It does not move the team or replicate SQLite.

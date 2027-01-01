@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { AgentCommunicationStore, WakeRoute } from "../ports/agent_communication_store.js";
+import type { AgentCommunicationStore, AgentLink, WakeRoute } from "../ports/agent_communication_store.js";
 import { isAgentCommunication, type AgentMessage, type AgentWait } from "../../shared/protocol/agent_communication.js";
 
 type Row = { payload: string; delivered_at: string | null; acknowledged_at: string | null };
@@ -13,6 +13,38 @@ function decode(row: Row): AgentMessage {
 
 export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
   constructor(private readonly db: Database) {}
+
+  links(threadId: string) {
+    return this.db.query<AgentLink, [string, string]>(
+      "SELECT * FROM links WHERE (sender = ? OR recipient = ?) AND status <> 'revoked'"
+    ).all(threadId, threadId);
+  }
+
+  link(id: string) {
+    return this.db.query<AgentLink, [string]>("SELECT * FROM links WHERE id = ?").get(id) ?? undefined;
+  }
+
+  offer(link: AgentLink) {
+    const previous = this.db.query<AgentLink, [string, string]>(
+      "SELECT * FROM links WHERE sender = ? AND requestId = ?"
+    ).get(link.sender, link.requestId);
+    if (previous) {
+      if (previous.project !== link.project || previous.recipient !== link.recipient) throw Error("Conflicting link requestId.");
+      return previous;
+    }
+    const result = this.db.run(`INSERT INTO links(id,project,sender,recipient,requestId,status)
+      VALUES (?,?,?,?,?,'pending') ON CONFLICT DO NOTHING`,
+      [link.id, link.project, link.sender, link.recipient, link.requestId]);
+    if (!result.changes) throw Error("A link already exists. Inspect agent_context.");
+    return link;
+  }
+
+  updateLink(id: string, status: "active" | "revoked") {
+    this.db.transaction(() => {
+      this.db.run("UPDATE links SET status = ? WHERE id = ? AND status <> 'revoked'", [status, id]);
+      if (status === "revoked") this.db.run("DELETE FROM waits WHERE group_id = ?", [id]);
+    })();
+  }
 
   private one(sql: string, ...args: string[]) {
     const row = this.db.query<Row, string[]>(sql).get(...args);

@@ -116,6 +116,8 @@ export class WebChatApi {
       onChange: groupId => this.feed.publish("swarm", { groupId }),
     });
     this.communication = new AgentCommunicationService({
+      projects: () => new Map(this.browser.listConversations()
+        .filter(c => !this.pendingWorkers.has(c.threadId)).map(c => [c.threadId, c.project])),
       deviceId: config.deviceId ?? "local",
       store: store.communication,
       groups: () => this.groups.list(),
@@ -153,7 +155,7 @@ export class WebChatApi {
         throw new Error("Agent conversation unavailable.");
       }
       const result = await this.communication.handle(params);
-      if (params.tool !== "agent_context") this.flushCommunication();
+      this.flushCommunication();
       return result;
     }, {
       waiting: (owner, groupId, child) => {

@@ -56,7 +56,7 @@ Peer messages never authorize management actions.
 
 Silent and queued messages are collected through the inbox. Wake and urgent
 delivery start an idle recipient or wait for a busy turn to finish. Neither
-interrupts an active turn. Requests and replies default to wake. Delivery
+interrupts an active turn. Within a team, requests and replies default to wake. Delivery
 means the message entered a turn or was collected through the inbox.
 
 The host saves messages and waits in the local `shepherd.db` under the swarm
@@ -78,6 +78,41 @@ and replies. The trial checks that the reply resumes the first worker, clears
 its wait and produces a silent handoff with the expected text. Membership is
 seeded locally, so this check does not exercise repository provisioning,
 manager watches or a production deployment.
+
+## Direct conversation links
+
+For conversations outside the same team, both endpoints must be open on
+the same web host in the same `owner/repo`. Local paths and unscoped
+sessions are excluded. No global conversation directory is exposed.
+
+1. Share the intended recipient's `agent_context().self` through an existing
+   channel. An agent with that address can offer a link.
+2. The recipient checks `agent_context().links` for an incoming pending offer.
+   Invitations are silent. Only the recipient can accept.
+3. Both conversations can inspect their own links and revoke by ID, including
+   pending invitations. Use a new request ID to offer again after revocation.
+
+```text
+A  agent_link(action="offer", to=B.self, requestId="contact-1")
+B  agent_context()
+B  agent_link(action="accept", linkId=invitation.linkId)
+A  agent_request(to=B.self, body="Which test failed?", requestId="ask-1")
+A  agent_wait(until="reply", messageId=request.messageId)
+B  agent_context()
+B  agent_reply(replyTo=request.messageId, body="Layout check", requestId="answer-1")
+A  agent_link(action="revoke", linkId=invitation.linkId)
+```
+
+Linked participants appear with `relation: "linked"`. Direct requests and
+replies default to queued. Only queued or silent delivery is allowed.
+A matching reply or acknowledgment can resume an explicit waiter. If the
+recipient is idle, arrange for them to check the inbox separately. After a
+restart, reopen both endpoints and check context. A suspended link appears
+with `available: false`.
+
+A link grants no access to history, decisions, delegation or Logbook.
+Direct traffic is outside the team inspector. The host retains messages in
+SQLite and a user viewing a conversation can still see its tool activity.
 
 ## Project knowledge
 

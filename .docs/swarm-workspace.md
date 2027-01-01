@@ -45,7 +45,8 @@ Automated tests cover paging, request links, conversation boundaries, no
 inbox changes, revocation, project changes and distinct Fleet receipts for
 identical thread IDs. A Firefox component fixture exercised keyboard and
 pointer navigation at 320 and 1280 pixels, long IDs and message bodies.
-Still verify two real devices and providers with an offline recipient,
+The [two-device trial](swarm-trial.md#two-device-fleet-trial) verified the
+protocol with an offline sender. Still verify the UI with an offline recipient,
 a hub restart and a pending decision. A queued transfer alone cannot
 distinguish an offline device from an unavailable project or conversation.
 A failed read shows its error. Direct history requires a fresh read to

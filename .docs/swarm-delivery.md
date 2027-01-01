@@ -174,7 +174,8 @@ crash window described in M6 still permits replay of a wake.
 **Verification.** Isolated tests cover colliding thread IDs, durable retry,
 lost confirmations, project drift, revoked grants, conflicting duplicate
 content and outbox rollback. Loopback sockets exercise hub and node routing,
-source binding and membership loss. Before rollout, repeat on two devices
-with different providers, restart the real hub during delivery, disconnect
-each side in turn and check one inbox entry and one matching wake. Inspect
+source binding and membership loss. The [live Fleet trial](swarm-trial.md#two-device-fleet-trial)
+verified sender disconnection, recovery, acknowledgment, reply and revocation
+across Antigravity and Codex. Before rollout, restart an isolated hub during
+delivery, disconnect the recipient and check one inbox entry and one matching wake. Inspect
 receipt state in the [M9 workspace](swarm-workspace.md) and compare it with the tools.

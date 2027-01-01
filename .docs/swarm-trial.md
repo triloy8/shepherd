@@ -313,3 +313,54 @@ The harness controlled sequencing and the two jobs had separate owners.
 A fresh reader recovered decisions, but a fresh manager did not resolve
 competing edits to the same job. Revisit task identity if that case proves
 ambiguous in practice.
+
+## Two-device Fleet trial
+
+**Passed 2027-01-01 on `fbcea01`.** The phone ran Antigravity with
+`AGY_MODEL=claude-sonnet-5-5`. Shepherd Laptop ran Codex. Both opened
+fresh conversations in `triloy8/shepherd` under separate test hosts with
+temporary SQLite stores. Real Fleet WebSockets used private Tailscale
+Serve, separate from the dashboard. No Swarm skill was supplied by the
+runner. An operator reviewed the phone's individual MCP permissions.
+
+| Event | Observed outcome |
+| --- | --- |
+| Offer and acceptance | The phone offered a link. The laptop accepted the invitation for the same project. |
+| Disconnection | Only the trial node disconnected. It persisted one queued request with no receipt, delivery or acknowledgment timestamps. |
+| Reconnection | The second WebSocket connection carried the request. The laptop observed commit confirmation 1.405 seconds after its offline check. |
+| Acknowledgment | The phone collected the request and called `agent_ack`. The hub verified confirmation before starting the reply turn. |
+| Reply | The laptop collected `68` for `17 × 4`. Both sides checked the reply's parent ID. |
+| Revocation | The laptop revoked the link and observed no remaining participants. The hub saw revocation. Both stores had two messages and zero pending transfers. |
+
+The initial phone probe timed out on a hidden permission request. The
+runner now displays pending requests for interactive review. Its second
+probe succeeded. The live hub and node exited zero and archived their test
+conversations. The temporary Serve listener was removed. Neither running
+service was restarted or upgraded.
+
+### Repeat on a private Fleet
+
+Use authorized provider accounts and clean checkouts of the same revision
+with dependencies installed. Select a free HTTPS port on the hub and verify
+it is unused in `tailscale serve status`. Run each command in its own
+terminal. The example uses the managed Tailscale CLI on the phone.
+Only the loopback test listener's Fleet connection route is served.
+The node exposes its trial thread ID to the hub. No dashboard is served.
+
+```sh
+# Phone, optional single-turn provider check
+AGY_MODEL=claude-sonnet-5-5 AGY_EFFORT=low bun tests/manual/fleet-handoff.ts --probe 8458
+# Phone, wait for the trial hub to listen
+AGY_MODEL=claude-sonnet-5-5 AGY_EFFORT=low bun tests/manual/fleet-handoff.ts --hub 8458
+# Phone, foreground private route. Stop with Ctrl+C as soon as the trial ends.
+bash deploy/tailscale.sh cli serve --https=8458 http://127.0.0.1:8458
+# Laptop
+bun tests/manual/fleet-handoff.ts --node 8458
+```
+
+Review individual permission requests in the terminal. Stop on any
+unexpected activity. Confirm both PASS lines, archival and removal of
+the temporary route. Keep raw logs private. Provider history and managed
+workspaces can persist after archival. The test deliberately uses queued
+delivery. It does not test a wake, a hub crash, a disconnected recipient,
+cross-project consent or browser rendering of receipts.

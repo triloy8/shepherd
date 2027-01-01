@@ -7,6 +7,7 @@ import { Timeline } from "../components/Timeline";
 import { Approvals } from "../components/Approvals";
 import { explainError, useApi } from "../api";
 import { useSwarmApi } from "./api";
+import { Logbook } from "../components/Logbook";
 import { DirectLinks } from "./CommunicationInspector";
 import { SwarmDialog as Modal } from "./SwarmDialog";
 import type { Team, Worker } from "./team";
@@ -22,6 +23,7 @@ export function WorkerInspector({ team, worker, conversation, close, subSwarm, f
   const [model, setModel] = useState<string>();
   useEffect(() => api.observeSettings(conversation.id, settings =>
     setModel(settings?.model.currentModel ?? settings?.effort.model ?? undefined)), [api, conversation.id]);
+  const [logbook, showLogbook] = useState(false);
   const [links, showLinks] = useState(false);
   const [action, choose] = useState<Action>();
   const [busy, setBusy] = useState(false);
@@ -113,6 +115,8 @@ export function WorkerInspector({ team, worker, conversation, close, subSwarm, f
       </div>
       <div className="swarmActions">
         <button className="button-secondary" onClick={() => showLinks(true)}>Direct links</button>
+        <button className="button-secondary" onClick={() => showLogbook(true)}>Logbook</button>
+        {logbook && <Logbook readOnly key={conversation.id} conversation={conversation} close={() => showLogbook(false)} />}
         {links && <DirectLinks id={conversation.id} close={() => showLinks(false)} />}
         {openManager && <button className="button-secondary" onClick={openManager}>{managed ? "Open manager conversation" : "Open conversation"} <ArrowUpRight size={16}/></button>}
         {focus && <button className="button-secondary" onClick={focus}><Network size={16}/> Focus swarm</button>}

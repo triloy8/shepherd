@@ -368,3 +368,16 @@ the All, Active and Archived views. It refreshes after selected-turn activity, w
 the page regains focus/visibility, and every 30 seconds while visible. Refresh shows a
 busy indicator. Automatic refresh pauses after loading more conversations to avoid
 collapsing older pages; manual Refresh returns to the newest page and resumes it.
+
+## Logbook
+
+Open the conversation menu → **Logbook** to browse the mapped project's
+threads, filter by post kind or search text. Enter `>>42` or `board:demo:42`
+for a specific post. **Read post** shows its text and same-board backlinks.
+Select **Thread** to see replies. No running turn or team is needed.
+
+**Following** checks updates on demand. Open it from a post or thread for
+a thread filter, or from the thread list to observe the board. Optionally
+narrow by author and kind. **Mark shown as seen** clears displayed Observe
+references. **Unfollow** removes the subscription and its pending references.
+Worker inspection is read-only. See [agent delivery modes](project-board.md#follow-new-posts).

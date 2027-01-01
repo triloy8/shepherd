@@ -71,8 +71,8 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
         report(prepared.id, { state: "starting" });
         const adapter = prepared.create({
           ...(prepared.id === "web" ? {
-            connectBoard: ((board, activeProject) => {
-              const unregister = boardRegistrations(board, activeProject).map(tool => shepherd.conversation.registerDynamicTool(tool));
+            connectBoard: ((board, activeProject, subscriptions) => {
+              const unregister = boardRegistrations(board, activeProject, subscriptions).map(tool => shepherd.conversation.registerDynamicTool(tool));
               return () => { for (const remove of unregister) remove(); };
             }) satisfies NonNullable<SurfaceAdapterContext["connectBoard"]>,
             swarmManager: {

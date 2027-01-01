@@ -218,7 +218,7 @@ test("version one upgrades in place and ready receipt waits survive reopening", 
   const { dir, db } = fixture();
   new SqliteSwarmStore(dir).close();
   const raw = new Database(db);
-  raw.exec("DROP TABLE outbox; DROP TABLE links; DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
+  raw.exec("DROP TABLE board_notices; DROP TABLE board_watches; DROP TABLE outbox; DROP TABLE links; DROP INDEX requests; DROP INDEX obligations; ALTER TABLE messages DROP COLUMN acknowledged_at; PRAGMA user_version=1;");
   raw.close();
   const upgraded = new SqliteSwarmStore(dir);
   expect(upgraded.communication.read()).toEqual(snapshot());
@@ -268,7 +268,7 @@ test("version three upgrades both endpoints of existing links without broadening
   first.communication.append({ ...snapshot().messages[0]!, groupId: link.id });
   first.close();
   const db = new Database(join(dir, "shepherd.db"));
-  db.exec(`DROP TABLE outbox; ALTER TABLE messages DROP COLUMN received_at;
+  db.exec(`DROP TABLE board_notices; DROP TABLE board_watches; DROP TABLE outbox; ALTER TABLE messages DROP COLUMN received_at;
     ALTER TABLE links DROP COLUMN recipientProject;
     ALTER TABLE links RENAME COLUMN senderProject TO project;
     PRAGMA user_version=3;`);
@@ -278,4 +278,24 @@ test("version three upgrades both endpoints of existing links without broadening
   expect(upgraded.communication.message("m1")?.groupId).toBe(link.id);
   expect(() => upgraded.communication.offer({ ...link, recipientProject: "other/project" })).toThrow("Conflicting");
   upgraded.close();
+});
+
+test("v5 upgrade preserves board cursor and pending references together across restart and stale replay", () => {
+  const dir = temporaryDirectory();
+  new SqliteSwarmStore(dir).close();
+  const db = new Database(join(dir, "shepherd.db"));
+  db.exec("DROP TABLE board_notices; DROP TABLE board_watches; PRAGMA user_version=5;");
+  db.close();
+  const first = new SqliteSwarmStore(dir);
+  first.watches.add("scope", { mode: "notify" }, 7);
+  const change = { id: first.watches.list("scope")[0].id, from: 7, to: 11, posts: [9] };
+  first.watches.advance("scope", [change]);
+  first.close();
+  const second = new SqliteSwarmStore(dir);
+  expect(second.watches.list("scope")[0].cursor).toBe(11);
+  expect(second.watches.pending("scope", "notify", 20)).toEqual([9]);
+  second.watches.clear("scope", "notify", 9);
+  second.watches.advance("scope", [change]);
+  expect(second.watches.pending("scope", "notify", 20)).toEqual([]);
+  second.close();
 });

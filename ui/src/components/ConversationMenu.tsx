@@ -1,3 +1,5 @@
+import BookOpen from "lucide-react/dist/esm/icons/book-open.js";
+import { Logbook } from "./Logbook";
 import { DirectLinks } from "../swarm/CommunicationInspector";
 import { MessagesSquare } from "../icons";
 import { Activity, type ConversationRow } from "../catalog";
@@ -30,7 +32,7 @@ export function ConversationMenu({ conversation, host, row, metaTarget, onSwarm,
   onFork: (conversation: SurfaceConversation) => void; onDetach: () => void;
 }) {
   const api = useApi();
-  const [panel, setPanel] = useState<"links" | "menu" | "details" | "skills" | "rename" | "archive" | "compact" | null>(null);
+  const [panel, setPanel] = useState<"logbook" | "links" | "menu" | "details" | "skills" | "rename" | "archive" | "compact" | null>(null);
   const [settings, setSettings] = useState<WebSettingsResponse | null>(null);
   const [forking, setForking] = useState(false);
   const [forkError, setForkError] = useState<string | null>(null);
@@ -105,6 +107,7 @@ export function ConversationMenu({ conversation, host, row, metaTarget, onSwarm,
       {row?.activity && (status === "Connected" || status === "Working" || status === "Waiting for your answer")
         ? <><Activity row={row} /><span className="sr-only">{connection}</span></> : connection}
     </div>, metaTarget) : connection}
+    {panel === "logbook" && <Logbook key={conversation.id} conversation={conversation} close={closePanel} />}
     {panel === "links" && <DirectLinks key={conversation.id} id={conversation.id} close={closePanel} />}
     {(panel === "menu" || panel === "details") && <dialog key={panel} ref={sheet} className="conversation-sheet project-dialog" aria-labelledby="conversation-sheet-title"
       onCancel={closePanel} onClick={event => {
@@ -126,6 +129,7 @@ export function ConversationMenu({ conversation, host, row, metaTarget, onSwarm,
           <button role="menuitem" onClick={() => show("details")}><Info />Details<ChevronRight className="ml-auto" /></button>
           <button role="menuitem" disabled={disabled || forking || !capabilities?.rename} onClick={() => show("rename")}><Pencil />Rename</button>
           <button role="menuitem" disabled={disabled || forking || !capabilities?.skills} title={!capabilities?.skills ? "Skill controls are unavailable for this agent" : undefined} onClick={() => show("skills")}><Wand2 />Skills</button>
+          <button role="menuitem" onClick={() => show("logbook")}><BookOpen />Logbook</button>
           <button role="menuitem" onClick={() => show("links")}><MessagesSquare />Direct links</button>
           <button role="menuitem" onClick={() => { closePanel(); onSwarm(); }}><Network />{row?.workers === undefined ? "Start swarm" : "View swarm"}</button>
           <button role="menuitem" disabled={disabled || active || forking || !capabilities?.fork} title={!capabilities?.fork ? "Fork is unavailable for this agent" : undefined} onClick={() => void fork()}><GitFork />{forking ? "Forking conversation…" : "Fork conversation"}</button>

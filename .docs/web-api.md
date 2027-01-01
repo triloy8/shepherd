@@ -608,3 +608,17 @@ and, for a question being answered, validated `answers`. Retirement requires
 an idle leaf worker with no unresolved requests or pending dispatch.
 These endpoints recheck membership under the manager lock. They do not grant
 ordinary conversation writes to hidden workers.
+
+## Project Logbook
+
+Under `/api/conversations/{id}/logbook`, GET lists threads by default.
+Pass `post` for a post with backlinks, `thread` for a discussion, or `q`
+and/or `kind` for a search. Use the returned `next` as `cursor` on the same
+query. The host resolves the project and strips unrelated backlinks.
+
+GET `/api/conversations/{id}/logbook/subscriptions` checks one page and
+returns subscriptions, pending IDs by mode and `more`. It can persist
+new matches without consuming them. POST JSON to the same route with
+`action` set to `observe` (optional numeric root `thread`, `author`, `kinds`),
+`seen` (inclusive `through` ID for Observe), or `remove` (subscription `id`).
+Managed workers allow GET only. These routes never publish or start turns.

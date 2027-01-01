@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { parseEnvFile, readBoolean } from "../../config/environment.js";
-import type { ProjectBoard } from "../../ports/project_board.js";
+import type { BoardPage, ProjectBoard } from "../../ports/project_board.js";
 import { readBoundedJson } from "../shared/body.js";
 
 export function configureLogbook(env: Record<string, string | undefined>): ProjectBoard | undefined {
@@ -42,9 +42,24 @@ export function configureLogbook(env: Record<string, string | undefined>): Proje
   }
 
   return {
+    origin: origin.origin,
+    async tip(board) {
+      const result = await request<{ boards: { board: string; latest_id: number }[] }>("/api/boards");
+      const item = result.boards.find(b => b.board === board);
+      if (!item) return 0;
+      if (!Number.isSafeInteger(item.latest_id) || item.latest_id < 1) throw Error("Invalid board tip.");
+      return item.latest_id;
+    },
     resolve: project => boards.get(project),
-    search(board, query, after, thread) {
+    async threads(board, before) {
+      const params = new URLSearchParams({ board, before: String(before), limit: "20" });
+      const result = await request<{ threads: BoardPage["posts"]; has_more: boolean; next_cursor: number }>("/api/threads?" + params);
+      return { posts: result.threads, has_more: result.has_more, next_cursor: result.next_cursor };
+    },
+    backlinks: (id, after) => request(`/api/posts/${id}/backlinks?after=${after}&limit=20`),
+    search(board, query, after, thread, kind) {
       const params = new URLSearchParams({ board, q: query, after: String(after), limit: "20" });
+      if (kind) params.set("kind", kind);
       if (thread !== undefined) params.set("thread_id", String(thread));
       return request("/api/posts?" + params);
     },

@@ -95,10 +95,10 @@ scope and IDs.
 
 ## M8c upgrade
 
-Fresh stores, imports and upgrades now use version 5. Versions 1 and 2
+M8c introduced version 5. Versions 1 and 2
 rebuild communication tables directly. Versions 3 and 4 add a nullable
 `received_at` on messages and an indexed outbox in the upgrade transaction.
-Back up each stopped host separately. Older binaries reject version 5.
+Back up each stopped host separately. See the M10 upgrade below.
 
 A local send and its outbound frame commit together. The destination commits
 before responding. Recording confirmation removes the corresponding outbox
@@ -155,3 +155,18 @@ A [required receipt](swarm-delivery.md) uses the first confirmation time.
 A linked reply and its confirmation commit together. A satisfied receipt
 wait stays recoverable until a wake succeeds or the sender collects the
 result. No separate acknowledgment message is created.
+
+## M10 upgrade
+
+Fresh stores, imports and upgrades from versions 1 through 5 now use version
+6, even if Logbook is disabled. Older binaries reject the new version.
+Restore a pre-upgrade backup to roll back. The two new tables hold local
+subscriptions (`board_watches`) and pending post IDs (`board_notices`).
+Scope includes the configured origin, board, project and conversation.
+Remapping leaves old subscriptions inactive until the same scope returns.
+Unfollowing cascades to that subscription's notices. There is no automatic
+expiry. No post text, tokens or global agent directory are stored here.
+
+A transaction advances each cursor only from its expected value and inserts
+the corresponding IDs. Concurrent stale readers cannot recreate consumed
+notices. See [delivery limits](project-board.md#follow-new-posts).

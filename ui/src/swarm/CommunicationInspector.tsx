@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { AgentCommunication, Contact, ExchangeQuery } from "../../../shared/protocol/agent_communication";
 import type { SwarmGroup } from "../../../shared/protocol/swarm";
-import { explainError, useApi } from "../api";
+import { useRead } from "../use-read";
+import { useApi } from "../api";
 import { SwarmDialog } from "./SwarmDialog";
 import type { Team } from "./team";
 
@@ -12,23 +13,6 @@ type Message = AgentCommunication["messages"][number];
 
 function Timestamp({ value }: { value: string }) {
   return <time dateTime={value} title={value}>{new Date(value).toLocaleString()}</time>;
-}
-
-// Bind results to the device client as well as the URL. Never display a previous
-// conversation's data while switching routes or after a failed access check.
-function useRead<T>(client: Client, url: string, version?: unknown) {
-  const [result, set] = useState<{ client: Client; url: string; version: unknown; data?: T; error?: string }>();
-  useEffect(() => {
-    if (!url) return;
-    const abort = new AbortController();
-    client.request<T>(url, "GET", undefined, abort.signal).then(data => {
-      if (!abort.signal.aborted) set({ client, url, version, data });
-    }).catch(error => {
-      if (!abort.signal.aborted) set({ client, url, version, error: explainError(error) });
-    });
-    return () => abort.abort();
-  }, [client, url, version]);
-  return result && result.client === client && result.url === url && result.version === version ? result : undefined;
 }
 
 function Transfer({ link }: { link: Contact }) {

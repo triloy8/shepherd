@@ -3,7 +3,7 @@ import type { ProjectBoard } from "../../ports/project_board.js";
 import type { SurfaceAdapterContext } from "../../core/surface_api.js";
 import { randomUUID } from "node:crypto";
 import { toTextUserInput } from "../../../shared/protocol/user_input.js";
-import { AgentCommunicationService, findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "../../core/surface_api.js";
+import { BoardSubscriptions, exploreBoard, AgentCommunicationService, findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "../../core/surface_api.js";
 import type { SwarmStore } from "../../ports/swarm_store.js";
 import type { SwarmDispatchObservation, SwarmGroup, SwarmMember, SwarmMemberRole, SwarmObservation, SwarmSnapshot, SwarmEventData } from "../../../shared/protocol/swarm.js";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation.js";
@@ -52,12 +52,13 @@ export class WebChatApi {
   private readonly communication: AgentCommunicationService;
   private disposed = false;
   private readonly manager: SwarmManagerService;
+  private readonly subscriptions?: BoardSubscriptions;
   private readonly unregisterBoard?: () => void;
   private readonly unregisterManager: () => void;
   private readonly opening = new Map<string, Promise<SurfaceConversation>>();
   /** Reservations remain read-only and hidden until the roster write succeeds. */
   private readonly pendingWorkers = new Map<string, { token: string; role?: SwarmMemberRole }>();
-  constructor(private readonly context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore, board?: ProjectBoard) {
+  constructor(private readonly context: SurfaceAdapterContext, config: WebConfig, store: SwarmStore, private readonly board?: ProjectBoard) {
     this.browser = new WebSurfaceApi(context, config, {
       maxConversations: 96,
       instructions: threadId => this.instructionsFor(threadId),
@@ -142,13 +143,11 @@ export class WebChatApi {
         await context.ingress.submitTurn(id, { input: [toTextUserInput(prompt)], source: "agent_message" });
       },
     });
+    if (board?.tip && board.origin) this.subscriptions = new BoardSubscriptions(board, store.watches);
     if (board) this.unregisterBoard = context.connectBoard?.(board, (threadId, turnId) => {
       if (this.stopping() || context.ingress.getThreadState(threadId).activeTurnId !== turnId) return;
-      const member = this.memberOf(threadId);
-      if (member && (member.member.retiredAt || member.group.lifecycle !== "active" ||
-        !this.canManageTeam(member.group.managerThreadId))) return;
-      return this.browser.listConversations().find(c => c.threadId === threadId)?.project;
-    });
+      return this.boardProject(threadId);
+    }, this.subscriptions);
     this.unregisterManager = context.swarmManager?.connect(async params => {
       if (!params.tool.startsWith("agent_") && !["swarm_submit", "swarm_escalate"].includes(params.tool)) {
         return this.manager.manage(params);
@@ -158,6 +157,20 @@ export class WebChatApi {
       }
       const result = await this.communication.handle(params);
       this.flushCommunication();
+      if (params.tool === "agent_context" && result && typeof result === "object" && this.subscriptions && params.turnId) {
+        const current = () => context.ingress.getThreadState(params.threadId).activeTurnId === params.turnId
+          ? this.boardProject(params.threadId) : undefined;
+        const project = current();
+        if (project && board?.resolve(project)) {
+          try {
+            const updates = await this.subscriptions.forConversation(params.threadId, current).read("digest");
+            const references = updates.pending.digest?.map(id => "board:" + updates.board + ":" + id);
+            if (references?.length || updates.more) return { ...result, boardDigest: { references, more: updates.more } };
+          } catch {
+            return { ...result, boardUnavailable: true };
+          }
+        }
+      }
       return result;
     }, {
       waiting: (owner, groupId, child) => {
@@ -203,6 +216,14 @@ export class WebChatApi {
       if (this.communication.mail?.receive(frame, this.sendMail)) this.flushCommunication();
       if (frame.event.kind === "committed") this.pumpMail();
     } catch { /* Invalid or interrupted exchanges never produce a success receipt. */ }
+  }
+
+  private boardProject(threadId: string) {
+    if (this.stopping() || this.pendingWorkers.has(threadId)) return;
+    const member = this.memberOf(threadId);
+    if (member && (member.member.retiredAt || member.group.lifecycle !== "active" ||
+      !this.canManageTeam(member.group.managerThreadId))) return;
+    return this.browser.listConversations().find(c => c.threadId === threadId)?.project;
   }
 
   private stopping() {
@@ -425,6 +446,21 @@ export class WebChatApi {
     const history = () => ({
       before: params.get("before") || undefined, request: params.get("request") || undefined,
     });
+    const logbook = /^\/api\/conversations\/([^/]+)\/logbook$/.exec(path);
+    if (logbook && request.method === "GET") {
+      const conversation = this.browser.listConversations().find(c => c.id === logbook[1]);
+      const project = conversation && this.boardProject(conversation.threadId);
+      const board = this.board;
+      const scope = project && board?.resolve(project);
+      if (!conversation || !project || !board || !scope) throw new WebRequestError(404, "no_board", "No Logbook available for this project.");
+      let page;
+      try { page = await exploreBoard(board, scope, params); }
+      catch { throw new WebRequestError(502, "board_unavailable", "Logbook could not load this view. Check the reference or try again."); }
+      if (this.boardProject(conversation.threadId) !== project || board.resolve(project) !== scope) {
+        throw new WebRequestError(403, "board_changed", "Project access changed.");
+      }
+      return json(200, page);
+    }
     const direct = /^\/api\/conversations\/([^/]+)\/links$/.exec(path);
     if (direct && request.method === "GET") {
       const conversation = this.browser.listConversations().find(c => c.id === direct[1]);
@@ -439,6 +475,27 @@ export class WebChatApi {
     if (mutation && request.method !== "GET") {
       const conversation = this.browser.listConversations().find(c => c.id === mutation[1]);
       if (conversation && this.isManagedChild(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker conversations are read-only. Ask their manager to act.");
+    }
+    const following = /^\/api\/conversations\/([^/]+)\/logbook\/subscriptions$/.exec(path);
+    if (following && (request.method === "GET" || request.method === "POST")) {
+      const data = request.method === "POST" ? await body(request, ["action", "thread", "author", "kinds", "through", "id"]) : undefined;
+      const conversation = this.browser.listConversations().find(c => c.id === following[1]);
+      const project = conversation && this.boardProject(conversation.threadId);
+      if (!conversation || !project || !this.board?.resolve(project) || !this.subscriptions) {
+        throw new WebRequestError(404, "no_board", "No subscriptions available for this project.");
+      }
+      if (data && this.isManagedChild(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker is read-only.");
+      const watches = this.subscriptions.forConversation(conversation.threadId, () => this.boardProject(conversation.threadId));
+      try {
+        if (!data) return json(200, await watches.read());
+        if (data.action === "observe") await watches.subscribe({ ...data, mode: "observe" });
+        else if (data.action === "seen") watches.seen(data.through);
+        else if (data.action === "remove") watches.remove(data.id);
+        else throw Error("Unknown subscription action.");
+        return json(200, { ok: true });
+      } catch {
+        throw new WebRequestError(data ? 400 : 502, "subscription_failed", "Could not load or update Logbook subscriptions.");
+      }
     }
     if (path === "/api/conversations" && request.method === "POST") {
       // Inspect a clone so the shared API still owns request validation.

@@ -1,3 +1,4 @@
+import { BoardSubscriptions } from "../server/core/surface/board_subscriptions";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,13 +34,22 @@ function fixture() {
       keys.set(key, posts.length);
       return Response.json(posts.at(-1), { status: 201 });
     }
+    const preview = (post: BoardDraft & { id: number }) => ({ ...post, created_at: "2027-01-01T10:00:00Z", excerpt: post.body.slice(0, 100) });
+    if (url.pathname === "/api/boards") return Response.json({ boards: posts.length ? [{ board: "demo", latest_id: posts.length }] : [] });
+    if (url.pathname === "/api/threads") return Response.json({
+      threads: posts.filter(p => !p.thread_id).map(p => ({ ...preview(p), replies: posts.filter(r => r.thread_id === p.id).length })),
+      next_cursor: 0, has_more: false,
+    });
+    if (url.pathname === "/api/posts/1/backlinks") return Response.json({
+      posts: [...posts.slice(1).map(preview), { board: "other", title: "hidden", body: "secret" }], next_cursor: 0, has_more: false,
+    });
     if (url.pathname === "/api/posts") return Response.json({
-      posts: posts.map(post => ({ ...post, excerpt: post.body.slice(0, 100) })), next_cursor: posts.length, has_more: true,
+      posts: posts.slice(Number(url.searchParams.get("after"))).map(preview), next_cursor: posts.length, has_more: !!url.searchParams.get("q"),
     });
     if (url.pathname === "/api/posts/77") return Response.json({ id: 77, board: "other", body: "out-of-scope" });
     if (url.pathname === "/api/posts/78") return new Response("test-private", { status: 500 });
     if (url.pathname === "/api/posts/79") return Response.redirect(url.origin + "/api/posts/1");
-    return Response.json(posts[Number(url.pathname.split("/").pop()) - 1]);
+    return Response.json({ ...posts[Number(url.pathname.split("/").pop()) - 1], created_at: "2027-01-01T10:00:00Z" });
   } });
   cleanup.push(() => server.stop(true));
   const path = join(directory, "private.env");
@@ -47,8 +57,10 @@ function fixture() {
   const env = { SHEPHERD_LOGBOOK_CONFIG: path, SHEPHERD_LOGBOOK_PROJECTS: '{"owner/repo":"demo"}', SHEPHERD_LOGBOOK_WRITES: "true" };
   const registry = new DynamicToolRegistry();
   const h = webHarness();
-  h.context.connectBoard = (board, active) => {
-    const removers = boardRegistrations(board, active).map(tool => registry.register(tool));
+  let handler!: import("../server/ports/swarm_runtime").SwarmManagerHandler;
+  h.context.swarmManager = { connect: fn => { handler = fn; return () => {}; }, watch: async () => { throw Error("Unexpected watch"); } };
+  h.context.connectBoard = (board, active, subscriptions) => {
+    const removers = boardRegistrations(board, active, subscriptions).map(tool => registry.register(tool));
     return () => removers.forEach(remove => remove());
   };
   const store = new SqliteSwarmStore(directory);
@@ -66,7 +78,7 @@ function fixture() {
     if (!response.success) throw new Error(text);
     return JSON.parse(text);
   }
-  return { create, call, env, requests, posts, h, api };
+  return { handler, create, call, env, requests, posts, h, api };
 }
 
 const draft = { kind: "finding", title: "Alignment", body: "Use 16 bytes", requestId: "first" };
@@ -116,4 +128,115 @@ test("board calls reject forged authors, unrelated projects, stale turns and for
   h.active.set(id, "different");
   await expect(call(id, "board_publish", draft)).rejects.toThrow("No board");
   expect(requests).toHaveLength(3);
+});
+
+test("web Logbook reads mapped threads and filters foreign backlinks without a team or active turn", async () => {
+  const { api, call, requests, h } = fixture();
+  const c = await api.browser.create("owner/repo");
+  const read = (suffix: string, id = c.id) => api.fetch(new Request("http://127.0.0.1/api/conversations/" + id + "/logbook" + suffix));
+  h.active.set(c.threadId, "turn");
+  await call(c.threadId, "board_publish", draft);
+  await call(c.threadId, "board_reply", { ...draft, title: "Agreed", body: "See >>1", thread: ">>1", requestId: "reply" });
+  h.active.set(c.threadId, null);
+  const calls = h.calls.slice();
+  const count = requests.length;
+  expect(await (await read("")).json()).toMatchObject({ board: "demo", posts: [{ title: "Alignment", replies: 1 }] });
+  const result = await (await read("?post=1")).json();
+  expect(result).toMatchObject({ post: { body: draft.body }, posts: [{ title: "Agreed", thread: 1 }] });
+  expect(JSON.stringify(result)).not.toContain("hidden");
+  expect(JSON.stringify(result)).not.toContain("test-private");
+  expect(result.posts[0].body).toBeUndefined();
+  expect((await (await read("?thread=1")).json()).posts).toHaveLength(2);
+  expect((await read("?kind=finding&q=16")).status).toBe(200);
+  expect(requests.at(-1)?.url.searchParams.get("kind")).toBe("finding");
+  expect((await read("?post=77")).status).toBe(502);
+  expect(requests.slice(count).every(r => r.method === "GET" && !r.token)).toBe(true);
+  expect(h.calls).toEqual(calls);
+  const other = await api.browser.create("elsewhere/repo");
+  expect((await read("", other.id)).status).toBe(404);
+  expect((await read("", "unknown")).status).toBe(404);
+});
+
+test("following from the tip separates workspace observation, explicit collection and context digests without wakes", async () => {
+  const { api, h, create, call, handler } = fixture();
+  const writer = await create();
+  const root = await call(writer, "board_publish", draft);
+  const c = await api.browser.create("owner/repo");
+  const threadId = c.threadId;
+  h.active.set(threadId, "turn");
+  const context = () => handler({ namespace: "shepherd", tool: "agent_context", arguments: {}, threadId, turnId: "turn", callId: "c" });
+  const workspace = async (data?: object) => {
+    const response = await api.fetch(new Request("http://127.0.0.1/api/conversations/" + c.id + "/logbook/subscriptions",
+      data && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) }));
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  await workspace({ action: "observe" });
+  await expect(call(threadId, "board_subscribe", { mode: "wake" })).rejects.toThrow("mode");
+  await expect(call(threadId, "board_subscribe", { thread: "board:else:1" })).rejects.toThrow("current project");
+  const filter = { mode: "notify", thread: root.reference, author: writer, kinds: ["finding"] };
+  await call(threadId, "board_subscribe", filter);
+  await call(threadId, "board_subscribe", { mode: "notify", kinds: ["finding"] });
+  await call(threadId, "board_subscribe");
+  await call(threadId, "board_publish", draft);
+  await call(writer, "board_reply", { ...draft, requestId: "r", thread: root.reference });
+  await call(writer, "board_publish", { ...draft, requestId: "n", kind: "note" });
+  const calls = h.calls.slice();
+  const duplicate = await call(threadId, "board_subscribe", filter);
+  expect(duplicate.subscriptions).toHaveLength(4);
+  expect(duplicate.subscriptions[1].cursor).toBe(1);
+  expect((await workspace()).pending).toEqual({ observe: [3, 4], notify: [3], digest: [3, 4] });
+  expect(await context()).toMatchObject({ boardDigest: { references: ["board:demo:3", "board:demo:4"], more: false } });
+  expect(await context()).not.toHaveProperty("boardDigest");
+  await call(threadId, "board_subscriptions");
+  const collect = () => call(threadId, "board_subscriptions", { collect: true });
+  expect((await collect()).references).toEqual(["board:demo:3"]);
+  expect((await collect()).references).toEqual([]);
+  await workspace({ action: "seen", through: 3 });
+  expect((await workspace()).pending.observe).toEqual([4]);
+  const id = duplicate.subscriptions[0].id;
+  await call(writer, "board_unsubscribe", { id });
+  expect((await workspace()).pending.observe).toEqual([4]);
+  await workspace({ action: "remove", id });
+  expect((await workspace()).pending.observe).toEqual([]);
+  expect(h.calls).toEqual(calls);
+});
+
+test("failed, malformed or revoked reads leave the previous cursor intact and remaps isolate notices", async () => {
+  const store = new SqliteSwarmStore(null);
+  cleanup.push(() => store.close());
+  let mapped = "demo", active = true;
+  let failure = "offline";
+  const service = new BoardSubscriptions({
+    origin: "https://example.test", resolve: () => mapped, tip: async () => 1,
+    read: async () => { throw Error("Unexpected read"); },
+    async search(board, query, after) {
+      expect(query).toBe("");
+      if (failure === "offline") throw Error("Disconnected");
+      if (failure === "retired") active = false;
+      if (failure === "remapped") mapped = "other";
+      const post = { board, id: 2, kind: "note", agent_id: "peer", thread_id: null, title: "", created_at: "", excerpt: "" };
+      return { posts: after === 2 ? [] : [post], has_more: false, next_cursor: failure === "cursor" ? 9 : 2 };
+    },
+  }, store.watches);
+  const scope = () => service.forConversation("reader", () => active ? "owner/repo" : undefined);
+  const watches = scope();
+  await watches.subscribe({});
+  await expect(watches.read()).rejects.toThrow("Disconnected");
+  failure = "cursor";
+  await expect(watches.read()).rejects.toThrow("cursor");
+  failure = "retired";
+  await expect(watches.read()).rejects.toThrow("access");
+  expect(scope).toThrow("unavailable");
+  active = true;
+  failure = "remapped";
+  await expect(watches.read()).rejects.toThrow("access");
+  expect((await scope().read()).subscriptions).toEqual([]);
+  mapped = "demo";
+  failure = "";
+  expect((await scope().read()).pending.digest).toEqual([2]);
+  mapped = "other";
+  expect((await scope().read("digest")).pending.digest).toEqual([]);
+  mapped = "demo";
+  expect((await scope().read("digest")).pending.digest).toEqual([2]);
 });

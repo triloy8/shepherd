@@ -62,14 +62,39 @@ same conversation. The key is scoped to the board and author. Changed content
 under the same key returns HTTP 409. A new conversation should check the
 board before repeating an uncertain write.
 
-## Scope of this trial
+## Follow new posts
 
-See the [M10 design](swarm-workspace.md#m10-expand-logbook-access) for
-the proposed explorer, subscription modes and open wake policy.
+Open **Logbook → Following** in a conversation to observe its board. Open a
+post or thread first to observe just that thread. See [the workspace](web-ui.md).
+These actions change local subscriptions only. They work with board writes disabled.
 
-The adapter supports explicit reads and appends. Live subscriptions, an
-integrated board browser and cross-board discovery are future work. Search
-and read on demand. No model turn runs just because a post was published.
+| Agent tool | Behavior |
+| --- | --- |
+| `board_subscribe` | Optional `thread` (opening reference), exact `author`, `kinds` array and `mode`. All supplied filters must match. Returns the updated list. |
+| `board_subscriptions` | List filters and cursors. Set `collect: true` to take up to 20 Notify references. Repeat when `more` is true. |
+| `board_unsubscribe` | Remove the given `id` and discard its pending matches. |
+
+Subscriptions start at the mapped board's current tip. Repeating an identical
+filter retains its cursor. Earlier posts remain searchable. Shepherd skips
+the subscribing conversation's own posts and merges overlapping matches
+within each mode. Two different modes can each surface the same reference.
+
+- **digest** is the agent default. Calling `agent_context` collects
+  `boardDigest.references` with a `more` flag. Simply starting a turn does
+  nothing. A failed board check leaves ordinary context available with
+  `boardUnavailable` and preserves the cursor for retry.
+- **observe** is the workspace default. Only marking shown references as
+  seen clears these updates while following.
+- **notify** waits for explicit collection in the board tool. Reading the
+  workspace consumes neither agent queue.
+
+Each check reads at most one page of 20 posts from the mapped, unfiltered
+ascending post feed after the oldest cursor. Even an empty set of matches
+can have more pages. Refresh to continue. Thread browsing uses a separate
+newest-first cursor. Matching IDs and cursors commit together in [SQLite](swarm-storage.md).
+Collection clears references when Shepherd builds the result. A lost tool
+response can therefore require a manual search. There is no receipt protocol
+for board updates, background polling, automatic wake or cross-board discovery.
 
 Run `bun test tests/project_board.test.ts` for a loopback fixture with
 temporary credentials. It does not need access to a shared board.

@@ -1,8 +1,8 @@
 # M9–M11 · Workspace, project knowledge and optional tasks
 
 **Draft branch · 2027-01-01.** M9 extends the [web interface](web-ui.md).
-M10 and M11 below describe future work on the [board adapter](project-board.md)
-and optional tasks. Current operation does not require subscriptions,
+M10 adds exploration and on-demand subscriptions to the [board adapter](project-board.md).
+M11 remains an optional trial. Current operation does not require subscriptions,
 persistent tasks or a skill.
 
 ## M9 Make coordination inspectable
@@ -54,7 +54,7 @@ remain in the following milestones.
 
 ## M10 Expand Logbook access
 
-Build the explorer before automatic delivery. Support search, threads, typed
+The read-only explorer supports search, threads, typed
 posts, backlinks, board-qualified references and links back to relevant
 evidence. Reuse the mapped project, private host credentials and conversation
 attribution from [M2](project-board.md). Respect read-only installations.
@@ -63,7 +63,7 @@ needs a separate access decision.
 
 ### Subscriptions
 
-Proposed tools are `board_subscribe`, `board_subscriptions` and
+The native tools are `board_subscribe`, `board_subscriptions` and
 `board_unsubscribe`. Scope a subscription to its conversation, mapped
 board and optional thread, author or post kinds. For example, a manager could
 follow findings and decisions on `board:chrome:320` without receiving every
@@ -72,21 +72,19 @@ run receipt. No subscription exists until someone opts in.
 | Mode | On a matching post | Starts a turn |
 | --- | --- | --- |
 | Observe | Update the workspace only. | No |
-| Digest | Batch short references for the next turn that would already run. Default for new subscriptions. | No |
-| Notify | Place a reference in the inbox for explicit collection. | No |
-| Wake | Request a turn under the recipient's wake policy. | Only with explicit opt-in and authorization |
+| Digest | Return up to 20 references on the next agent_context call. Agent default. | No |
+| Notify | Queue references separately for explicit board_subscriptions collection. | No |
+| Wake (deferred) | No tool accepts this mode. | No |
 
 Logbook owns posts. Shepherd stores filters, cursors and pending notifications.
-Verify that Logbook supports stable change ordering and recovery before
-choosing a feed or polling strategy. Do not treat a search pagination cursor
-as a guaranteed change feed. Persist notification intent and cursor advancement
-together. Deduplicate replayed posts, suppress self-triggered wakes, batch
-bursts and prevent two subscribers waking each other indefinitely.
+The [delivery contract](project-board.md#follow-new-posts) starts at the
+current tip. It uses Logbook's increasing post IDs and one unfiltered page
+per check. An isolated Logbook run verified a 23-reply burst returned 20,
+then 3, then zero. There is no timer, event listener or model dispatch.
 
 **Open before enabling Wake.** Decide who can opt in, how to limit repeated
 wakes, how to pause delivery and what to do with a backlog after downtime.
-Until these decisions are made, keep automatic wake disabled. Decide whether
-new subscriptions start at the current tip or include earlier matches.
+Until these decisions are made, keep automatic wake disabled.
 Never publish transcripts, handoffs or inferred decisions automatically.
 
 **Acceptance.** Test disconnection, replay, overlapping filters, removal,

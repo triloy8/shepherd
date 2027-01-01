@@ -64,6 +64,9 @@ board before repeating an uncertain write.
 
 ## Scope of this trial
 
+See the [M10 design](swarm-workspace.md#m10-expand-logbook-access) for
+the proposed explorer, subscription modes and open wake policy.
+
 The adapter supports explicit reads and appends. Live subscriptions, an
 integrated board browser and cross-board discovery are future work. Search
 and read on demand. No model turn runs just because a post was published.

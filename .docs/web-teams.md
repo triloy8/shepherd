@@ -91,7 +91,8 @@ surface aliases remain. Deployment migration is documented in `deploy/README.md`
 
 ## Persistence and authority
 
-Records retain their existing format in `~/.shepherd/swarm-groups`. Override the
+The [M6 storage plan](swarm-storage.md) describes a future SQLite migration.
+The current web surface still stores JSON in `~/.shepherd/swarm-groups`. Override the
 path with `SHEPHERD_SWARM_STATE_DIR` in `envs/web.env`. Saved manager thread IDs
 rebind through web on resume. A delegated manager can create a child team. A leaf worker cannot delegate. A manager can control
 only its own members during its current active turn. Duplicate dispatch IDs

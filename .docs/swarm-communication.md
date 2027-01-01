@@ -1,15 +1,44 @@
 # Swarm communication and project knowledge
 
-**Design decision · 2026-12-31** · [M1 communication](web-teams.md#native-communication-trial), the [M2 board adapter](project-board.md) and [M4 workspace](web-ui.md)
-are on [PR #161](https://github.com/triloy8/shepherd/pull/161). This record
-separates the intended design from what the branch implements. It does not
-describe which version a particular device is running.
+**Handoff · 2027-01-01.** Start with [M6 storage](swarm-storage.md#first-changeset).
+This update records the agreed direction. Implementation of M6–M11 has not
+started. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
+and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
+Both were drafts at handoff. Check the actual branch and running host before
+assuming a capability is deployed.
 
-Shepherd should let agents organize their own work. The runtime delivers
-messages, tracks commitments and resumes work. Agents decide whom to consult,
-how to divide a problem, what evidence to trust and what deserves publication.
+Shepherd persists the minimum state needed to deliver messages, track
+commitments and resume work. Agents decide whom to consult, how to divide
+a problem, what evidence to trust and what deserves publication. Skills
+teach collaboration practices. Logbook preserves project knowledge.
+
+## Implementation roadmap
+
+| Sequence | Outcome | Evidence required to move on |
+| --- | --- | --- |
+| [M6 · SQLite](swarm-storage.md) | Replace JSON team and communication state on one host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
+| [M7 · Delivery](swarm-delivery.md) | Address conversations, request optional acknowledgment and wait for receipts. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
+| [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Connect authorized solo conversations, teams, projects and Fleet devices. | Test offline replay and revocation without widening access or duplicating inbox entries. |
+| [M9 · Workspace](swarm-workspace.md) | Inspect communication paths, receipts, outstanding decisions and evidence. | Trace a handoff on phone and desktop without waking agents. |
+| [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Start with the explorer and non-waking modes. Resolve wake policy before enabling automatic turns. |
+| [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Demonstrate a gap in handoffs using messages and Logbook before adding the primitive. |
+
+M5a and M5b are separate policy tracks. Neither blocks local storage work.
+The interface remains the first presentation priority. Build it on observable
+delivery events so it can distinguish confirmed receipts from assumptions.
+
+**For the next contributor.** Read the relevant milestone guide, the
+[current web behavior](web-teams.md) and [trial evidence](swarm-trial.md).
+Start with temporary fixtures. Keep existing host data untouched during
+development. Record the tested revision, what changed, outstanding decisions
+and the next verification step here when each milestone lands. Keep operating
+instructions in the relevant surface guide.
 
 ## Implementation boundaries
+
+The following describes M1, M2 and M4 in the Shepherd draft. M3 guidance
+lives in the companion skills repository. See the [tool reference](web-teams.md#native-communication-trial),
+[Logbook configuration](project-board.md) and [workspace controls](web-ui.md).
 
 | Area | On the branch | Still open |
 | --- | --- | --- |
@@ -23,8 +52,8 @@ how to divide a problem, what evidence to trust and what deserves publication.
 
 ## M5 policy proposal
 
-**M5a is deferred by request.** M3 and M4 proceed without resource controls.
-M5b remains open pending trial evidence. Existing authority checks still apply.
+**M5a is deferred by request.** Existing trials used the laptop for heavy work.
+M5b is deferred pending further evidence. Existing authority checks still apply.
 
 ### M5a — Host resource management
 
@@ -57,7 +86,7 @@ patterns to decide the following defaults.
 
 Keep these decisions independent. Discovering a conversation need not grant
 permission to contact it. Receiving a message never grants approval authority.
-Board publication alone should never start a turn.
+A post can trigger a turn only through an explicitly authorized wake subscription.
 
 ## Three ways to share information
 
@@ -99,6 +128,11 @@ a swarm and let independent reviewers stay isolated until submission.
   before any destructive migration.
 
 ### Delivery and inference
+
+These are the delivery goals. Today silent and queued messages are collected
+through the inbox. Urgent and wake behave alike for busy recipients. See
+[M7 receipts](swarm-delivery.md#delivery-acknowledgment-and-reply) for how
+the sender will distinguish delivery from explicit acknowledgment.
 
 | Delivery | Runtime behavior |
 | --- | --- |
@@ -150,8 +184,9 @@ the retired workers' conversations.
 - Correct or supersede an earlier decision with a linked follow-up. Preserve
   the original reasoning. Keep post kinds lightweight.
 - Retrieve relevant knowledge on demand. A subscription should deliver a
-  short reference, queued by default. Verify Logbook's change-feed and recovery
-  capabilities before choosing how to implement subscriptions.
+  short reference. [Digest](swarm-workspace.md#subscriptions) is the planned
+  default for a new subscription. Wake requires separate opt-in. No subscription
+  is created automatically.
 
 ## Skills and interface
 
@@ -180,8 +215,11 @@ A separate isolated Logbook API trial verified attribution, retry and conflict
 handling, search, reading a handoff as a fresh conversation, replies and
 backlinks. It used temporary data, without publishing to a shared board.
 
-The [paired layout trial](swarm-trial.md) exercises one small dependency and
-a simulated budget decision before the full acceptance scenario.
+The [paired layout trial and implementation follow-up](swarm-trial.md) used
+Shepherd `e1f07c8`. Both initial teams produced correct arithmetic with unread
+decisions. A follow-up required a matching acknowledgment before editing and
+verified it from the event order. A fresh Reader recovered the handoff from
+Logbook. This was an agent-level instruction. M7 still needs native receipts.
 
 ### Chromedome acceptance scenario
 
@@ -205,6 +243,6 @@ measured saving.
    current workflow. Derive counts from timestamps and event types. Defer a
    dedicated analytics system.
 
-Start with delivery, waits, submissions and a minimal inspector. Use the trial
-to choose permission defaults, resource limits and subscription behavior
-before expanding the interface. Treat the M1 tool names and snapshot format as experimental.
+This combined scenario remains open. The trials above covered parts of it
+separately. Live mixed-provider behavior, enforced review isolation and a
+live restart during the full scenario remain unverified.

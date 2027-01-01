@@ -17,7 +17,8 @@ const receipts = `
 const communicationSchema = `
   CREATE TABLE links (
     id TEXT PRIMARY KEY CHECK(id GLOB 'link:*'),
-    project TEXT NOT NULL,
+    senderProject TEXT NOT NULL,
+    recipientProject TEXT NOT NULL,
     sender TEXT NOT NULL,
     recipient TEXT NOT NULL CHECK(recipient <> sender),
     requestId TEXT NOT NULL,
@@ -55,7 +56,7 @@ const communicationSchema = `
     request TEXT GENERATED ALWAYS AS (json_extract(payload,'$.messageId')) STORED REFERENCES messages(id)
   ) STRICT;
   ${receipts}
-  PRAGMA user_version = 3;
+  PRAGMA user_version = 4;
 `;
 
 // Both message and wait rows now reference either a team or a direct link.
@@ -144,15 +145,21 @@ function open(directory: string | null) {
   const db = new Database(path, { readwrite: true });
   try {
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
-    if (version !== 1 && version !== 2 && version !== 3) throw Error(`Unsupported swarm database version ${version}.`);
+    if (version !== 1 && version !== 2 && version !== 3 && version !== 4) throw Error(`Unsupported swarm database version ${version}.`);
     if (db.query<{ application_id: number }, []>("PRAGMA application_id").get()?.application_id !== applicationId) {
       throw Error("Unrecognized swarm database.");
     }
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2500; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
-    if (version !== 3) db.transaction(() => {
+    if (version !== 4) db.transaction(() => {
       const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
       if (current === 1) db.exec(receipts);
       if (current === 1 || current === 2) db.exec(upgradeRoutes);
+      if (current === 3) db.exec(`
+        ALTER TABLE links RENAME COLUMN project TO senderProject;
+        ALTER TABLE links ADD COLUMN recipientProject TEXT NOT NULL DEFAULT '';
+        UPDATE links SET recipientProject = senderProject;
+        PRAGMA user_version = 4;
+      `);
       if (db.query("PRAGMA foreign_key_check").get()) throw Error("Invalid communication routes.");
     }).immediate();
     if (!initialized) {

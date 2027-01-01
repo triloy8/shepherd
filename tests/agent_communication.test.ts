@@ -277,3 +277,31 @@ test("linked traffic rechecks project and membership and a revoked wake fails fi
   await h.service.flush();
   expect(h.batches).toEqual([]);
 });
+
+test("cross-project consent binds both original repositories even if the endpoints later share a project", async () => {
+  const h = setup();
+  h.busy.add("solo");
+  h.projects.set("solo", "other/repo");
+  const to = { deviceId: "local", threadId: "solo" };
+  const offer = { action: "offer", to, requestId: "contact", peerProject: "other/repo" };
+  const { linkId } = await h.call("a", "agent_link", offer) as { linkId: string };
+  const accept = { action: "accept", linkId, peerProject: h.group.project };
+  h.projects.set("solo", h.group.project);
+  await expect(h.call("solo", "agent_link", accept)).rejects.toThrow("available");
+  expect(await h.call("solo", "agent_context")).toMatchObject({ links: [] });
+  h.projects.set("solo", "other/repo");
+  await h.call("solo", "agent_link", accept);
+  const { messageId } = await h.call("a", "agent_request", { ...required, to }) as { messageId: string };
+  h.projects.set("solo", h.group.project);
+  expect(await h.call("solo", "agent_context")).toMatchObject({ inbox: [], pendingAcknowledgments: [], outstandingRequests: [] });
+  await expect(h.call("a", "agent_link", { ...offer, peerProject: h.group.project })).rejects.toThrow("Conflicting");
+  h.projects.set("solo", "other/repo");
+  await h.call("a", "agent_wait", { until: "reply", messageId });
+  await h.call("solo", "agent_reply", { body: "answer", replyTo: messageId, requestId: "answer" });
+  const reply = h.store.reply(messageId)!;
+  expect(h.service.canDeliver("a", [reply])).toBe(true);
+  h.projects.set("a", "other/repo");
+  expect(h.service.canDeliver("a", [reply])).toBe(false);
+  expect(await h.call("solo", "agent_context")).toMatchObject({ links: [{ available: false }] });
+  expect(await h.call("a", "agent_context")).toMatchObject({ links: [], inbox: [] });
+});

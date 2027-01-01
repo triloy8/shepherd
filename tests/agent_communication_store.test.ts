@@ -237,7 +237,7 @@ test("version one upgrades in place and ready receipt waits survive reopening", 
 test("link consent, messages and revocation survive restart separately from team membership", () => {
   const dir = temporaryDirectory();
   const first = new SqliteSwarmStore(dir);
-  const link = first.communication.offer({ id: "link:test", project: "owner/repo", sender: "a", recipient: "b",
+  const link = first.communication.offer({ id: "link:test", senderProject: "owner/repo", recipientProject: "other/repo", sender: "a", recipient: "b",
     requestId: "invite", status: "pending" });
   first.close();
   const second = new SqliteSwarmStore(dir);
@@ -257,4 +257,24 @@ test("link consent, messages and revocation survive restart separately from team
   expect(last.communication.links("a")).toEqual([]);
   expect(last.communication.offer(link).status).toBe("revoked");
   last.close();
+});
+
+test("version three upgrades both endpoints of existing links without broadening consent", () => {
+  const dir = temporaryDirectory();
+  const first = new SqliteSwarmStore(dir);
+  const link = first.communication.offer({ id: "link:prior", sender: "a", recipient: "b", requestId: "old",
+    senderProject: "owner/repo", recipientProject: "owner/repo", status: "pending" });
+  first.communication.updateLink(link.id, "active");
+  first.communication.append({ ...snapshot().messages[0]!, groupId: link.id });
+  first.close();
+  const db = new Database(join(dir, "shepherd.db"));
+  db.exec(`ALTER TABLE links DROP COLUMN recipientProject;
+    ALTER TABLE links RENAME COLUMN senderProject TO project;
+    PRAGMA user_version=3;`);
+  db.close();
+  const upgraded = new SqliteSwarmStore(dir);
+  expect(upgraded.communication.links("b")).toEqual([{ ...link, status: "active" }]);
+  expect(upgraded.communication.message("m1")?.groupId).toBe(link.id);
+  expect(() => upgraded.communication.offer({ ...link, recipientProject: "other/project" })).toThrow("Conflicting");
+  upgraded.close();
 });

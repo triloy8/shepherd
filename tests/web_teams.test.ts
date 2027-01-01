@@ -1371,3 +1371,47 @@ test("cross-team links resume explicit waiters without exposing direct exchanges
     expect(h.store.communication.wait(a)).toBeUndefined();
   } finally { h.dispose(); }
 });
+
+test("cross-project links require the exact peer repository on both sides and confer no wake rights", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const open = async (project: string) => {
+      const { threadId } = await (await h.request("/conversations", "POST", { project })).json();
+      h.active.set(threadId, "manager-turn");
+      return threadId as string;
+    };
+    const a = await open("owner/client"), b = await open("other/server");
+    const to = { deviceId: "local", threadId: b };
+    const offer = { action: "offer", to, requestId: "api" };
+    const context = (id: string) => h.manage(id, "agent_context", {});
+    await expect(h.manage(a, "agent_link", offer)).rejects.toThrow("peerProject");
+    await expect(h.manage(a, "agent_link", { ...offer, peerProject: "other/*" })).rejects.toThrow("peerProject");
+    const path = await open("/other/path");
+    await expect(h.manage(a, "agent_link", { ...offer, to: { ...to, threadId: path }, peerProject: "/other/path" })).rejects.toThrow();
+    expect(await context(b)).toMatchObject({ project: "other/server", links: [] });
+    const args = { ...offer, peerProject: "other/server" };
+    const invitation = await h.manage(a, "agent_link", args) as { linkId: string };
+    expect(await h.manage(a, "agent_link", args)).toEqual(invitation);
+    const { linkId } = invitation;
+    const accept = { action: "accept", linkId };
+    expect(await context(b)).toMatchObject({ participants: [], links: [
+      { linkId, incoming: true, peerProject: "owner/client", crossProject: true, status: "pending" },
+    ] });
+    await expect(h.manage(b, "agent_link", accept)).rejects.toThrow("peerProject");
+    await expect(h.manage(b, "agent_link", { ...accept, peerProject: "other/server" })).rejects.toThrow("peerProject");
+    const request = { to, body: "Which API?", requestId: "ask", acknowledgment: "required" };
+    await expect(h.manage(a, "agent_request", request)).rejects.toThrow("participant");
+    await h.manage(b, "agent_link", { ...accept, peerProject: "owner/client" });
+    expect(await context(a)).toMatchObject({ project: "owner/client", links: [
+      { linkId, incoming: false, peerProject: "other/server", crossProject: true, status: "active" },
+    ] });
+    await expect(h.manage(a, "agent_request", { ...request, delivery: "urgent" })).rejects.toThrow("queued");
+    const { messageId } = await h.manage(a, "agent_request", request) as { messageId: string };
+    expect(await context(b)).toMatchObject({ inbox: [{ id: messageId, delivery: "queued" }] });
+    await h.manage(b, "agent_ack", { messageId });
+    expect(await h.manage(a, "agent_wait", { until: "acknowledgment", messageId })).toMatchObject({ waiting: false, acknowledgedAt: expect.any(String) });
+    await h.manage(b, "agent_link", { action: "revoke", linkId });
+    await expect(h.manage(b, "agent_reply", { replyTo: messageId, body: "late", requestId: "late" })).rejects.toThrow();
+    expect(await context(a)).toMatchObject({ participants: [], links: [] });
+  } finally { h.dispose(); }
+});

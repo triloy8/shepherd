@@ -6,7 +6,8 @@ export type AgentLink = {
   id: string;
   sender: string;
   recipient: string;
-  project: string;
+  senderProject: string;
+  recipientProject: string;
   requestId: string;
   status: "pending" | "active" | "revoked";
 };

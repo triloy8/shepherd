@@ -29,12 +29,13 @@ export class SqliteAgentCommunicationStore implements AgentCommunicationStore {
       "SELECT * FROM links WHERE sender = ? AND requestId = ?"
     ).get(link.sender, link.requestId);
     if (previous) {
-      if (previous.project !== link.project || previous.recipient !== link.recipient) throw Error("Conflicting link requestId.");
+      if (previous.senderProject !== link.senderProject || previous.recipientProject !== link.recipientProject
+        || previous.recipient !== link.recipient) throw Error("Conflicting link requestId.");
       return previous;
     }
-    const result = this.db.run(`INSERT INTO links(id,project,sender,recipient,requestId,status)
-      VALUES (?,?,?,?,?,'pending') ON CONFLICT DO NOTHING`,
-      [link.id, link.project, link.sender, link.recipient, link.requestId]);
+    const result = this.db.run(`INSERT INTO links(id,senderProject,recipientProject,sender,recipient,requestId,status)
+      VALUES (?,?,?,?,?,?,'pending') ON CONFLICT DO NOTHING`,
+      [link.id, link.senderProject, link.recipientProject, link.sender, link.recipient, link.requestId]);
     if (!result.changes) throw Error("A link already exists. Inspect agent_context.");
     return link;
   }

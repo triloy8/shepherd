@@ -45,6 +45,7 @@ test("Codex exposes strict Shepherd communication schemas and preserves the orig
     if (tool === "agent_link") {
       properties.action = { type: "string", enum: ["offer", "accept", "revoke"] };
       properties.to = { type: "object", required: ["deviceId", "threadId"] };
+      properties.peerProject = { type: "string" };
       properties.requestId = { type: "string" };
       properties.linkId = { type: "string" };
     }

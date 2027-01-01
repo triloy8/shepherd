@@ -1,9 +1,9 @@
 # Swarm communication and project knowledge
 
 **Handoff · 2027-01-01.** [M6 storage](swarm-storage.md) and [M7 local receipts](swarm-delivery.md)
-are on the draft branch alongside [M8 same-repository links](web-teams.md#direct-conversation-links).
+are on the draft branch alongside [M8 same-host links](web-teams.md#direct-conversation-links).
 Before deployment, rehearse migration and run a live receipt and revocation trial.
-Next, decide how to authorize cross-project links and route over Fleet.
+Next, design M8c Fleet relay, offline delivery and revocation.
 M9–M11 remain open. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
 and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
 Both were drafts at handoff. Check the actual branch and running host before
@@ -20,7 +20,7 @@ teach collaboration practices. Logbook preserves project knowledge.
 | --- | --- | --- |
 | [M6 · SQLite](swarm-storage.md) | Implemented on the branch. SQLite replaces file snapshots on each host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
 | [M7 · Delivery](swarm-delivery.md) | Implemented on the branch. Conversations use local addresses, optional acknowledgments and durable waits. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
-| [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Same-host, same-repository links implemented. Cross-project and Fleet routing remain open. | Test offline replay and revocation without widening access or duplicating inbox entries. |
+| [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Same-host links support distinct repositories with explicit consent. Fleet routing remains open. | Test offline replay and revocation without widening access or duplicating inbox entries. |
 | [M9 · Workspace](swarm-workspace.md) | Inspect communication paths, receipts, outstanding decisions and evidence. | Trace a handoff on phone and desktop without waking agents. |
 | [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Start with the explorer and non-waking modes. Resolve wake policy before enabling automatic turns. |
 | [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Demonstrate a gap in handoffs using messages and Logbook before adding the primitive. |
@@ -45,7 +45,7 @@ lives in the companion skills repository. See the [tool reference](web-teams.md#
 | Area | On the branch | Still open |
 | --- | --- | --- |
 | Persistence | M6 imports web team records, messages and waits into local SQLite. | Live rollout, retention policy and provider crash reconciliation. |
-| Identity and reach | Device and conversation IDs on one web host. Team members and explicitly linked conversations can exchange messages. | Cross-project grants, isolation within a team and cross-device routing. |
+| Identity and reach | Device and conversation IDs on one web host. Team members and explicitly linked conversations can exchange messages. | Isolation within a team and cross-device routing. |
 | Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
 | Coordination | Acknowledgment, reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
 | Delivery | Silent and queued messages are collected via `agent_context`. Wake and urgent messages start idle recipients and defer to busy ones. | Distinct urgency policies, replay protection across a crash during submission and retention limits. |

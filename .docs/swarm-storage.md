@@ -75,8 +75,7 @@ before upgrading.
 
 ## M8a upgrade
 
-Fresh imports now go directly to version 3. Opening version 1 or 2 upgrades
-in one transaction. Version 3 adds a links table and rebuilds messages and
+Opening version 1 or 2 upgrades in one transaction. Version 3 introduced a links table and rebuilt messages and
 waits with foreign keys to the appropriate team or link. Allow disk space
 for the old and new tables, indexes and WAL during conversion. Keep the
 stopped backup for rollback. M7 binaries cannot open the upgraded file.
@@ -85,6 +84,15 @@ Each unordered pair can have one pending or active link. A revoked row
 preserves the original offer key so replay cannot grant access. A fresh
 offer needs a new key and fresh consent. Revocation removes only waits
 using the revoked route. Message history remains on the host.
+
+## M8b upgrade
+
+New databases and imports use version 4. Opening a version 3 database
+renames the original link project to `senderProject` and copies its value
+into `recipientProject` for every existing link in one transaction. All
+previous invitations, active links and revocations retain their same-project
+scope and IDs. Upgrades from versions 1 and 2 build the version 4 tables
+directly. Older binaries reject version 4. Back up before upgrading.
 
 ## Storage boundaries
 

@@ -82,11 +82,13 @@ manager watches or a production deployment.
 ## Direct conversation links
 
 For conversations outside the same team, both endpoints must be open on
-the same web host in the same `owner/repo`. Local paths and unscoped
-sessions are excluded. No global conversation directory is exposed.
+the same web host. Each needs an `owner/repo` project identity, including
+local checkouts where Shepherd resolved a repository. A path alone is
+insufficient. There is no global conversation directory.
 
-1. Share the intended recipient's `agent_context().self` through an existing
-   channel. An agent with that address can offer a link.
+1. Share the intended recipient's `agent_context().self` and `project`
+   through an existing channel. An agent with that address can offer a link.
+   The example below assumes both conversations share a repository.
 2. The recipient checks `agent_context().links` for an incoming pending offer.
    Invitations are silent. Only the recipient can accept.
 3. Both conversations can inspect their own links and revoke by ID, including
@@ -109,6 +111,24 @@ A matching reply or acknowledgment can resume an explicit waiter. If the
 recipient is idle, arrange for them to check the inbox separately. After a
 restart, reopen both endpoints and check context. A suspended link appears
 with `available: false`.
+
+### Across repositories
+
+Both parties must supply `peerProject` with the exact repository of the other
+conversation. For example, A works in `owner/client` and B in `other/server`.
+
+```text
+A  agent_link(action="offer", to=B.self, peerProject="other/server", requestId="api-1")
+B  agent_context()
+B  agent_link(action="accept", linkId=invitation.linkId, peerProject="owner/client")
+```
+
+The invitation shows A's address and repository to B before acceptance.
+Check `links[].peerProject` and `links[].crossProject` before agreeing to
+exchange messages. Omit `peerProject` for revocation. A changed project
+suspends delivery. The endpoint still in its original project can see
+`available: false` and revoke. Restoring both original projects restores
+an unrevoked link.
 
 A link grants no access to history, decisions, delegation or Logbook.
 Direct traffic is outside the team inspector. The host retains messages in

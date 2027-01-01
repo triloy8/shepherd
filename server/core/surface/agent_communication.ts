@@ -56,9 +56,8 @@ export class AgentCommunicationService {
   }
 
   // One snapshot per synchronous check. Never carry it across a provider open.
-  private linkProjects() {
+  private linkProjects(groups = this.options.groups()) {
     const projects = this.options.projects();
-    const groups = this.options.groups();
     const active = new Set(this.groups(groups).map(g => g.id));
     for (const [id, project] of projects) {
       if (!/^[\w.-]+\/[\w.-]+$/.test(project)) projects.delete(id);
@@ -74,7 +73,7 @@ export class AgentCommunicationService {
   }
 
   private available(link: AgentLink, projects = this.linkProjects()) {
-    return projects.get(link.sender) === link.project && projects.get(link.recipient) === link.project;
+    return projects.get(link.sender) === link.senderProject && projects.get(link.recipient) === link.recipientProject;
   }
 
   private visible(groups: SwarmGroup[], message: WakeRoute) {
@@ -91,11 +90,14 @@ export class AgentCommunicationService {
     if (args.action === "offer" && args.linkId === undefined) {
       const recipient = this.localTarget(args.to);
       const projects = this.linkProjects();
-      const project = projects.get(threadId);
-      if (!project || threadId === recipient || groups.some(g => includes(g, recipient)) || projects.get(recipient) !== project) {
-        throw Error("Choose an available conversation outside your team in the same repository.");
+      const senderProject = projects.get(threadId);
+      const recipientProject = projects.get(recipient);
+      const expected = args.peerProject === undefined ? senderProject : args.peerProject;
+      if (!senderProject || !recipientProject || threadId === recipient || groups.some(g => includes(g, recipient))
+          || recipientProject !== expected) {
+        throw Error("Choose an available local conversation outside your team. For another repository supply its exact peerProject.");
       }
-      const link = store.offer({ id: "link:" + randomUUID(), sender: threadId, recipient, project,
+      const link = store.offer({ id: "link:" + randomUUID(), sender: threadId, recipient, senderProject, recipientProject,
         requestId: text(args.requestId, "requestId", 128), status: "pending" });
       return { linkId: link.id, status: link.status };
     }
@@ -103,13 +105,15 @@ export class AgentCommunicationService {
     if (!link || (threadId !== link.sender && threadId !== link.recipient) || args.to !== undefined || args.requestId !== undefined) {
       throw Error("Invalid link operation.");
     }
-    if (args.action === "revoke") {
+    if (args.action === "revoke" && args.peerProject === undefined) {
       store.updateLink(link.id, "revoked");
       return { linkId: link.id, status: "revoked" };
     }
     if (args.action !== "accept" || threadId !== link.recipient || link.status === "revoked" || !this.available(link)) {
       throw Error("Only the addressed conversation can accept an available invitation.");
     }
+    const expected = args.peerProject === undefined ? link.recipientProject : args.peerProject;
+    if (expected !== link.senderProject) throw Error("Confirm the inviting repository with peerProject from agent_context.");
     store.updateLink(link.id, "active");
     return { linkId: link.id, status: "active" };
   }
@@ -169,7 +173,7 @@ export class AgentCommunicationService {
       throw new Error("Only the active Shepherd turn may communicate.");
     }
     const send = sends.get(tool);
-    const fields = tool === "agent_link" ? ["action", "to", "requestId", "linkId"] : send ? ["body", "requestId", ...send.fields] : tool === "agent_wait" ? ["until", "messageId"] : tool === "agent_ack" ? ["messageId"] : [];
+    const fields = tool === "agent_link" ? ["action", "to", "requestId", "linkId", "peerProject"] : send ? ["body", "requestId", ...send.fields] : tool === "agent_wait" ? ["until", "messageId"] : tool === "agent_ack" ? ["messageId"] : [];
     if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(k => !fields.includes(k))) {
       throw new Error("Unexpected agent tool arguments.");
     }
@@ -181,7 +185,8 @@ export class AgentCommunicationService {
         throw new Error("Turn or team changed while establishing watches. Retry with current membership.");
       }
     }
-    const groups = this.groups().filter(g => includes(g, threadId));
+    const roster = this.options.groups();
+    const groups = this.groups(roster).filter(g => includes(g, threadId));
     const store = this.options.store;
     if (tool === "agent_link") return this.manageLink(threadId, args, groups);
     if (tool === "agent_ack") {
@@ -205,16 +210,21 @@ export class AgentCommunicationService {
         })),
       ]).filter(p => p.threadId !== threadId).map(p => ({ ...p, address: address(p.threadId) }));
       const records = store.links(threadId);
-      const projects = records.length ? this.linkProjects() : undefined;
-      const links = records.map(link => {
+      const projects = this.linkProjects(roster);
+      const project = projects.get(threadId);
+      const links = records.filter(link =>
+        project === (link.recipient === threadId ? link.recipientProject : link.senderProject)
+      ).map(link => {
         const incoming = link.recipient === threadId;
         const peer = incoming ? link.sender : link.recipient;
-        return { linkId: link.id, address: address(peer), incoming, status: link.status, available: this.available(link, projects) };
+        const peerProject = incoming ? link.senderProject : link.recipientProject;
+        return { linkId: link.id, address: address(peer), incoming, status: link.status, peerProject,
+          crossProject: project !== peerProject, available: this.available(link, projects) };
       });
       for (const link of links) {
         if (link.available && link.status === "active") participants.push({
           address: link.address, threadId: link.address.threadId, groupId: link.linkId,
-          name: "Linked conversation", role: "conversation", relation: "linked",
+          name: link.crossProject ? "Linked conversation in " + link.peerProject : "Linked conversation", role: "conversation", relation: "linked",
         });
       }
       const routes = participants.map(p => ({ groupId: p.groupId, sender: p.threadId }));
@@ -225,7 +235,7 @@ export class AgentCommunicationService {
       if (participants.some(p => p.relation === "parent")) capabilities.push("swarm_submit", "swarm_escalate");
       const wait = store.wait(threadId);
       const obligation = (m: AgentMessage) => ({ messageId: m.id, from: address(m.from), body: m.body });
-      return { self: address(threadId), participants, links, capabilities,
+      return { self: address(threadId), project, participants, links, capabilities,
         pendingAcknowledgments: store.obligations("receipt", threadId, routes).map(obligation),
         outstandingRequests: store.obligations("reply", threadId, routes).map(obligation),
         wait: wait && this.visibleWait(wait, groups) ? wait : undefined, inbox, remaining };

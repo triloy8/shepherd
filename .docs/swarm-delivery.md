@@ -117,14 +117,27 @@ Still to exercise live on two providers. Exchange addresses, invite, accept,
 request a receipt, resume an explicit waiter, revoke with an unread message
 and verify the old message stays hidden after reconnecting.
 
-### Remaining stages
+### M8b · Cross-project links on one host
 
-1. Decide how to authorize contact across repositories. Address sharing is
-   manual today. Keep discovery opt-in and separate from message authority.
-2. Route a permitted exchange over Fleet between two hosts. Keep local
+Implemented on the draft branch. [Both endpoints name the other repository](web-teams.md#across-repositories)
+when offering and accepting. Omitting `peerProject` restricts the operation to
+the caller's own project. Use the exact slug from the web conversation.
+An invitation exposes the offering address and repository to its recipient.
+No new discovery, wake or management privileges are granted.
+
+SQLite binds the two project identities at offer time. A retry with different
+bindings conflicts. Revalidate each endpoint against its original project,
+including on acceptance, inbox collection, reply, acknowledgment and final
+wake submission. Even if both conversations move into the same repository,
+the old grant remains suspended. Context hides links outside the caller's
+original project. Either endpoint may revoke using the link ID.
+
+### M8c · Fleet routing remains open
+
+1. Route a permitted exchange over Fleet between two hosts. Keep local
    custody of outbound messages at the sender and inboxes at the recipient.
    Fleet supplies transport. It does not move the team or replicate SQLite.
-3. Exercise disconnects in both directions. An offline destination remains
+2. Exercise disconnects in both directions. An offline destination remains
    queued at the origin. On reconnect verify current authorization and
    destination identity again. Retry the original ID with bounded backoff.
    Commit receipt at the destination before confirming it to the origin.

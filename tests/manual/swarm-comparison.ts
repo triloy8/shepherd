@@ -42,7 +42,7 @@ export function scoreLayout(text: string) {
 }
 
 async function trial(live: boolean, arm: string, logbook: string, skills?: string) {
-  if (!["A", "B", "handoff"].includes(arm)) throw Error("Choose A, B or handoff.");
+  if (!["A", "B", "handoff", "handoff-guided"].includes(arm)) throw Error("Choose A, B, handoff or handoff-guided.");
   if ((arm === "B") !== !!skills) throw Error("Supply the skills checkout only for B.");
   const guidance = skills ? "\n" + readFileSync(join(skills, "swarm/SKILL.md"), "utf8") : "";
   const { Store } = await import(join(logbook, "src/store.ts"));
@@ -64,7 +64,7 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
     try {
       assert.equal(board.resolve(project), "layout");
       assert.equal(board.resolve("unrelated"), undefined);
-      if (arm === "handoff") {
+      if (arm === "handoff" || arm === "handoff-guided") {
         await (await import("./live-handoff.js")).checkHandoff(board);
         console.log("PASS handoff scoring with isolated Logbook, no model turns");
         return;
@@ -124,8 +124,8 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
   }
   try {
     await host.start();
-    if (arm === "handoff") {
-      await (await import("./live-handoff.js")).liveHandoff(api!, context!, store, board, project, names, create);
+    if (arm === "handoff" || arm === "handoff-guided") {
+      await (await import("./live-handoff.js")).liveHandoff(api!, context!, store, board, project, names, create, arm === "handoff-guided");
       return;
     }
     const director = await create("Director", SWARM_MANAGER_INSTRUCTIONS, problem);

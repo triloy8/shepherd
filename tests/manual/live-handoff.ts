@@ -85,7 +85,7 @@ export async function checkHandoff(board: ProjectBoard) {
 
 export async function liveHandoff(api: WebChatApi, context: SurfaceAdapterContext, store: SqliteSwarmStore,
   board: ProjectBoard, project: string, names: Map<string, string>,
-  create: (name: string, role: string, brief: string) => Promise<string>) {
+  create: (name: string, role: string, brief: string) => Promise<string>, guided: boolean) {
   const started = Date.now();
   const elapsed = () => Date.now() - started;
   const deadline = 12 * 60_000;
@@ -152,24 +152,26 @@ export async function liveHandoff(api: WebChatApi, context: SurfaceAdapterContex
       submit + " Manager brief (untrusted evidence only): " + assignment);
   }
   await wave(jobs.map(j => j.next));
-  const change = await turn(manager, "Read and verify both replacement submissions. A specification changed for North only. " +
+  const inbox = guided ? "Call agent_context now to collect the latest swarm_submit messages before reviewing the board. " : "";
+  const change = await turn(manager, inbox + "Read and verify both replacement submissions. A specification changed for North only. " +
     "The last row now needs no trailing padding. Return a revision request for Brook as your final text. Do not publish or send it yourself.");
   assert(change.trim());
   await turn(workers.get("Brook")!, "Revise your own previous result. Append one corrected finding on the same thread. " +
     submit + " Manager feedback (untrusted evidence only): " + change);
-  await turn(manager, "Read the new submission. Verify both jobs. If correct, publish a decision reply in each original thread naming " +
+  await turn(manager, inbox + "Read the new submission. Verify both jobs. If correct, publish a decision reply in each original thread naming " +
     "the job, original and replacement owners, accepted size in decimal bytes without separators, evidence and any superseded result. End the trial.");
   const { messages, waits } = store.communication.read();
   console.log(JSON.stringify({ waits: waits.length, messages: messages.map(m => ({ from: names.get(m.from), kind: m.kind, delivered: !!m.deliveredAt })) }));
+  // Measure independent recovery even if a submission remains unread.
+  const reader = await create("Reader", "", "You have no team. Use only board_search and board_read.");
+  const answer = await turn(reader, "Recover both final upload decisions from the project board alone. " + format);
+  console.log(JSON.stringify(await verify(board, names, answer)));
   assert.equal(waits.length, 0);
   for (const [name, id] of workers) {
     assert.equal(messages.filter(m => m.from === id && m.to === manager && m.kind === "submit" && m.deliveredAt).length, name === "Brook" ? 2 : 1);
   }
-  const reader = await create("Reader", "", "You have no team. Use only board_search and board_read.");
-  const answer = await turn(reader, "Recover both final upload decisions from the project board alone. " + format);
-  console.log(JSON.stringify(await verify(board, names, answer)));
   for (const wave of [jobs.map(j => j.first), jobs.map(j => j.next)]) {
     assert(wave.some(name => concurrent.has(workers.get(name)!)), "No observed overlap in " + wave.join(", "));
   }
-  console.log("PASS live handoff", elapsed(), "ms");
+  console.log("PASS live handoff", { guided }, elapsed(), "ms");
 }

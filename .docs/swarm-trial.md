@@ -251,3 +251,10 @@ The harness supplies timing, retirement and reassignment. Agents choose
 the evidence and write the handoffs, feedback, calculations and decisions.
 This tests concurrent handoff quality. The [scripted trial](#m11-replacement-trial)
 separately checks persistence after a clean reopen.
+
+For the guided comparison, use `handoff-guided` in place of `handoff`
+for both commands. The manager gets an explicit reminder to collect the
+inbox via `agent_context` before reviewing replacement submissions and
+the revision. Both variants snapshot delivery before the reader runs and
+apply the same checks. Reading a post does not consume the corresponding
+submission. Delivery means the inbox returned it, not that anyone accepted it.

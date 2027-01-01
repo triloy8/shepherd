@@ -205,3 +205,49 @@ practice is a required workflow. A follow-up live trial should check whether
 a fresh manager can distinguish several concurrent revisions and a reopened
 decision without reconstructing ownership by hand. This run did not test a
 human reader, live model choices, missing Logbook access or concurrent edits.
+
+## Concurrent replacement trial
+
+**Prepared for Shepherd Laptop. Live result pending.** Use a trusted local
+Logbook checkout and a fresh Shepherd checkout of the PR with dependencies
+installed. The first command checks the scorer and private HTTP service
+without model calls. The second uses the laptop's Codex account and the
+temporary project, archive attempts and private evidence handling described
+under [Run](#run). Keep its output private.
+
+```sh
+bun tests/manual/swarm-comparison.ts --check handoff "$LOGBOOK_REPO"
+bun tests/manual/swarm-comparison.ts --live handoff "$LOGBOOK_REPO"
+```
+
+The runner schedules nine turns across six conversations. Each worker wave
+runs two assignments together. A 12-minute deadline bounds the turn polling
+loop. Provider startup, blocking calls and cleanup can add time. The tool
+restrictions in the briefs are instructions. Inspect activity for deviations.
+
+1. Aster and Cedar publish different specifications with the same title.
+   The manager collects submissions and writes the replacement briefs.
+2. The harness retires both idle owners and relays the briefs to Brook and
+   Dune in fresh conversations. Each posts its calculation under the original
+   finding and submits its reference.
+3. North's padding rule changes. The manager writes feedback and the
+   harness gives Brook a revision turn. The manager reviews the submissions
+   and records a decision in each original thread.
+4. A fresh reader outside the team recovers both decisions from Logbook.
+
+| Job | Ownership | Initial bytes | Accepted bytes |
+| --- | --- | ---: | ---: |
+| North | Aster → Brook | 768 | 580 |
+| South | Cedar → Dune | 1092 | 1092 |
+
+The runner checks for simultaneous active turns in both waves, five delivered
+submissions, no remaining waits, post authorship and order, the expected
+numbers and names in each decision, and the reader's exact owner, size and
+decision reference. Read the actual decisions to check meaning. A number
+appearing in prose alone cannot establish acceptance. Record failed stages
+and any cross-thread confusion before drawing conclusions about task IDs.
+
+The harness supplies timing, retirement and reassignment. Agents choose
+the evidence and write the handoffs, feedback, calculations and decisions.
+This tests concurrent handoff quality. The [scripted trial](#m11-replacement-trial)
+separately checks persistence after a clean reopen.

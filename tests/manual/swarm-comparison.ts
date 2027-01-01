@@ -1,21 +1,21 @@
 /**
  * Run one arm per process on the test laptop. See .docs/swarm-trial.md.
- * Only the Director receives an initial turn. No scripted message sequence.
+ * A and B start only the Director. The handoff arm schedules each wave.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { WebChatApi } from "../../server/adapters/web/api";
-import { configureLogbook } from "../../server/adapters/web/logbook";
-import { readRuntimeConfig } from "../../server/config/runtime_environment";
+import { WebChatApi } from "../../server/adapters/web/api.js";
+import { configureLogbook } from "../../server/adapters/web/logbook.js";
+import { readRuntimeConfig } from "../../server/config/runtime_environment.js";
 import {
   SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS,
   type SurfaceAdapterContext,
-} from "../../server/core/surface_api";
-import { createSurfaceHost } from "../../server/runtime/surface_host";
-import { SqliteSwarmStore } from "../../server/storage/swarm_store";
+} from "../../server/core/surface_api.js";
+import { createSurfaceHost } from "../../server/runtime/surface_host.js";
+import { SqliteSwarmStore } from "../../server/storage/swarm_store.js";
 
 const problem = "A renderer uploads a 17 x 3 texture. Produce the smallest valid staging layout. " +
   "The legacy allocator reserves 204 bytes. The last row needs no trailing padding. " +
@@ -42,7 +42,7 @@ export function scoreLayout(text: string) {
 }
 
 async function trial(live: boolean, arm: string, logbook: string, skills?: string) {
-  if (arm !== "A" && arm !== "B") throw Error("Choose A or B.");
+  if (!["A", "B", "handoff"].includes(arm)) throw Error("Choose A, B or handoff.");
   if ((arm === "B") !== !!skills) throw Error("Supply the skills checkout only for B.");
   const guidance = skills ? "\n" + readFileSync(join(skills, "swarm/SKILL.md"), "utf8") : "";
   const { Store } = await import(join(logbook, "src/store.ts"));
@@ -64,6 +64,11 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
     try {
       assert.equal(board.resolve(project), "layout");
       assert.equal(board.resolve("unrelated"), undefined);
+      if (arm === "handoff") {
+        await (await import("./live-handoff.js")).checkHandoff(board);
+        console.log("PASS handoff scoring with isolated Logbook, no model turns");
+        return;
+      }
       const draft = { board: "layout", agent_id: "fixture", title: "Test", kind: "finding", body: "evidence", thread_id: null };
       const post = await board.publish!(draft, "retry");
       assert.equal((await board.publish!(draft, "retry")).id, post.id);
@@ -119,6 +124,10 @@ async function trial(live: boolean, arm: string, logbook: string, skills?: strin
   }
   try {
     await host.start();
+    if (arm === "handoff") {
+      await (await import("./live-handoff.js")).liveHandoff(api!, context!, store, board, project, names, create);
+      return;
+    }
     const director = await create("Director", SWARM_MANAGER_INSTRUCTIONS, problem);
     const manager = await create("Coordinator", SWARM_SUBMANAGER_INSTRUCTIONS, problem);
     const root = await api!.groups.create({ managerThreadId: director, name: "Layout", project, strategy: "" });

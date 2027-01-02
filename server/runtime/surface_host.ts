@@ -1,3 +1,5 @@
+import { resourceRegistration } from "../core/surface/agent_resources.js";
+import { readHostMetrics } from "../adapters/shared/browser_host_metrics.js";
 import { boardRegistrations } from "../core/surface/board_tools.js";
 import { swarmManagerRegistrations } from "../core/surface/swarm_manager_tools.js";
 import type { RuntimeConfig } from "../config/runtime_environment.js";
@@ -66,6 +68,9 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
       signals = options.createSignals
         ? options.createSignals(host, beforeExecute)
         : new SignalRuntime(shepherd, { config: config.signals, beforeExecute });
+      shepherd.registerShutdownHook(shepherd.conversation.registerDynamicTool(
+        resourceRegistration(shepherd.conversation, readHostMetrics),
+      ));
       for (const prepared of options.surfaces) {
         if (shepherd.isQuiescing()) throw new Error("Shepherd is stopping.");
         report(prepared.id, { state: "starting" });

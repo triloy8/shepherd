@@ -18,6 +18,20 @@ A [Fleet worker](fleet.md) is a device. A Swarm worker is a delegated
 conversation. A team runs on the manager’s device, even when the dashboard
 is on another machine. Select the device when creating the manager.
 
+## Checking local resources
+
+During an active turn, call `agent_resources({})` from a solo conversation,
+manager or worker. It reads the current provider's allowance windows and
+samples the host running that conversation. Times are Unix seconds.
+Check freshness and all applicable windows before relying on a percentage.
+Shared usage can change at any time. Missing or stale data cannot establish
+remaining capacity.
+
+Host CPU and RAM are utilisation percentages. Busy conversations include
+sessions with a turn or background work. Counts cover this Shepherd process
+and include the caller. The tool cannot select another device, reserve
+capacity, spend credits or schedule a wake.
+
 ## Native communication trial
 
 Use **Swarm → Communication** to inspect the last 100 messages per team and

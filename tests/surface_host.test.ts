@@ -199,3 +199,21 @@ test("team management is composed into web and not unrelated surfaces", async ()
     disconnectBoard();
   } finally { await h.host.stop(); }
 });
+
+test("resource reporting registers once without a web surface and unregisters at shutdown", async () => {
+  const h = harness([adapter("alpha", new Map(), []), adapter("beta", new Map(), [])]);
+  const conversation = h.shared.shepherd.conversation;
+  const register = conversation.registerDynamicTool.bind(conversation);
+  const lifecycle: string[] = [];
+  conversation.registerDynamicTool = tool => {
+    const remove = register(tool);
+    if (tool.name !== "agent_resources") return remove;
+    lifecycle.push("registered");
+    return () => { lifecycle.push("removed"); remove(); };
+  };
+  try {
+    await h.host.start();
+    expect(lifecycle).toEqual(["registered"]);
+  } finally { await h.host.stop(); }
+  expect(lifecycle).toEqual(["registered", "removed"]);
+});

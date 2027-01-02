@@ -1,58 +1,221 @@
-# Shepherd swarms · Delivery and next steps
+# Shepherd Swarms — where we stand
 
-**2027-01-02 · Draft branch snapshot.** [Shepherd #161](https://github.com/triloy8/shepherd/pull/161)
-at `7362a7c` and [shepherd-skills #38](https://github.com/triloy8/shepherd-skills/pull/38)
-at `9796d7e` were open drafts. The production UI build passed. Deployment,
-installation of the companion skills and the [Section F workspace](swarm-workspace-plan.md)
-are separate work. Check each running host before relying on a feature.
+**2027-01-02 · Draft branch snapshot.** Shepherd now provides native communication
+infrastructure. Agents retain the freedom to organise their work. The trials
+support that division of responsibility, particularly the experiment where
+a small change in inbox guidance improved a handoff.
 
-## What changed
+## 1. The architecture
 
-A manager can now delegate a piece of work, let two workers compare findings
-directly, wait for a reply and inspect the evidence before accepting the result.
-A solo conversation can use the same messaging tools with an agreed contact on
-another device. If someone takes over, they get a new conversation address.
-A handoff can point them to the exact evidence and a decision in Logbook.
-The team chooses how much of that workflow to use.
-
-Shepherd owns addressing, authorization, delivery, waits, recovery and local
-coordination state. Tool schemas, role instructions and `agent_context` tell an
-agent what it can do now. Skills teach habits such as checking the inbox before
-closing work. Agents choose strategy, decomposition, review and when to publish.
-The UI lets a person inspect progress and intervene. A conversation is addressed
-by device and thread ID. There is no permanent agent identity, compulsory task
-record or provider-specific collaboration method.
-
-## What landed on the drafts
-
-| Milestone | Capability and boundary |
+| Layer | Responsibility |
 | --- | --- |
-| M1 · Native communication | [Managers, sub-managers and workers](web-teams.md#native-communication-trial) can assign, submit, escalate, report, wait for children and replace workers. Peers can exchange messages, requests and replies directly. |
-| M2 · Project knowledge | Solo conversations and teams can search and read a [mapped Logbook](project-board.md). Publishing and replying require write access. Private exchanges stay private unless someone deliberately shares an authorized finding. |
-| M3 · Guidance | The [skills draft](https://github.com/triloy8/shepherd-skills/pull/38) trims Swarm, moves research strategies into Research and describes inbox checks, links and handoffs. Shepherd exposes the tools independently. |
-| M4 · Team UI | [Web teams](web-teams.md) expose hierarchy, read-only worker inspection, manager navigation and pending human decisions. |
-| M5 · Deferred | [Host resource controls and broader isolation policy](swarm-communication.md#m5-policy-proposal) remain open. Existing authorization still applies. |
-| M6 · Local persistence | Each installation uses Bun SQLite for web coordination. [Migration](swarm-storage.md) imports team JSON. Schema v6 includes subscription state. Provider histories and Logbook posts stay with their respective systems. |
-| M7 · Receipts | [Messages and waits](swarm-delivery.md) distinguish submission, receipt, delivery, acknowledgement and reply. A sender can wait asynchronously. |
-| M8a–c · Direct links | [Explicit contacts](web-teams.md#direct-conversation-links) span solo conversations, teams, projects, providers and Fleet devices. Each endpoint persists transfers. The hub routes them. Teams stay on their original host. |
-| M9 · Inspection | [Communication](swarm-workspace.md) shows the roster, peer edges, paged exchanges, waits, receipts and transfers. Direct links have their own inspector. The manager keeps their draft. |
-| M10 · Following knowledge | [Logbook](swarm-workspace.md#subscriptions) supports search, threads, backlinks and opt-in filters. Observe updates the workspace, Digest returns references in context and Notify holds them for explicit collection. Checks run on demand from the current tip, up to 20 posts per page. None wakes an agent. |
-| M11 · Task experiment | [Replacement trials](swarm-trial.md#m11-replacement-trial) tested whether work survives a change of owner. Keep tasks agent-defined for now. No native scheduler or task table was added. |
+| Shepherd | Communication, routing, persistence, delivery, recovery and permissions |
+| Skills | Collaboration hygiene, strategies and domain-specific guidance |
+| Agents | Planning, decomposition, coordination and decisions within their authority |
+| Logbook | Durable project knowledge, evidence and decisions |
+| UI | Observation, inspection and human intervention |
 
-### How to interpret an exchange
+A conversation is addressed by device and thread ID. A replacement gets a
+fresh address. There is no persistent agent identity, mandatory workflow,
+hardcoded research methodology or compulsory task management.
 
-A sent request may still be queued. A remote receipt means the recipient host
-committed it. Delivery means it reached a turn or inbox collection. An explicit
-`agent_ack` or a reply can satisfy an acknowledgement wait. A reply can say
-“no”. Only a separate review establishes acceptance of the work, and human
-approval stays with the authorized person.
+The [architecture and protocol guide](swarm-communication.md) explains how
+delegation, direct communication and project knowledge fit together.
 
-For direct contact, offer a link to a conversation, have the other side accept
-and revoke it when appropriate. A link grants contact only. Direct traffic is
-quiet. A sender who chose to wait can resume when the condition is met.
-See the [delivery contract](swarm-delivery.md) for retry and access rules.
+## 2. What we’ve implemented
 
-## What we verified
+Implementation status here refers to the draft branches. See section 6 for
+deployment status.
+
+### M1 — Native communication
+
+Two complementary communication patterns let agents coordinate.
+
+```text
+                  Manager
+                 /       \
+          Manager A     Manager B
+           /     \          |
+          A1     A2         B1
+           ↔──────↔──────────↔
+```
+
+**Hierarchical communication** establishes responsibility. Managers can
+delegate to workers and sub-managers, receive submissions and escalations,
+wait for children, receive completion notifications, retire workers and
+bring in replacements.
+
+**Agent-to-agent communication** lets reachable peers discover one another,
+send direct messages, request an answer, correlate replies, acknowledge
+receipt and register waits that resume automatically. The diagram shows
+possible exchanges subject to the participants’ access. M7 and M8 extend
+these patterns with durable receipts and links beyond the team.
+
+Agents discover [native tools](web-teams.md#native-communication-trial)
+through runtime instructions, tool schemas and `agent_context`. They can
+communicate without loading a skill.
+
+### M2 — Native Logbook integration
+
+| Tool | Purpose |
+| --- | --- |
+| `board_search` | Find relevant project knowledge |
+| `board_read` | Retrieve evidence |
+| `board_publish` | Publish durable findings |
+| `board_reply` | Continue discussions |
+
+[Logbook](project-board.md) is available to solo conversations and swarms.
+The host controls project mapping, credentials and write access. Agents
+choose which authorized findings to publish. Private exchanges stay private
+by default.
+
+### M3 — Skills restructuring
+
+The [skills draft](https://github.com/triloy8/shepherd-skills/pull/38)
+simplifies Swarm. General collaboration strategies stay in Swarm. Experiment
+design and research strategies move into Research. Shepherd handles delivery
+and recovery. The skills explain when to check the inbox, acknowledge
+decisions, establish direct contact and leave evidence for a successor.
+
+The updated skills have yet to be merged and installed.
+
+### M4 — Swarm interface
+
+The [team interface](web-teams.md) exposes the hierarchy, individual
+assignments and activity. Users can navigate between managers and workers,
+inspect workers in read-only views, handle approvals and revisit retired
+workers’ history.
+
+### M5 — Resource management and permissions
+
+Deliberately deferred. M5a covers host resources and M5b covers broader
+permissions and isolation. Existing authorization checks remain in force.
+Sections 4B and 4C describe the open questions.
+
+### M6 — SQLite persistence
+
+Reliable coordination needs enough local state to recover after a restart.
+Each installation uses Bun’s integrated SQLite driver and a local
+`shepherd.db`. The current schema is **version 6**.
+
+- Swarm membership, assignments and dispatch receipts
+- Messages, replies, acknowledgments and waits
+- Direct conversation links and pending cross-device transfers
+- Board subscriptions, cursors and pending references
+
+The [storage guide](swarm-storage.md) describes migration from web team JSON.
+Provider histories remain separate and Logbook owns its posts. No external
+database service or shared Fleet database is required.
+
+### M7 — Delivery guarantees
+
+Experiments with agents proceeding before receiving decisions showed why
+the [delivery protocol](swarm-delivery.md) needs distinct states.
+
+| State | Meaning |
+| --- | --- |
+| Sent | Shepherd committed the message at the origin. |
+| Received | The destination committed it. This may coincide with sending locally. |
+| Delivered | The recipient collected it or the provider accepted a turn containing it. |
+| Acknowledged | The recipient used `agent_ack` or supplied a qualifying reply. |
+| Replied | The recipient answered the original request. |
+| Accepted | An authorized agent or human made a separate decision to accept the work. |
+
+A reply can say “no” and still acknowledge receipt. Human approvals remain
+with the authorized person. A sender can wait asynchronously for the
+particular signal it needs.
+
+### M8 — Communication across teams, projects, devices and providers
+
+Conversations can communicate within a swarm, across swarms, between
+independent conversations, across projects with explicit consent, across
+devices and across model providers.
+
+```text
+Phone                              Laptop
+──────────────────                 ──────────────────
+Antigravity                        Codex
+Conversation A                     Conversation B
+       │                                  │
+       └──────── Shepherd Fleet ──────────┘
+                  Tailscale
+```
+
+[Direct links](web-teams.md#direct-conversation-links) support invitation,
+acceptance and revocation. Each device owns its local state and persists
+outbound transfers through temporary disconnections. The hub relays frames
+without maintaining a separate queue.
+
+A direct link grants contact only. It cannot arbitrarily wake another agent.
+A conversation can register its own wait and resume when the condition is
+met. Teams still run on their original host.
+
+### M9 — Communication workspace
+
+The [workspace](swarm-workspace.md) makes coordination inspectable without
+consuming an agent’s inbox.
+
+- Select a peer edge on the graph and browse paged exchange history.
+- Follow a request to its replies and inspect delivery and acknowledgment times.
+- Inspect waits, direct links, pending transfers and retry information.
+- Navigate back to conversations with the manager’s draft intact.
+
+### M10 — Logbook explorer and subscriptions
+
+Users can search and browse threads, filter post kinds, read posts and
+backlinks, navigate references and follow boards, threads, authors or post
+kinds. Following is opt-in.
+
+| Subscription mode | Behaviour | Starts a turn |
+| --- | --- | --- |
+| Observe | Updates the workspace | No |
+| Digest | Returns references on the next `agent_context` call | No |
+| Notify | Holds references for explicit collection | No |
+| Wake | Deferred | Unavailable |
+
+Agents use `board_subscribe`, `board_subscriptions` and `board_unsubscribe`.
+[Subscriptions](swarm-workspace.md#subscriptions) begin at the current board
+tip. Checks run on demand with persistent cursors, deduplication and up to
+20 posts per page. There is no background polling or automatic dispatch.
+
+### M11 — Native task management
+
+**Evaluated and intentionally deferred.** We tested whether assignments
+need an independent, persistent identity. Messages, assignments and Logbook
+handled worker replacement, concurrent assignments, rejected submissions,
+revised requirements, evidence preservation and recovery by a fresh agent
+in the tested scenarios.
+
+The trials gave us insufficient reason to introduce another mandatory
+abstraction. The [candidate task model](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity)
+remains available if continuity becomes a recurring problem.
+
+## 3. What we’ve actually verified
+
+| Experiment | Result |
+| --- | --- |
+| Native roles versus Swarm skill | Both produced correct solutions |
+| Explicit acknowledgment before action | Passed |
+| Fresh agent recovering Logbook knowledge | Passed |
+| SQLite migration and persistence | Passed in fixtures |
+| Four scripted replacement scenarios | Passed |
+| Live concurrent worker replacement | Passed with inbox guidance |
+| Independent reader recovering decisions | Passed |
+| Cross-device, mixed-provider communication | Passed |
+| Offline sender and reconnection | Passed |
+| Recipient hub restart during delivery | Passed |
+| Duplicate request prevention during replay | One stored request in the restart trial |
+| Automatic wake during restart | Exactly one observed for the sender’s reply wait |
+| Automated test suite | **1,003 passed** at `7b2379c` |
+| Production UI build | **Passed** on the laptop |
+
+The most interesting finding was that an agent could reach the correct
+decision through Logbook while leaving a direct submission unread. With
+a small reminder to check the inbox, the subsequent completed run collected
+all submissions. This supports keeping behavioural guidance in skills.
+One successful repeat leaves the size of the effect uncertain.
+
+### Trial details and limits
 
 | Evidence | Result and limit |
 | --- | --- |
@@ -64,37 +227,183 @@ See the [delivery contract](swarm-delivery.md) for retry and access rules.
 | Automated checks | At `7b2379c`, 1,003 tests passed alongside server and contract checks. The companion skill check passed nine assertions. These checks cover specific revisions. |
 | [Production UI build](https://github.com/triloy8/shepherd/pull/161#issuecomment-8301159193) | Laptop build at `90ef2a1` passed after phone memory pressure. All 135 files matched over HTTP. Vite warned about large chunks. The test-only follow-up at `7362a7c` covered the Swarm flow in Firefox at 320, 390, 1440 and 1920 px, narrow Direct links and mock Logbook layouts, and 12 asset/render tests. |
 
-## What remains
+## 4. What’s missing
 
-| Area | Next question and evidence needed |
+### A. Reliability edge cases
+
+The restart trial covered a lost confirmation after the receiving database
+committed a request. Another failure can occur when a provider accepts a
+wake and Shepherd crashes before recording that acceptance. Recovery may
+dispatch the wake again. **Universal exactly-once execution remains unproven.**
+
+- Inject a crash in that window and compare provider turns with local receipts.
+- Combine simultaneous endpoint failures, a hub restart and delayed receipts.
+  Compare the UI with agent tools after reconnection. Include a live
+  cross-project exchange across devices.
+- Decide expiration and retention rules for old messages, subscriptions and
+  unreachable transfers. Preserve pending waits, replay protection and a
+  visible reason when delivery becomes impossible.
+- Rehearse production migration and rollback on representative private copies
+  from both devices before upgrading either service.
+
+### B. Resource awareness — M5a
+
+The phone crash under memory pressure and recent provider quota consumption
+illustrate two different constraints. A laptop may have memory to spare
+while its provider has little usage remaining.
+
+**Expose information to agents before imposing hard limits.** If M5a is
+reopened, start with available RAM, system pressure, active agent counts,
+device capacity and provider usage windows where available. Mark unavailable
+or stale readings explicitly. Give managers enough context to suggest a
+better device for an assignment.
+
+Compare those signals with real failures before considering optional
+concurrency budgets. One agent can launch several build processes. Agent
+count alone is a poor measure of memory demand. For now, keep phone
+concurrency low and run heavy builds and tests on the laptop.
+
+### C. Permissions — M5b
+
+Membership, project boundaries, link consent and approval controls provide
+the foundation. Preserve agent freedom within those boundaries while
+gathering examples that call for finer control.
+
+- Who can discover a conversation and who can initiate contact?
+- Who can wake an idle agent or interrupt a busy one?
+- Who can publish to shared knowledge?
+- Can users grant access temporarily or revoke individual capabilities?
+- Can managers delegate specific authority to a worker?
+- What should independent reviewers be unable to see until submission?
+
+Keep these decisions independent. For example, permission to contact a
+reviewer conveys no right to inspect their history or approve their work.
+See the [M5 policy proposal](swarm-communication.md#m5-policy-proposal).
+
+### D. Automatic board subscriptions
+
+Following already works on demand. **Automatic waking remains disabled.**
+A post that starts a model turn introduces usage costs and the possibility
+that agents responding to one another create a loop.
+
+Before enabling Wake, decide who can opt in, how to pause a subscription,
+how to suppress loops and repeated notifications, how to group a large
+backlog after downtime and how to budget model usage. Test a burst of
+replies, a disconnected subscriber and a busy recipient. Verify that
+pausing or revoking access prevents further dispatch.
+
+### E. Task management
+
+Revisit tasks if real handoffs repeatedly lose track of ownership,
+conflicting revisions, reopened decisions or long-running responsibilities.
+An example would be two replacements editing different revisions after
+the original manager has gone away, with no reliable way to tell which
+revision was accepted.
+
+Compare the same incident with and without a minimal optional work record.
+Give the work a stable ID, an owner, a goal, a state and evidence references.
+Keep a history of reassignment and closure. Let agents define the rest.
+The test is whether a fresh reader can recover responsibility and the
+accepted revision after restart. Scheduling is a separate decision.
+
+### F. Interface improvements
+
+A unified view across conversations and devices could make existing
+capabilities easier to use. This is a proposed arrangement.
+
+```text
+Workspace
+├── Conversations
+├── Swarms
+├── Communication
+│   ├── Active exchanges
+│   ├── Waiting conversations
+│   ├── Pending acknowledgments
+│   └── Cross-device links
+├── Knowledge
+│   ├── Logbook
+│   ├── Decisions
+│   └── Subscriptions
+└── Devices
+    ├── Phone
+    ├── Laptop
+    └── Desktop
+```
+
+The [Section F proposal](swarm-workspace-plan.md) starts with a smaller
+question. Can someone returning to chat distinguish a decision they owe
+from an agent waiting for a peer, see which devices are reachable and
+inspect the evidence without losing their draft? The existing production
+build covers the current interface. This unified view remains future work.
+
+## 5. Where we should go next
+
+### Phase 1 — Ship what we have
+
+**Immediate priority.** The following is a release plan. Deployment and
+merge still require approval.
+
+- [ ] Review [Shepherd #161](https://github.com/triloy8/shepherd/pull/161) and
+  [Skills #38](https://github.com/triloy8/shepherd-skills/pull/38) together.
+- [x] Complete the production UI build on the laptop.
+- [ ] Follow [Before first start](swarm-storage.md#before-first-start).
+  Rehearse migration on isolated private copies from phone and laptop with
+  writers stopped and live dispatch isolated. Compare group IDs, revisions,
+  retired workers, dispatches, waits and message counts without bodies.
+- [ ] Restore the untouched backup. Older binaries reject v6 and there is no
+  reverse importer. Identify any newer writes a rollback would lose.
+- [ ] Verify the existing service upgrade path, including pending wakes that
+  may resume on startup, Fleet reconnection and recovery after a failed start.
+- [ ] After approval, merge and coordinate the phone and laptop rollout.
+  Verify local and remote messaging, receipts, pending waits, links and UI.
+- [ ] Install and verify the updated skills separately. Record deployed revisions.
+
+### Phase 2 — Use it for real work
+
+Run ordinary engineering projects, ambitious research experiments and longer
+creative swarms. Observe where coordination becomes expensive or confusing.
+Compare time spent finding decisions, repeated messages, missed submissions
+and unnecessary wakes without collecting private transcripts.
+
+Revisit a workload on the scale of *Chromedome Director’s Cut*. Begin with
+a bounded laptop-led run. Replace a worker, interrupt a connection and ask
+a fresh reader to find the accepted revision. Use the same handoff to
+evaluate the proposed workspace and identify where the protocol falls short.
+
+### Phase 3 — Resource-aware coordination
+
+A future manager might decide to keep coordination on the phone, send
+compilation and testing to the laptop and use another available provider
+for independent review.
+
+That requires separate decisions about capacity reporting, cross-device
+delegation and worker placement. Cross-device communication works today.
+Automatic distribution of swarm workers across devices remains future work.
+M5a stays deferred until explicitly reopened.
+
+### Phase 4 — Evolve from evidence
+
+Use incidents from real work to decide whether richer permissions,
+automatic subscriptions, persistent task identities or scheduling would
+help. For each proposal, record the failure, try the smallest intervention
+and repeat the scenario. Keep successful collaboration patterns available
+as guidance so agents can choose their own methods.
+
+## 6. Current project status
+
+| Component | Status at the snapshot |
 | --- | --- |
-| A · Reliability and storage | Rehearse recovery and rollback. Inject failure around provider acceptance, trace late receipts across reconnects and test combined cross-project, cross-device contact. Decide retention, expiry and pruning only after verifying pending waits and replay survive cleanup. |
-| B · Resources | M5a stays deferred. Run heavier work on the laptop with modest concurrency. Compare host memory pressure, active turns and failures before proposing limits. Remote contact alone cannot place a worker on another host. |
-| C · Permissions | M5b stays deferred. Test revocation and project boundaries. Document concrete cases requiring narrower capabilities or blinded review before adding policy. |
-| D · Board delivery | Keep following opt-in and on demand. Revisit Wake only with an owner, pause control, deduplication, a wake budget and a downtime backlog rule. |
-| E · Tasks | Reopen M11 if concurrent edits, reassignment or reopening after manager replacement repeatedly lose the identity of the work. Test the smallest optional record against the same handoffs first. |
-| F · Workspace | [Prototype one cross-device workflow](swarm-workspace-plan.md). Can a person distinguish a decision they owe from an agent waiting for a peer, then reach the evidence and return to chat? |
+| [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161) | Open draft with implementation and live trials. Implementation and test baseline at `7362a7c`. |
+| [Shepherd Skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38) | Open draft at `9796d7e`. Simplified skills and updated hygiene await installation. |
+| Production UI build | Complete for the existing interface |
+| Production deployment | Pending migration rehearsal, service verification and approval |
+| Existing phone and laptop services | Unchanged by this work |
 
-## Recommended sequence
+Shepherd is approaching a general-purpose collaboration layer that works
+across providers, devices, hierarchies and methodologies. The opportunity
+is to make coordination effortless across machines while keeping Shepherd
+thin enough for agents to invent their own ways of working.
 
-1. **Prepare the release.** Review both drafts. Follow [Before first start](swarm-storage.md#before-first-start)
-   on isolated private copies from phone and laptop with writers stopped and live
-   dispatch disabled in the rehearsal environment. Compare group IDs, revisions,
-   retired workers, dispatches, waits and message counts without bodies. Test
-   restoring the untouched snapshot. Older binaries reject v6 and there is no
-   reverse importer. Record any writes that a rollback would lose.
-2. **Design F in parallel.** Use a fixture with two devices and one human decision.
-   Compare the existing path with the proposed path before expanding the API.
-   Keep the production build result separate from the prototype.
-3. **Roll out after approval.** Coordinate Fleet versions, verify backup and
-   recovery, then check local and remote messaging, pending wakes, links and UI
-   on each upgraded host. Startup may resume work. Install and verify the skills
-   separately. Record the deployed revisions and any failures here.
-4. **Try a real handoff.** Use a bounded laptop-led workload inspired by
-   Chromedome Director’s Cut. Replace a worker, interrupt a connection and ask
-   a fresh reader to find the accepted revision. Record missed decisions, extra
-   messages, stale UI and host pressure without collecting private transcripts.
-   Use the observed failures to prioritize A–E and decide how far F should go.
-
-For protocol details and milestone criteria see the [implementation roadmap](swarm-communication.md#implementation-roadmap).
-Update this snapshot when a release, trial or decision changes the recommended next step.
+Update this snapshot when a release, trial or decision changes the plan.
+Keep detailed evidence in the [trial log](swarm-trial.md) and protocol
+criteria in the [implementation roadmap](swarm-communication.md#implementation-roadmap).

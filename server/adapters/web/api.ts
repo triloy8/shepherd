@@ -405,10 +405,16 @@ export class WebChatApi {
     for (let i = 0; i < group.members.length; i += 4) workers.push(...await Promise.all(group.members.slice(i, i + 4).map(member => this.observeWorker(member))));
     return { group, manager: await this.observe(group.managerThreadId), workers };
   }
+  private cancelAlarm(threadId: string, data: Record<string, unknown>) {
+    const result = this.alarms.cancel(threadId, text(data, "id", 64));
+    if (!result) throw new WebRequestError(404, "alarm_not_found", "Scheduled wake unavailable.");
+    return json(200, result);
+  }
+
   // The web user may act on a specific worker in this roster. Do not expose
   // general conversation mutations, impersonate an active turn or accept tool calls.
   private async workerAction(request: Request, group: SwarmGroup, action: string) {
-    const fields = action === "worker-interrupt" ? ["turnId"] : action === "worker-decide" ? ["approvalId", "decision", "answers"] : [];
+    const fields = action === "worker-cancel-schedule" ? ["id"] : action === "worker-interrupt" ? ["turnId"] : action === "worker-decide" ? ["approvalId", "decision", "answers"] : [];
     const data = await body(request, ["revision", "managerThreadId", "threadId", ...fields]);
     const manager = text(data, "managerThreadId", 256);
     const threadId = text(data, "threadId", 256);
@@ -425,6 +431,10 @@ export class WebChatApi {
     check();
     try {
       return await this.manager.withManagerLock(manager, async () => {
+        if (action === "worker-cancel-schedule") {
+          check();
+          return this.cancelAlarm(threadId, data);
+        }
         await this.open(threadId);
         const member = check();
         const active = this.context.ingress.getThreadState(threadId).activeTurnId;
@@ -497,6 +507,19 @@ export class WebChatApi {
       const conversation = this.browser.listConversations().find(c => c.id === mutation[1]);
       if (conversation && this.isManagedChild(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker conversations are read-only. Ask their manager to act.");
     }
+    const schedules = /^\/api\/conversations\/([^/]+)\/schedules(\/cancel)?$/.exec(path);
+    if (schedules) {
+      if (request.method !== (schedules[2] ? "POST" : "GET"))
+        throw new WebRequestError(405, "method_not_allowed", "Unsupported schedule operation.");
+      const data = schedules[2] ? await body(request, ["id"]) : undefined;
+      const conversation = this.browser.listConversations().find(c => c.id === schedules[1]);
+      if (!conversation || !this.activeProject(conversation.threadId))
+        throw new WebRequestError(404, "not_found", "Conversation unavailable.");
+      if (!data) return json(200, this.alarms.inspect(conversation.threadId));
+      if (this.isManagedChild(conversation.threadId))
+        throw new WebRequestError(403, "worker_read_only", "Use the worker inspector to cancel a wake.");
+      return this.cancelAlarm(conversation.threadId, data);
+    }
     const following = /^\/api\/conversations\/([^/]+)\/logbook\/subscriptions$/.exec(path);
     if (following && (request.method === "GET" || request.method === "POST")) {
       const data = request.method === "POST" ? await body(request, ["action", "thread", "author", "kinds", "through", "id"]) : undefined;
@@ -547,7 +570,7 @@ export class WebChatApi {
         }
         throw new WebRequestError(405, "method_not_allowed", "Method is not supported for this route.");
       }
-      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(messages|members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide))?$/.exec(path);
+      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(messages|members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide|worker-cancel-schedule))?$/.exec(path);
       if (!match) throw new WebRequestError(404, "not_found", "Route not found.");
       const group = this.groups.read(match[1]!);
       if (match[2] === "messages") {

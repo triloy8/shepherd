@@ -1,3 +1,4 @@
+import { ScheduledWakes } from "../components/ScheduledWakes";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, GitBranch, Network } from "../icons";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
@@ -121,6 +122,8 @@ export function WorkerInspector({ team, worker, conversation, close, subSwarm, f
         {openManager && <button className="button-secondary" onClick={openManager}>{managed ? "Open manager conversation" : "Open conversation"} <ArrowUpRight size={16}/></button>}
         {focus && <button className="button-secondary" onClick={focus}><Network size={16}/> Focus swarm</button>}
       </div>
+      {canAct && <ScheduledWakes id={conversation.id}
+        worker={scoped && scope ? { group: scope, threadId: scoped.threadId } : undefined} />}
       {member && <p className="swarm-caption">Inspecting this worker keeps the main composer addressed to the manager.</p>}
       {(controller.error || controller.chat.error || error) && <p className="notice" role="alert">{error || controller.error || controller.chat.error}</p>}
       {notice && <p role="status">{notice}</p>}

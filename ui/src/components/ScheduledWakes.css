@@ -1,0 +1,44 @@
+.scheduled-wakes {
+  min-width: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  border-block: 1px solid var(--color-line);
+  padding-block: 3px;
+}
+.wake-header, .wake-line, .wake-actions, .wake-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.wake-header > svg { color: var(--accent); }
+.wake-header h3 { margin: 0 auto 0 0; font-size: 14px; font-weight: 550; }
+.wake-header > span, .wake > p, .wake dt, .wake-history > summary { color: var(--color-muted); }
+.scheduled-wakes > p { padding-bottom: 10px; }
+.wake {
+  padding: 12px 14px 3px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--bg, var(--color-canvas));
+}
+.wake-line, .wake-actions { justify-content: space-between; }
+.wake-line strong { font-weight: 560; }
+.wake[data-status="pending"] strong { color: var(--accent); }
+.wake[data-status="review"] strong, .wake[data-status="dispatching"] strong,
+.scheduled-wakes [role="alert"], .wake-actions .wake-cancel { color: var(--color-warning); }
+.wake > p { margin: 5px 0 0; }
+.wake .wake-note { white-space: pre-wrap; color: var(--color-ink); font-size: 14px; }
+.wake-actions button, .scheduled-wakes summary {
+  min-height: 44px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.wake-long summary { color: var(--accent); }
+.wake-actions button { color: var(--accent); font-weight: 550; }
+.wake-actions details[open], .wake-confirm, .wake-confirm p { flex-basis: 100%; }
+.wake-confirm { justify-content: flex-end; gap: 0 18px; }
+.wake-confirm p { padding-top: 8px; border-top: 1px solid var(--color-line); }
+.wake dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; padding-bottom: 10px; }
+.wake dd { margin: 0; }

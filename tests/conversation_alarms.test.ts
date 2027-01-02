@@ -287,3 +287,20 @@ test("v7 pending time-only alarms upgrade without changing the wake", async () =
   await upgraded.alarms.runDue();
   expect(upgraded.prompts).toHaveLength(1);
 });
+
+test("inspection keeps every unresolved wake and returns the actual outcome if cancellation loses", () => {
+  const h = fixture();
+  const original = h.schedule();
+  for (let i = 0; i < 15; i++) {
+    const row = h.call("agent_schedule", { ...args, requestId: "alarm-" + i });
+    if (Array.isArray(row)) throw Error("Expected one receipt");
+    h.alarms.cancel("self", row.id);
+  }
+  expect(h.db.alarms.claim(original.id, due)).toBe(true);
+  expect(h.alarms.cancel("self", original.id)?.status).toBe("dispatching");
+  const history = h.alarms.inspect("self");
+  expect(history).toHaveLength(11);
+  expect(history[0]).toMatchObject({ status: "dispatching", id: original.id });
+  expect(history[1].requestId).toBe("alarm-14");
+  expect(h.alarms.inspect("another")).toEqual([]);
+});

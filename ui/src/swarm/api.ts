@@ -1,3 +1,4 @@
+import type { AlarmReceipt } from "../../../shared/protocol/conversation_alarms";
 import { useApi } from "../api";
 import type { SwarmGroup, SwarmSnapshot, SwarmInterruptResult } from "../../../shared/protocol/swarm";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation";
@@ -12,6 +13,10 @@ export function swarmApi({ request }: ReturnType<typeof useApi>) {
     create: (managerThreadId: string, name: string) => request<{group: SwarmGroup}>("/swarms", "POST", { managerThreadId, name }),
     add: (group: SwarmGroup, name: string, assignment: string, provider: string, role: string) =>
       request<{group: SwarmGroup}>(`${path(group.id)}/members`, "POST", { revision: group.revision, name, assignment, provider, role }),
+    cancelWake: (group: SwarmGroup, threadId: string, id: string) =>
+      request<AlarmReceipt>(`${path(group.id)}/worker-cancel-schedule`, "POST", {
+        id, threadId, revision: group.revision, managerThreadId: group.managerThreadId,
+      }),
     worker: (group: SwarmGroup, threadId: string, action: "interrupt" | "retire" | "decide", args: object = {}) =>
       request<{ok: true}>(`${path(group.id)}/worker-${action}`, "POST", {
         ...args, threadId, revision: group.revision, managerThreadId: group.managerThreadId,

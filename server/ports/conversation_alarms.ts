@@ -11,7 +11,7 @@ export type AlarmRequest = {
 export type Alarm = AlarmRequest & {
   id: string;
   nextCheck: number | null;
-  status: "pending" | "dispatching" | "fired" | "cancelled" | "review";
+  status: import("../../shared/protocol/conversation_alarms.js").AlarmReceipt["status"];
   reason: string | null;
   turnId: string | null;
   failures: number;
@@ -21,7 +21,8 @@ export type Alarm = AlarmRequest & {
 export interface AlarmStore {
   schedule(request: AlarmRequest, now: number): Alarm;
   list(threadId: string): Alarm[];
-  cancel(threadId: string, id: string): Alarm;
+  inspect(threadId: string): Alarm[];
+  cancel(threadId: string, id: string): Alarm | null;
   cancelAll(threadId: string): void;
   next(): Alarm | null;
   defer(id: string, nextCheck: number, reason: string, failures: number): void;

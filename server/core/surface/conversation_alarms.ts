@@ -1,3 +1,4 @@
+import type { AlarmReceipt } from "../../../shared/protocol/conversation_alarms.js";
 import type { ProviderAccountLimits } from "../../../shared/protocol/account_limits.js";
 import { allowanceBlock } from "./alarm_allowance.js";
 import type { DynamicToolCallParams } from "../../../shared/protocol/dynamic_tools.js";
@@ -21,7 +22,7 @@ function text(value: unknown, max: number) {
   return value;
 }
 
-function receipt(row: Alarm) {
+function receipt(row: Alarm): AlarmReceipt {
   const { id, requestId, note, dueAt, nextCheck, reason, status, turnId } = row;
   return { id, requestId, note, minRemainingPercent: row.minRemainingPercent, quotaDeferrals: row.quotaDeferrals,
     dueAt: new Date(dueAt).toISOString(),
@@ -37,6 +38,17 @@ export class ConversationAlarms {
   private readonly now: () => number;
   constructor(private readonly options: Options) { this.now = options.now ?? Date.now; }
 
+  inspect(threadId: string) {
+    return this.options.store.inspect(threadId).map(receipt);
+  }
+
+  cancel(threadId: string, id: string) {
+    const row = this.options.store.cancel(threadId, id);
+    if (!row) return null;
+    this.arm();
+    return receipt(row);
+  }
+
   handle({ threadId, turnId, tool, arguments: args }: DynamicToolCallParams) {
     const owner = this.options.owner(threadId);
     if (this.stopped || !turnId || owner?.activeTurnId !== turnId || this.options.stopping()) throw Error("Active conversation required.");
@@ -46,9 +58,9 @@ export class ConversationAlarms {
     const { store } = this.options;
     if (tool === "agent_schedules") return store.list(threadId).map(receipt);
     if (tool === "agent_cancel_schedule") {
-      const row = store.cancel(threadId, text(args.id, 64));
-      this.arm();
-      return receipt(row);
+      const result = this.cancel(threadId, text(args.id, 64));
+      if (!result) throw Error("Unknown schedule.");
+      return result;
     }
     if (tool !== "agent_schedule") throw Error("Unknown schedule operation.");
     const value = text(args.dueAt, 32);

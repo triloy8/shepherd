@@ -23,8 +23,10 @@ export function allowanceBlock(
     if (window.status === "limited" || usedPercent > 100 - minimum) {
       // The next useful check is after all currently blocking resets.
       if (!blocked || (resetAt ?? 0) > (blocked.resetAt ?? 0)) {
-        const scope = window.durationMinutes ? window.durationMinutes + "-minute window" : "Provider window";
-        blocked = { reason: scope + " below reserve or limited", resetAt };
+        const minutes = window.durationMinutes;
+        const scope = !minutes ? "Provider window" : minutes % 1440 === 0 ? minutes / 1440 + "-day window"
+          : minutes % 60 === 0 ? minutes / 60 + "-hour window" : minutes + "-minute window";
+        blocked = { reason: scope + (window.status === "limited" ? " is limited" : " below requested allowance"), resetAt };
       }
     }
   }

@@ -1558,3 +1558,58 @@ test("web quota alarms force a provider refresh before any submission", async ()
     expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
   } finally { h.dispose(); }
 });
+
+test("schedule inspection and cancellation are scoped to a live web handle and never start turns", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const create = async () => (await h.request("/conversations", "POST", { project: "owner/repo" })).json();
+    const a = await create(), b = await create();
+    const path = (id: string) => "/conversations/" + id + "/schedules";
+    h.active.set(a.threadId, "manager-turn");
+    const dueAt = new Date(Date.now() + 100_000).toISOString();
+    const row = await h.manage(a.threadId, "agent_schedule", { dueAt, requestId: "once", minRemainingPercent: 25, note: "Inspect" }) as { id: string };
+    h.active.set(a.threadId, null);
+    const response = await h.request(path(a.id));
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual([row]);
+    expect(row).not.toHaveProperty("threadId");
+    expect(row).not.toHaveProperty("project");
+    expect(await (await h.request(path(b.id))).json()).toEqual([]);
+    const cancel = (handle: string, data = { id: row.id }) => h.request(path(handle) + "/cancel", "POST", data);
+    expect((await cancel(b.id)).status).toBe(404);
+    expect((await h.request(path(a.id) + "/cancel", "POST", { id: row.id, threadId: b.threadId })).status).toBe(400);
+    expect((await h.request(path(a.id) + "/cancel")).status).toBe(405);
+    expect((await h.request(path(a.id), "POST", {})).status).toBe(405);
+    expect(h.store.alarms.next()?.id).toBe(row.id);
+    for (let i = 0; i < 2; i++) expect(await (await cancel(a.id)).json()).toMatchObject({ status: "cancelled", nextCheck: null });
+    expect(h.store.alarms.next()).toBeNull();
+    expect((await h.request("/conversations/" + a.id, "DELETE")).status).toBe(200);
+    expect((await h.request(path(a.id))).status).toBe(404);
+    expect((await cancel(a.id)).status).toBe(404);
+    expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
+  } finally { h.dispose(); }
+});
+
+test("worker wakes require the owning roster and its latest revision to cancel", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const team = await h.create();
+    const result = await h.request("/swarms/" + team.id + "/members", "POST", { revision: team.revision, name: "Reader", assignment: "Read" });
+    const { group } = await result.json() as { group: SwarmGroup };
+    const threadId = group.members[0]!.threadId;
+    const worker = await (await h.request("/swarms/" + group.id + "/open", "POST", { threadId })).json();
+    h.active.set(threadId, "manager-turn");
+    const { id } = await h.manage(threadId, "agent_schedule", { dueAt: new Date(Date.now() + 100_000).toISOString(), requestId: "later" }) as { id: string };
+    const path = "/conversations/" + worker.id + "/schedules";
+    expect(await (await h.request(path)).json()).toMatchObject([{ id, status: "pending" }]);
+    expect((await h.request(path + "/cancel", "POST", { id })).status).toBe(403);
+    const cancel = (extra: object) => h.request("/swarms/" + group.id + "/worker-cancel-schedule", "POST",
+      { managerThreadId: group.managerThreadId, revision: group.revision, threadId, id, ...extra });
+    expect((await cancel({ revision: team.revision })).status).toBe(409);
+    expect((await cancel({ managerThreadId: "another" })).status).toBe(404);
+    expect((await cancel({ threadId: group.managerThreadId })).status).toBe(404);
+    expect(h.store.alarms.next()?.id).toBe(id);
+    expect(await (await cancel({})).json()).toMatchObject({ id, status: "cancelled" });
+    expect(h.active.get(threadId)).toBe("manager-turn");
+  } finally { h.dispose(); }
+});

@@ -49,12 +49,20 @@ export class SqliteAlarms implements AlarmStore {
       ORDER BY status IN ('pending','dispatching','review') DESC, dueAt DESC`).all(threadId);
   }
 
+  inspect(threadId: string) {
+    // Limit completed history without hiding any outstanding or uncertain wake.
+    return this.db.query<Alarm, [string, string]>(`
+      SELECT * FROM conversation_alarms WHERE threadId=? AND status IN ('pending','dispatching','review')
+      UNION ALL SELECT * FROM (
+        SELECT * FROM conversation_alarms WHERE threadId=? AND status IN ('cancelled','fired')
+        ORDER BY rowid DESC LIMIT 10
+      )`).all(threadId, threadId);
+  }
+
   cancel(threadId: string, id: string) {
     return this.db.transaction(() => {
       this.db.run("UPDATE conversation_alarms SET status='cancelled',nextCheck=NULL,reason=NULL WHERE threadId=? AND id=? AND status='pending'", [threadId, id]);
-      const row = this.db.query<Alarm, [string,string]>("SELECT * FROM conversation_alarms WHERE threadId=? AND id=?").get(threadId, id);
-      if (!row) throw Error("Unknown schedule.");
-      return row;
+      return this.db.query<Alarm, [string,string]>("SELECT * FROM conversation_alarms WHERE threadId=? AND id=?").get(threadId, id);
     }).immediate();
   }
 

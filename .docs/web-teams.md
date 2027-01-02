@@ -81,6 +81,18 @@ manager watches or a production deployment.
 
 ## Conversation alarms
 
+Tap the conversation title or choose **… → Details → Scheduled wakes**.
+For a worker, open its inspector in Swarm. The next check appears in the
+viewer's time zone. Expand **Receipt** for the original time, request and
+alarm IDs and any returned turn ID. Long reminders are collapsed.
+**Recent receipts** shows up to ten submitted or cancelled wakes.
+
+Choose **Cancel wake**, then **Confirm cancellation**. Check the returned
+status. If dispatch already started, cancellation cannot recall the turn.
+After a connection failure, refresh before retrying. The panel refreshes
+while visible every 30 seconds and on return to the tab. Inspection reads
+only the local alarm store and never refreshes quota or starts a model turn.
+
 On the alarm branch, an active web conversation can schedule its own
 one-shot model turn. Solo conversations, managers and workers use the same
 tools. No team or task record is needed.

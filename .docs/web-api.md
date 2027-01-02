@@ -118,6 +118,8 @@ protocol files. Error responses are `{ "error": { "code": "...", "message": "...
 | POST | `/conversations` | `{ project, provider? }` creates a thread (provider defaults to the configured default provider); `{ threadId }` resumes its saved workspace/provider; 201 with `{ id, threadId, project }` |
 | GET | `/conversations/:id` | Handle summary plus `state` with active-turn/session state |
 | DELETE | `/conversations/:id` | Detaches the handle and closes streams; `{ ok: true }` |
+| GET | `/conversations/:id/schedules` | Read [wake receipts](../shared/protocol/conversation_alarms.ts) for this attached conversation. Includes all pending and unresolved wakes and the ten most recently created terminal records. |
+| POST | `/conversations/:id/schedules/cancel` | `{ id }` with the alarm ID. Returns the actual receipt. Only a pending alarm can change to cancelled. Workers require the roster action below. |
 | POST | `/conversations/:id/rename` | `{ name }`; rename through shared controls, `{ ok: true }` |
 | POST | `/conversations/:id/archive` | `{}`; archive and detach the web handle, `{ ok: true }` |
 | POST | `/conversations/:id/fork` | `{}`; 201 with a new `SurfaceConversation`; source remains attached |
@@ -601,7 +603,8 @@ does not collect messages, confirm receipt or resume a conversation.
 ### Worker actions
 
 The web surface accepts POST requests to `/api/swarms/{groupId}/worker-interrupt`,
-`worker-decide` and `worker-retire`. Each requires the current `revision`,
+`worker-decide`, `worker-retire` and `worker-cancel-schedule`. Cancellation takes
+the alarm `id` and returns its current receipt. Each operation requires the current `revision`,
 `managerThreadId` and worker `threadId`. Interrupt also requires the active
 `turnId`. A decision requires the pending `approvalId`, an offered `decision`
 and, for a question being answered, validated `answers`. Retirement requires

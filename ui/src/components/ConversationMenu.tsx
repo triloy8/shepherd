@@ -1,3 +1,4 @@
+import { ScheduledWakes } from "../components/ScheduledWakes";
 import BookOpen from "lucide-react/dist/esm/icons/book-open.js";
 import { Logbook } from "./Logbook";
 import { DirectLinks } from "../swarm/CommunicationInspector";
@@ -141,6 +142,7 @@ export function ConversationMenu({ conversation, host, row, metaTarget, onSwarm,
         {forkError && <p role="alert" className="notice mt-2">{forkError}</p>}
       </> : <>
         <h3 className="my-3 text-base font-medium [overflow-wrap:anywhere]">{title}</h3>
+        <ScheduledWakes id={conversation.id} />
         <dl className="conversation-details">{Object.entries(facts).map(([label, value]) => value && <div key={label}>
           <dt className="shrink-0 text-muted">{label}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd>
         </div>)}</dl>

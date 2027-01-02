@@ -25,7 +25,7 @@ delegation, direct communication and project knowledge fit together.
 ## 2. What we’ve implemented
 
 The core release is deployed. The next tracks are [resource awareness and
-long-running goals](swarm-resources.md) and the [workspace audit](web-workspace-audit.md).
+conversation alarms](swarm-resources.md) and the [workspace audit](web-workspace-audit.md).
 See section 6 for installed revisions and outstanding PRs.
 
 ### M1 — Native communication
@@ -254,8 +254,8 @@ illustrate two different constraints. A laptop may have memory to spare
 while its provider has little usage remaining.
 
 **M5a is open.** Give an agent a read-only view of its provider’s shared
-allowance first. Then test a fixed goal that can checkpoint, end the turn,
-set a durable alarm and resume after a fresh quota check. An alarm wakes
+allowance first. Then test one-shot conversation alarms with an optional
+allowance condition. An alarm wakes
 the host to check eligibility before any model turn begins. See the
 [M5a design and acceptance tests](swarm-resources.md).
 
@@ -385,7 +385,7 @@ That requires separate decisions about capacity reporting, cross-device
 delegation and worker placement. Cross-device communication works today.
 Automatic distribution of swarm workers across devices remains future work.
 Start M5a alongside Phase 2 with read-only quota snapshots and a
-[Details link to Usage & limits](web-workspace-audit.md). Prototype pauses
+[Details link to Usage & limits](web-workspace-audit.md). Prototype alarms
 with fixtures while the durable wake path is tested separately.
 
 ### Phase 4 — Evolve from evidence
@@ -404,7 +404,7 @@ as guidance so agents can choose their own methods.
 | [Skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38) | Merged. Installed at `0665096` on both hosts. |
 | [Restart reliability #162](https://github.com/triloy8/shepherd/pull/162) | Draft tested in isolation. Live upgrade pending. |
 | [Chat cleanup #163](https://github.com/triloy8/shepherd/pull/163) | Draft removes both redundant transcript shortcuts. |
-| [M5a](swarm-resources.md) and [Section F](swarm-workspace-plan.md) | Active design. Quota-aware pause and automatic continuation remain proposals. |
+| [M5a](swarm-resources.md) and [Section F](swarm-workspace-plan.md) | Active design. Conversation alarms and conditional checks remain proposals. |
 
 Shepherd is approaching a general-purpose collaboration layer that works
 across providers, devices, hierarchies and methodologies. The opportunity

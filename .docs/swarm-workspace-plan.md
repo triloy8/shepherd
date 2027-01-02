@@ -3,7 +3,7 @@
 **Proposal · 2027-01-02.** This is the next interface experiment in the
 [swarm roadmap](swarm-roadmap.md). The [current UI](web-ui.md) already builds.
 The changes below have yet to be implemented. The [workspace audit](web-workspace-audit.md)
-adds a quota pause scenario for [M5a](swarm-resources.md).
+adds a quota wait scenario for [M5a](swarm-resources.md).
 
 ## Start with one question
 
@@ -18,14 +18,14 @@ before opening it, then preserve the route back to the conversation.
 
 ## A first walkthrough
 
-Imagine two teams named Layout, a paused research goal and a draft still open in chat.
+Imagine two teams named Layout, a scheduled research wake and a draft still open in chat.
 The following rows illustrate proposed copy.
 
 | Device and project | What the person sees | Where opening it goes |
 | --- | --- | --- |
 | Laptop · Chrome | **Needs you** · Brook requested approval | Existing worker inspector with the live decision |
 | Laptop · Chrome | **Waiting** · Avery is waiting for Brook’s reply | Communication, focused on the request and its replies |
-| Laptop · Research | **Paused for quota** · Next check 17:00 | Goal, checkpoint and limiting allowance |
+| Laptop · Research | **Waiting for quota** · Next check 17:00 | Alarm note, limiting allowance and cancel control |
 | Phone · Sketch | **Status unavailable** · Last checked 12 minutes ago | Device status and retry |
 
 1. Open the swarm selector from chat. Keep **Active swarms** as the default
@@ -37,8 +37,8 @@ The following rows illustrate proposed copy.
    inspect Avery’s request. Show whether acknowledgement or a reply was
    requested, who owes it and the last confirmed state. Open linked evidence
    only on an explicit action with current access.
-4. Inspect the research goal. Identify which window is blocking it, when
-   Shepherd will check again and how to cancel automatic continuation.
+4. Inspect the research conversation. Identify which window is blocking it, when
+   Shepherd will check again and how to cancel the alarm.
    Opening the view must leave the alarm and allowance unchanged.
 5. Return to chat with the draft and attachments intact. Looking at a wait
    leaves it untouched. An unavailable phone stays visible even when the
@@ -52,7 +52,7 @@ say which devices responded. Reserve “All clear” for complete, current resul
 
 | Step | Scope | Exit check |
 | --- | --- | --- |
-| F1 · Fixture | Render the example using existing selector components and synthetic data. Compare with today's selector. | A reader finds the decision, peer wait and quota pause without opening unrelated teams. |
+| F1 · Fixture | Render the example using existing selector components and synthetic data. Compare with today's selector. | A reader finds the decision, peer wait and quota wait without opening unrelated teams. |
 | F2 · Live summaries | Reuse authorized team and device summaries. Add missing counts and a bounded preview per team only where necessary. | Network inspection shows no per-team history fetch and no private message bodies in previews. |
 | F3 · Inspection | Open the existing inspector or Communication view with device, team and request context. Preserve navigation state. | Stale links fail safely, Back restores the list, and passive inspection leaves coordination state unchanged. |
 | F4 · Field trial | Repeat the walkthrough on a phone and laptop during a real handoff. | Compare missed decisions, wrong turns, requests fetched and time to evidence with the original path. Decide whether to expand. |

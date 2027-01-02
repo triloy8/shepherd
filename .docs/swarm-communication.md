@@ -50,15 +50,14 @@ lives in the companion skills repository. See the [tool reference](web-teams.md#
 
 ## M5 policy proposal
 
-**M5a is active.** See [resource awareness and long-running goals](swarm-resources.md).
+**M5a is active.** See [resource awareness and conversation alarms](swarm-resources.md).
 M5b is deferred pending further evidence. Existing authority checks still apply.
 
 ### M5a — Host resource management
 
-Start with shared provider quota visibility. A conversation may eventually
-checkpoint a fixed goal, pause until a scheduled check and resume only
-after the host verifies allowance and authority. A quota pause must preserve
-existing message waits. Board subscriptions remain independent.
+Start with read-only provider and host snapshots. Agents choose when to
+end a turn and may later set one-shot alarms for their own conversation.
+Message waits and board subscriptions remain independent.
 
 The phone ran out of memory during parallel work. For now, run fewer agents
 on the phone and start heavy builds and tests on

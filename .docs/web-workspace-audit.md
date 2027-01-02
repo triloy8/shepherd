@@ -7,7 +7,7 @@ controls in Usage & limits.
 
 This is a product review and test plan. The [Section F proposal](swarm-workspace-plan.md)
 covers the cross-device workflow. [M5a](swarm-resources.md) defines the
-proposed resource and goal behaviour. See the [current web guide](web-ui.md)
+proposed resource and alarm behaviour. See the [current web guide](web-ui.md)
 and [V1 review](web-v1-review.md) for existing functionality and regressions.
 
 ## What was inspected
@@ -28,18 +28,18 @@ and [V1 review](web-v1-review.md) for existing functionality and regressions.
 - Reviewed the catalog, notification, device, host control, conversation,
   communication and knowledge flows in source and the existing guides.
   This was a single-device fixture. Physical iOS, real multi-device
-  contention, assistive technology and long-running goals need separate trials.
+  contention, assistive technology and conversation alarms need separate trials.
 
 ## Findings by workflow
 
 | Person’s question | Current path and friction | Proposed change and success criterion |
 | --- | --- | --- |
 | What needs me now? | Home, Active, the bell and Needs attention each show parts of the answer. A busy agent and a human decision can both appear active. | Put pending decisions first with a direct route to the live inspector. A person can identify an approval without opening every team. |
-| Why has work stopped? | History has status filters. Swarm details expose waits. Provider capacity lives separately. | Reuse a single reason in Home, history and swarm rows. Distinguish a peer wait, quota pause, explicit pause, failure and unknown device status. A scheduled pause stays discoverable. |
+| Why has work stopped? | History has status filters. Swarm details expose waits. Provider capacity lives separately. | Reuse a single reason in Home, history and swarm rows. Distinguish a peer wait, quota wait, explicit pause, failure and unknown device status. A scheduled wake stays discoverable. |
 | Where do I inspect a team? | The deployed manager transcript repeats navigation below the last message. Home’s View swarm opens a global selector, while the conversation menu opens a particular team. | Keep #163’s uncluttered transcript. Use **Swarms** for global browsing and **View swarm** for a particular manager. Preserve the worker inspector’s sub-team route. |
 | How do I reach the message? | Team exchanges, direct contacts and project knowledge have different audiences. A global transcript would combine incompatible access scopes. | Link a wait to the existing exchange by route and request ID. Keep Direct links private. Show the original decision only with a fresh access check. Back returns to the same selection. |
 | What can this agent afford? | Details identifies the agent and host. Usage & limits requires separate navigation. The context meter measures a different constraint. | Link from Details to Usage & limits with that host and provider selected. Show data age and all relevant windows. Reading a quota must never spend a reset. |
-| Can I leave this running overnight? | A conversation can wait for peers. There is no durable time-based continuation control. | Prototype a goal section in Details, with the approved outcome, evidence, next check, expiry, remaining wakes and cancel control. Test whether the user can explain when the next paid turn may start. |
+| Can I leave this running overnight? | A conversation can wait for peers. There is no durable time-based continuation control. | Prototype Scheduled wakes in Details with an optional note, condition, next check and cancel control. Test whether the user can explain when the next paid turn may start. |
 | Is the machine available? | Devices shows health and Host controls can restart a service. A disconnected device can disappear from the roster. | Keep unavailable work visible with last known device and freshness. A missing device must not turn a partial result into “all clear”. Keep restart actions away from routine quota checks. |
 | Can I get back to my draft? | Chat, a team dialog and a worker inspector can stack. A restart can invalidate an open handle. | Preserve device, thread, filters, scroll position and draft through inspection. [PR #162](https://github.com/triloy8/shepherd/pull/162) covers recovery after restart. A full reload can still lose an in-memory draft. |
 | Can I find past work? | Search, View all and Archived expose different parts of history. Similar titles can occur on multiple hosts. | Keep search for lookup and history for filtering. Include device and project when titles collide. Never resume by display name. |
@@ -54,7 +54,7 @@ inspection. Leave the transcript, composer and menu length unchanged.
 | Row | Reason shown | Open |
 | --- | --- | --- |
 | Layout · laptop | Needs you · Approve Brook’s change | Live worker decision |
-| Research · laptop | Paused for quota · Next check 17:00 | Fixed goal, checkpoint and limiting window |
+| Research · laptop | Waiting for quota · Next check 17:00 | Alarm note, next check and limiting window |
 | Review · phone | Waiting for Avery’s reply | Original request and replies |
 | Render · desktop | Status unavailable · Last checked 12 min ago | Device status |
 
@@ -73,7 +73,7 @@ a permanent status strip, a second inbox or a new dashboard for each feature.
 1. **Baseline.** Repeat the current workflow at 320, 390, 1440 and 1920 px.
    Record taps, wrong destinations, requests and time to evidence.
 2. **Compare the fixture.** Ask a reader to find the required decision,
-   identify the blocking allowance, cancel a scheduled continuation and
+   identify the blocking allowance, cancel a scheduled wake and
    return to an untouched draft. Test keyboard-only use, screen-reader
    labels, text enlargement, landscape and the software keyboard.
 3. **Check the data boundary.** Use summary reads only until a detail is
@@ -84,5 +84,5 @@ a permanent status strip, a second inbox or a new dashboard for each feature.
    Compare the same measures. Expand only where the trial exposes friction.
 
 The first useful implementation pairs read-only agent quota access with
-the Details link. The pause rows can use fixtures until durable continuation
+the Details link. The scheduled wake rows can use fixtures until durable scheduling
 passes the [M5a acceptance tests](swarm-resources.md#acceptance-and-decisions).

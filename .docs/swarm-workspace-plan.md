@@ -2,7 +2,8 @@
 
 **Proposal · 2027-01-02.** This is the next interface experiment in the
 [swarm roadmap](swarm-roadmap.md). The [current UI](web-ui.md) already builds.
-The changes below have yet to be implemented.
+The changes below have yet to be implemented. The [workspace audit](web-workspace-audit.md)
+adds a quota wait scenario for [M5a](swarm-resources.md).
 
 ## Start with one question
 
@@ -17,13 +18,14 @@ before opening it, then preserve the route back to the conversation.
 
 ## A first walkthrough
 
-Imagine two teams named Layout and a draft still open in chat.
+Imagine two teams named Layout, a scheduled research wake and a draft still open in chat.
 The following rows illustrate proposed copy.
 
 | Device and project | What the person sees | Where opening it goes |
 | --- | --- | --- |
 | Laptop · Chrome | **Needs you** · Brook requested approval | Existing worker inspector with the live decision |
 | Laptop · Chrome | **Waiting** · Avery is waiting for Brook’s reply | Communication, focused on the request and its replies |
+| Laptop · Research | **Waiting for quota** · Next check 17:00 | Alarm note, limiting allowance and cancel control |
 | Phone · Sketch | **Status unavailable** · Last checked 12 minutes ago | Device status and retry |
 
 1. Open the swarm selector from chat. Keep **Active swarms** as the default
@@ -35,7 +37,10 @@ The following rows illustrate proposed copy.
    inspect Avery’s request. Show whether acknowledgement or a reply was
    requested, who owes it and the last confirmed state. Open linked evidence
    only on an explicit action with current access.
-4. Return to chat with the draft and attachments intact. Looking at a wait
+4. Inspect the research conversation. Identify which window is blocking it, when
+   Shepherd will check again and how to cancel the alarm.
+   Opening the view must leave the alarm and allowance unchanged.
+5. Return to chat with the draft and attachments intact. Looking at a wait
    leaves it untouched. An unavailable phone stays visible even when the
    laptop reports zero pending decisions.
 
@@ -47,7 +52,7 @@ say which devices responded. Reserve “All clear” for complete, current resul
 
 | Step | Scope | Exit check |
 | --- | --- | --- |
-| F1 · Fixture | Render the example using existing selector components and synthetic data. Compare with today's selector. | A reader finds the decision and the peer wait without opening unrelated teams. |
+| F1 · Fixture | Render the example using existing selector components and synthetic data. Compare with today's selector. | A reader finds the decision, peer wait and quota wait without opening unrelated teams. |
 | F2 · Live summaries | Reuse authorized team and device summaries. Add missing counts and a bounded preview per team only where necessary. | Network inspection shows no per-team history fetch and no private message bodies in previews. |
 | F3 · Inspection | Open the existing inspector or Communication view with device, team and request context. Preserve navigation state. | Stale links fail safely, Back restores the list, and passive inspection leaves coordination state unchanged. |
 | F4 · Field trial | Repeat the walkthrough on a phone and laptop during a real handoff. | Compare missed decisions, wrong turns, requests fetched and time to evidence with the original path. Decide whether to expand. |
@@ -81,7 +86,7 @@ say which devices responded. Reserve “All clear” for complete, current resul
 | Swarms | Selector, graph, list and assignments | Show which dependency is holding up a team and link to its owner. |
 | Communication | Team history and [direct links](web-teams.md#direct-conversation-links) | Add an optional view of outstanding receipts and replies, with separate access checks for solo contacts. |
 | Knowledge | [Logbook explorer and subscriptions](swarm-workspace.md#subscriptions) | Follow an explicit evidence reference to the original decision and back. Keep following a separate opt-in action. |
-| Devices | [Fleet](fleet.md) and device controls | Show freshness and gaps in coverage. Consider resource information after M5a is reopened. |
+| Devices | [Fleet](fleet.md) and device controls | Show freshness and gaps in coverage. Link to M5a resource readings with explicit device and provider scope. |
 
 Keep chat as the primary work surface. A combined timeline could help
 reconstruct incidents later, but it would require ordering, filtering and

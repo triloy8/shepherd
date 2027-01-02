@@ -1537,3 +1537,24 @@ test("a solo web conversation arms a one-shot wake without creating a team", asy
     expect(h.store.list()).toEqual([]);
   } finally { h.dispose(); }
 });
+
+test("web quota alarms force a provider refresh before any submission", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const { threadId } = await (await h.request("/conversations", "POST", { project: "owner/repo" })).json();
+    const reads: unknown[] = [];
+    h.application.conversation.readAccount = async (provider, refresh) => {
+      reads.push([provider, refresh]);
+      throw Error("offline");
+    };
+    h.active.set(threadId, "manager-turn");
+    await h.manage(threadId, "agent_schedule", {
+      dueAt: new Date(Date.now() + 200).toISOString(), requestId: "conditional", minRemainingPercent: 15,
+    });
+    h.active.set(threadId, null);
+    for (let i = 0; i < 100 && !reads.length; i++) await Bun.sleep(10);
+    expect(reads).toEqual([["fixture", true]]);
+    expect(h.store.alarms.next()).toMatchObject({ status: "pending", quotaDeferrals: 1 });
+    expect(h.calls.filter(c => c.startsWith("submit:"))).toEqual([]);
+  } finally { h.dispose(); }
+});

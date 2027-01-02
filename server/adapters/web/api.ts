@@ -121,6 +121,7 @@ export class WebChatApi {
     });
     this.alarms = new ConversationAlarms({
       store: store.alarms,
+      readAllowance: provider => this.browser.application.conversation.readAccount(provider, true),
       stopping: () => this.stopping(),
       open: async id => { await this.open(id); },
       owner: id => {

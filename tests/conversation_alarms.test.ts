@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { ConversationAlarms } from "../server/core/surface/conversation_alarms.js";
 import { SqliteSwarmStore } from "../server/storage/swarm_store.js";
 import type { JsonValue } from "../shared/protocol/dynamic_tools.js";
+import type { ProviderAccountLimits } from "../shared/protocol/account_limits.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { while (cleanup.length) cleanup.pop()!(); });
@@ -20,6 +21,7 @@ function fixture(dir: string | null = null) {
   const options = {
     store: db.alarms, timeoutMs: 1000, now: () => now, owner: () => owner, stopping: () => false,
     open: async () => {},
+    readAllowance: async (_provider: string): Promise<ProviderAccountLimits> => { throw Error("No report"); },
     submit: async (id: string, prompt: string) => { prompts.push(id + prompt); return { turnId: "accepted" }; },
   };
   const alarms = new ConversationAlarms(options);
@@ -148,4 +150,140 @@ test("a hung submission becomes uncertain and releases the scheduler", async () 
   await h.alarms.runDue();
   expect(h.db.alarms.list("self")[0].status).toBe("review");
   expect(h.db.alarms.next()).toBeNull();
+});
+
+const conditional = { ...args, minRemainingPercent: 20 };
+
+function usage(at: number, short = 80, weekly = 70): ProviderAccountLimits {
+  const now = at / 1000;
+  return {
+    provider: "local", source: "provider", availability: "available", checkedAt: now,
+    stale: false, ordinaryUsageAllowed: true, extraUsage: null, message: null,
+    account: { plan: null, authentication: "subscription", signedIn: true },
+    resets: { availableCount: 1, credits: [] },
+    windows: [short, weekly].map((usedPercent, index) => ({
+      id: String(index), groupId: null, label: "Window", subtitle: null, durationMinutes: index ? 10080 : 300,
+      usedPercent, status: null, observedAt: now, stale: false, resetsAt: now + (index ? 7200 : 3600),
+    })),
+  };
+}
+
+test("conditional receipts require a valid and stable reserve, plain alarms never fetch quota", async () => {
+  const h = fixture();
+  for (const minimum of [0, -1, 101, 1.5, "20", null]) {
+    expect(() => h.call("agent_schedule", { ...args, minRemainingPercent: minimum })).toThrow();
+  }
+  h.schedule();
+  expect(() => h.call("agent_schedule", conditional)).toThrow();
+  let reads = 0;
+  h.options.readAllowance = async () => { reads++; return usage(due); };
+  h.advance();
+  await h.alarms.runDue();
+  expect(reads).toBe(0);
+  expect(h.prompts).toHaveLength(1);
+});
+
+test("both windows block until the later reset, then restart rechecks and admits the exact threshold", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "quota-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const h = fixture(dir);
+  const receipt = h.call("agent_schedule", conditional);
+  expect(h.call("agent_schedule", conditional)).toEqual(receipt);
+  h.options.readAllowance = async provider => {
+    expect(provider).toBe("local");
+    return usage(due, 90, 81);
+  };
+  h.advance();
+  await h.alarms.runDue();
+  const next = due + 7_200_000;
+  expect(h.db.alarms.next()).toMatchObject({ nextCheck: next, quotaDeferrals: 1, minRemainingPercent: 20 });
+  expect(h.prompts).toHaveLength(0);
+  cleanup.pop()!();
+  const resumed = fixture(dir);
+  let reads = 0;
+  resumed.options.readAllowance = async () => { reads++; return usage(next); };
+  resumed.advance(next - 1);
+  await resumed.alarms.runDue();
+  expect(reads).toBe(0);
+  resumed.advance(next);
+  await resumed.alarms.runDue();
+  expect(reads).toBe(1);
+  expect(resumed.prompts).toHaveLength(1);
+  expect(resumed.db.alarms.list("self")[0].status).toBe("fired");
+});
+
+test("unknown, stale, limited, overage or unrelated reports cannot authorize a wake", async () => {
+  const cases: Array<(r: ProviderAccountLimits) => void> = [
+    r => { r.source = "events"; }, r => { r.stale = true; }, r => { r.checkedAt = null; },
+    r => { r.windows = []; }, r => { r.provider = "different"; }, r => { r.account.signedIn = false; },
+    r => { r.ordinaryUsageAllowed = null; }, r => { r.ordinaryUsageAllowed = false; },
+    r => { r.windows[1].status = "limited"; }, r => { r.windows[1].usedPercent = null; },
+    r => { r.windows[1].stale = true; }, r => { r.windows[1].resetsAt = due / 1000; },
+    r => { r.windows[1].observedAt -= 1; }, r => { r.windows[1].usedPercent = NaN; },
+    r => { r.extraUsage = { enabled: true, unlimited: null, balanceLabel: null, usedPercent: null,
+      active: true, status: null, observedAt: due / 1000, stale: false }; },
+  ];
+  for (const change of cases) {
+    const h = fixture();
+    h.call("agent_schedule", conditional);
+    const report = usage(due);
+    change(report);
+    h.options.readAllowance = async () => report;
+    h.advance();
+    await h.alarms.runDue();
+    expect(h.prompts).toEqual([]);
+    expect(h.db.alarms.next()?.quotaDeferrals).toBe(1);
+  }
+});
+
+test("unavailable allowance backs off and eventually stops with no model calls", async () => {
+  const h = fixture();
+  h.call("agent_schedule", conditional);
+  let time = due;
+  for (const minutes of [1, 2, 4, 8]) {
+    h.advance(time);
+    await h.alarms.runDue();
+    time += minutes * 60_000;
+    expect(h.db.alarms.next()?.nextCheck).toBe(time);
+  }
+  h.advance(time);
+  await h.alarms.runDue();
+  expect(h.db.alarms.list("self")[0]).toMatchObject({ status: "review", nextCheck: null });
+  expect(h.prompts).toEqual([]);
+});
+
+test("cancellation, manual turn, provider change and shutdown during refresh prevent dispatch", async () => {
+  for (const event of ["cancel", "manual", "provider", "stop"]) {
+    const h = fixture();
+    h.call("agent_schedule", conditional);
+    h.options.readAllowance = async () => {
+      if (event === "cancel") h.db.alarms.cancel("self", h.db.alarms.next()!.id);
+      if (event === "manual") h.owner.activeTurnId = "human";
+      if (event === "provider") h.owner.provider = "other";
+      if (event === "stop") h.alarms.stop();
+      return usage(due);
+    };
+    h.advance();
+    await h.alarms.runDue();
+    expect(h.prompts).toEqual([]);
+    expect(h.db.alarms.list("self")[0].status).toBe(event === "provider" ? "review" : event === "cancel" ? "cancelled" : "pending");
+  }
+});
+
+test("v7 pending time-only alarms upgrade without changing the wake", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "v7-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const h = fixture(dir);
+  const { id } = h.schedule();
+  cleanup.pop()!();
+  const raw = new Database(join(dir, "shepherd.db"));
+  raw.exec(`ALTER TABLE conversation_alarms DROP COLUMN minRemainingPercent;
+    ALTER TABLE conversation_alarms DROP COLUMN quotaDeferrals;
+    PRAGMA user_version=7;`);
+  raw.close();
+  const upgraded = fixture(dir);
+  expect(upgraded.db.alarms.next()).toMatchObject({ id, minRemainingPercent: null, quotaDeferrals: 0 });
+  upgraded.advance();
+  await upgraded.alarms.runDue();
+  expect(upgraded.prompts).toHaveLength(1);
 });

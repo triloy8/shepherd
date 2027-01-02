@@ -1,3 +1,5 @@
+import type { ProviderAccountLimits } from "../../../shared/protocol/account_limits.js";
+import { allowanceBlock } from "./alarm_allowance.js";
 import type { DynamicToolCallParams } from "../../../shared/protocol/dynamic_tools.js";
 import type { Alarm, AlarmStore } from "../../ports/conversation_alarms.js";
 
@@ -7,6 +9,7 @@ type Options = {
   owner: (threadId: string) => Owner | undefined;
   open: (threadId: string) => Promise<void>;
   submit: (threadId: string, prompt: string) => Promise<{ turnId: string | null }>;
+  readAllowance: (provider: string) => Promise<ProviderAccountLimits>;
   stopping: () => boolean;
   now?: () => number;
   timeoutMs?: number;
@@ -20,7 +23,8 @@ function text(value: unknown, max: number) {
 
 function receipt(row: Alarm) {
   const { id, requestId, note, dueAt, nextCheck, reason, status, turnId } = row;
-  return { id, requestId, note, dueAt: new Date(dueAt).toISOString(),
+  return { id, requestId, note, minRemainingPercent: row.minRemainingPercent, quotaDeferrals: row.quotaDeferrals,
+    dueAt: new Date(dueAt).toISOString(),
     nextCheck: nextCheck === null ? null : new Date(nextCheck).toISOString(),
     status, reason: status === "dispatching" ? "Acceptance unconfirmed. Check history before retrying." : reason, turnId };
 }
@@ -36,7 +40,7 @@ export class ConversationAlarms {
   handle({ threadId, turnId, tool, arguments: args }: DynamicToolCallParams) {
     const owner = this.options.owner(threadId);
     if (this.stopped || !turnId || owner?.activeTurnId !== turnId || this.options.stopping()) throw Error("Active conversation required.");
-    const keys = tool === "agent_schedule" ? ["dueAt", "requestId", "note"] : tool === "agent_cancel_schedule" ? ["id"] : [];
+    const keys = tool === "agent_schedule" ? ["dueAt", "requestId", "note", "minRemainingPercent"] : tool === "agent_cancel_schedule" ? ["id"] : [];
     if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(key => !keys.includes(key)))
       throw Error("Invalid schedule arguments.");
     const { store } = this.options;
@@ -52,7 +56,10 @@ export class ConversationAlarms {
     if (!Number.isFinite(dueAt) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z$/.test(value) ||
         new Date(dueAt).toISOString() !== value.replace(/(\d\d:\d\d:\d\d)Z$/, "$1.000Z"))
       throw Error("Use an ISO timestamp in UTC with seconds and a trailing Z.");
-    const row = store.schedule({ threadId, project: owner.project, provider: owner.provider, dueAt,
+    const minimum = args.minRemainingPercent;
+    if (minimum !== undefined && (typeof minimum !== "number" || !Number.isInteger(minimum) || minimum < 1 || minimum > 100))
+      throw Error("minRemainingPercent must be an integer from 1 to 100.");
+    const row = store.schedule({ threadId, minRemainingPercent: minimum ?? null, project: owner.project, provider: owner.provider, dueAt,
       note: args.note === undefined ? null : text(args.note, 2048), requestId: text(args.requestId, 128) }, this.now());
     this.arm();
     return receipt(row);
@@ -97,23 +104,39 @@ export class ConversationAlarms {
       const alarm = store.next();
       if (!alarm || alarm.nextCheck! > this.now()) return;
       const { id, threadId, failures } = alarm;
-      let current: Owner | undefined;
+      const ready = () => {
+        if (stopping()) return false;
+        const current = owner(threadId);
+        if (!current || current.project !== alarm.project || current.provider !== alarm.provider) {
+          store.finish(id, "review", "Conversation authority changed");
+          return false;
+        }
+        if (current.activeTurnId || current.busy) {
+          store.defer(id, this.now() + 30_000, "Conversation busy or awaiting approval", 0);
+          return false;
+        }
+        return true;
+      };
       try {
         await this.bounded(open(threadId));
-        if (stopping()) return;
-        current = owner(threadId);
+        if (!ready()) return;
+        if (alarm.minRemainingPercent !== null) {
+          let report: ProviderAccountLimits | null = null;
+          try { report = await this.bounded(this.options.readAllowance(alarm.provider)); }
+          catch { /* Missing evidence cannot authorize a conditional wake. */ }
+          if (!ready()) return;
+          const now = this.now();
+          const block = allowanceBlock(report, alarm.provider, alarm.minRemainingPercent, alarm.nextCheck!, now);
+          if (block) {
+            if (alarm.quotaDeferrals >= 4) store.finish(id, "review", block.reason);
+            else store.deferQuota(id, block.resetAt ?? now + 60_000 * 2 ** alarm.quotaDeferrals, block.reason);
+            return;
+          }
+        }
       } catch {
         if (stopping()) return;
         if (failures >= 4) store.finish(id, "review", "Conversation unavailable");
         else store.defer(id, this.now() + 30_000 * 2 ** failures, "Conversation unavailable", failures + 1);
-        return;
-      }
-      if (!current || current.project !== alarm.project || current.provider !== alarm.provider) {
-        store.finish(id, "review", "Conversation authority changed");
-        return;
-      }
-      if (current.activeTurnId || current.busy) {
-        store.defer(id, this.now() + 30_000, "Conversation busy or awaiting approval", 0);
         return;
       }
       // No await between the final checks, atomic claim and submission. A crash

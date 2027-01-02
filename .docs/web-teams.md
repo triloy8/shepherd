@@ -87,21 +87,47 @@ tools. No team or task record is needed.
 
 | Tool | Use |
 | --- | --- |
-| `agent_schedule({dueAt, requestId, note?})` | Choose a future UTC timestamp such as `2027-02-01T04:00:00Z`. Save the returned alarm ID. Reuse the request ID with identical input on retry. |
+| `agent_schedule({dueAt, requestId, note?, minRemainingPercent?})` | Choose a future UTC timestamp such as `2027-02-01T04:00:00Z`. Save the returned alarm ID. Reuse the request ID with identical input on retry. |
 | `agent_schedules({})` | Inspect this conversation's times, notes, reasons and receipts. |
 | `agent_cancel_schedule({id})` | Cancel a pending alarm. Check the returned status because a claimed turn cannot be recalled. |
 
 Scheduling returns immediately. End the turn if waiting. Incoming messages,
-manual turns and existing waits remain independent. Time-only alarms can
-consume allowance. They do not check provider quotas yet. Use them only
-within user authorization. A reminder grants no additional permission.
+manual turns and existing waits remain independent. Scheduled turns can
+consume allowance. Use them only within user authorization. A reminder
+grants no additional permission.
+
+Omit `minRemainingPercent` for an ordinary time-only alarm. To ask for at
+least 20% left before the next turn, use a conditional alarm.
+
+```json
+{
+  "dueAt": "2027-02-01T04:00:00Z",
+  "requestId": "resume-tests-1",
+  "minRemainingPercent": 20,
+  "note": "Check the latest test results and intervening messages."
+}
+```
+
+The optional threshold is a whole percentage from 1 to 100. At the due
+time Shepherd requests fresh provider data without starting a turn. Every
+reported window must meet the threshold, including separate model pools.
+This deliberately conservative rule can delay work on an available model.
+Ordinary usage must be allowed. The check never redeems credits or reserves
+capacity. A turn can still consume more than the chosen threshold.
+
+If usage is too high, the next check uses the latest known blocking reset.
+Missing reset times or insufficient evidence trigger backoff at 1, 2, 4 and
+8 minutes. Event-only data, stale readings, observations before the scheduled
+check or more than two minutes old, and active overage cannot authorize a
+wake. After five blocked checks the alarm needs review. Inspect
+`agent_schedules` for its reason, next check and number of quota deferrals.
 
 The owning host checks overdue alarms after restart. Busy sessions and
 pending approvals delay a wake. Repeated open failures or changed authority
 require review. Starting a web archive attempt cancels pending alarms even
 if the archive later fails. A fired receipt records submission, not work
 completion. For dispatching or uncertain receipts, inspect history before
-trying again. See [schema 7](swarm-storage.md#conversation-alarms--schema-7).
+trying again. See [schema 8](swarm-storage.md#conversation-alarms--schema-8).
 
 ## Direct conversation links
 

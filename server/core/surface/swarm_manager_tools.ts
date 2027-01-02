@@ -34,6 +34,8 @@ export function swarmManagerRegistrations(handler: SwarmManagerHandler): Dynamic
       dueAt: str("UTC ISO timestamp with seconds, e.g. 2027-01-03T17:00:00Z."),
       requestId: str("Unique schedule ID for retries. Reuse with identical arguments."),
       note: str("Optional reminder for yourself, up to 2048 characters."),
+      minRemainingPercent: { type: "integer", minimum: 1, maximum: 100,
+        description: "Optional minimum remaining in every reported provider window before waking. Missing or stale data delays the wake. After five blocked checks inspect agent_schedules." },
     }, ["dueAt", "requestId"]],
     ["agent_schedules", "List your conversation's one-shot alarms and delivery receipts.", {}, []],
     ["agent_cancel_schedule", "Cancel a pending alarm in this conversation. Check returned status. Dispatch cannot be recalled.", { id: str("Alarm ID.") }, ["id"]],

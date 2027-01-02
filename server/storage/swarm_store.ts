@@ -1,4 +1,4 @@
-import { alarmSchema, SqliteAlarms } from "./conversation_alarms.js";
+import { alarmSchema, quotaAlarmSchema, SqliteAlarms } from "./conversation_alarms.js";
 import { SqliteBoardWatches, watchSchema } from "./board_watches.js";
 import { Database } from "bun:sqlite";
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -106,6 +106,7 @@ const schema = `
   ) STRICT;
   ${communicationSchema}
   ${alarmSchema}
+  ${quotaAlarmSchema}
   PRAGMA application_id = ${applicationId};
 `;
 
@@ -165,12 +166,12 @@ function open(directory: string | null) {
   const db = new Database(path, { readwrite: true });
   try {
     const version = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version;
-    if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7) throw Error(`Unsupported swarm database version ${version}.`);
+    if (version === undefined || version < 1 || version > 8) throw Error(`Unsupported swarm database version ${version}.`);
     if (db.query<{ application_id: number }, []>("PRAGMA application_id").get()?.application_id !== applicationId) {
       throw Error("Unrecognized swarm database.");
     }
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 2500; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
-    if (version !== 7) db.transaction(() => {
+    if (version !== 8) db.transaction(() => {
       const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
       if (current === 1) db.exec(receipts);
       if (current === 1 || current === 2) db.exec(upgradeRoutes);
@@ -183,6 +184,7 @@ function open(directory: string | null) {
       if (current === 3 || current === 4) db.exec(mailSchema);
       if (current >= 3 && current <= 5) db.exec(watchSchema);
       if (current < 7) db.exec(alarmSchema);
+      if (current < 8) db.exec(quotaAlarmSchema);
       if (db.query("PRAGMA foreign_key_check").get()) throw Error("Invalid communication routes.");
     }).immediate();
     if (!initialized) {

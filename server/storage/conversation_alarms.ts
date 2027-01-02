@@ -16,23 +16,31 @@ export const alarmSchema = `
   PRAGMA user_version = 7;
 `;
 
+export const quotaAlarmSchema = `
+  ALTER TABLE conversation_alarms ADD COLUMN minRemainingPercent INTEGER
+    CHECK(minRemainingPercent BETWEEN 1 AND 100);
+  ALTER TABLE conversation_alarms ADD COLUMN quotaDeferrals INTEGER NOT NULL DEFAULT 0;
+  PRAGMA user_version = 8;
+`;
+
 export class SqliteAlarms implements AlarmStore {
   constructor(private readonly db: Database) {}
 
   schedule(request: AlarmRequest, now: number) {
     return this.db.transaction(() => {
-      const { threadId, requestId, project, provider, dueAt, note } = request;
+      const { threadId, requestId, project, provider, dueAt, note, minRemainingPercent } = request;
       const prior = this.db.query<Alarm, [string,string]>(
         "SELECT * FROM conversation_alarms WHERE threadId=? AND requestId=?").get(threadId, requestId);
       if (prior) {
-        if (prior.project !== project || prior.provider !== provider || prior.dueAt !== dueAt || prior.note !== note)
+        if (prior.project !== project || prior.provider !== provider || prior.dueAt !== dueAt || prior.note !== note ||
+            prior.minRemainingPercent !== minRemainingPercent)
           throw Error("Schedule request ID already used with different arguments.");
         return prior;
       }
       if (dueAt <= now) throw Error("Choose a future dueAt time.");
-      return this.db.query<Alarm, [string,string,string,string,string,number,string|null,number]>(`
-        INSERT INTO conversation_alarms(id,threadId,project,provider,requestId,dueAt,note,nextCheck)
-        VALUES (?,?,?,?,?,?,?,?) RETURNING *`).get(randomUUID(), threadId, project, provider, requestId, dueAt, note, dueAt)!;
+      return this.db.query<Alarm, [string,string,string,string,string,number,string|null,number,number|null]>(`
+        INSERT INTO conversation_alarms(id,threadId,project,provider,requestId,dueAt,note,nextCheck,minRemainingPercent)
+        VALUES (?,?,?,?,?,?,?,?,?) RETURNING *`).get(randomUUID(), threadId, project, provider, requestId, dueAt, note, dueAt, minRemainingPercent)!;
     }).immediate();
   }
 
@@ -60,6 +68,11 @@ export class SqliteAlarms implements AlarmStore {
 
   defer(id: string, nextCheck: number, reason: string, failures: number) {
     this.db.run("UPDATE conversation_alarms SET nextCheck=?,reason=?,failures=? WHERE id=? AND status='pending'", [nextCheck, reason, failures, id]);
+  }
+
+  deferQuota(id: string, nextCheck: number, reason: string) {
+    this.db.run(`UPDATE conversation_alarms SET nextCheck=?,reason=?,failures=0,quotaDeferrals=quotaDeferrals+1
+      WHERE id=? AND status='pending'`, [nextCheck, reason, id]);
   }
 
   claim(id: string, now: number) {

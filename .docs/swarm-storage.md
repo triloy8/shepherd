@@ -171,11 +171,13 @@ A transaction advances each cursor only from its expected value and inserts
 the corresponding IDs. Concurrent stale readers cannot recreate consumed
 notices. See [delivery limits](project-board.md#follow-new-posts).
 
-## Conversation alarms · schema 7
+## Conversation alarms · schema 8
 
-The first open with this build adds the local conversation_alarms table
-and due-time index in the existing migration transaction. A v6 host cannot
-open v7. Back up the entire stopped directory before upgrading. Rehearse
+The first open upgrades v6 through v7 (the local `conversation_alarms`
+table and due-time index) to v8 (optional minimum remaining percentage and
+quota deferral count) in the existing migration transaction. Existing v7
+alarms remain time-only. Provider reports are never stored in the table.
+Earlier binaries cannot open v8. Back up the entire stopped directory before upgrading. Rehearse
 on a copy with provider dispatch isolated. A host restart can run overdue
 alarms, including after a long offline period.
 

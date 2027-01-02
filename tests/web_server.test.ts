@@ -161,3 +161,25 @@ test("concurrent startup shares one asset load and one listener", async () => {
     expect(loads).toBe(1);
   } finally { await adapter.stop(); h.api.dispose(); }
 });
+
+test("while quiescing only dashboard navigations get a retry page", async () => {
+  const h = webHarness();
+  const adapter = createWebAdapter(h.context, { ...h.config, port: 0 }, undefined, assets);
+  try {
+    await adapter.start();
+    const origin = adapter.url()!;
+    h.abort.abort();
+    for (const path of ["/", "/index.html"]) {
+      const response = await fetch(origin + path, { headers: { accept: "text/html" } });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toContain("Reconnecting");
+    }
+    for (const [path, method] of [["/api/health", "GET"], ["/", "POST"], ["/assets/a.js", "GET"]]) {
+      const response = await fetch(origin + path, { method, headers: { origin, accept: "text/html" } });
+      expect(response.status).toBe(503);
+      expect(await response.text()).not.toContain("<script");
+    }
+    expect((await fetch(origin, { headers: { origin: "https://untrusted.test", accept: "text/html" } })).status).toBe(403);
+  } finally { await adapter.stop(); h.api.dispose(); }
+});

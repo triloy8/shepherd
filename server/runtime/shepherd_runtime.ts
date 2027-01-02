@@ -23,7 +23,7 @@ export class ShepherdRuntime {
   readonly conversation: ConversationService;
   readonly lifecycle: RuntimeLifecycleOrchestrator;
 
-  private readonly shutdownHooks = new Set<ShutdownHook>();
+  private readonly shutdownHooks = new Map<ShutdownHook, string>();
   private readonly restartDelayMs: number;
   private readonly shutdownTimeoutMs: number;
   private readonly exitProcess: (code: number) => void;
@@ -60,8 +60,8 @@ export class ShepherdRuntime {
     return this.restartPrepared || this.shutdownPromise !== null;
   }
 
-  registerShutdownHook(hook: ShutdownHook): () => void {
-    this.shutdownHooks.add(hook);
+  registerShutdownHook(hook: ShutdownHook, label = "shutdown hook"): () => void {
+    this.shutdownHooks.set(hook, label);
     return () => this.shutdownHooks.delete(hook);
   }
 
@@ -95,27 +95,28 @@ export class ShepherdRuntime {
 
   private async performShutdown(): Promise<void> {
     let firstError: unknown = null;
-    for (const hook of this.shutdownHooks) {
-      try {
-        await hook();
-      } catch (error) {
-        firstError ??= error;
-      }
-    }
-    this.shutdownHooks.clear();
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // One deadline for the entire teardown. The activity drain has already
+    // finished before a restart gets here. Always start the remaining cleanup.
+    let phase = "";
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<void>(resolve => {
+      timer = setTimeout(() => {
+        console.warn(`Shepherd shutdown exceeded ${this.shutdownTimeoutMs}ms waiting for ${phase}`);
+        resolve();
+      }, this.shutdownTimeoutMs);
+    });
+    const run = async (label: string, hook: ShutdownHook) => {
+      phase = label;
+      try { await Promise.race([hook(), deadline]); }
+      catch (error) { firstError ??= error; }
+    };
     try {
-      await Promise.race([
-        this.conversation.stopAll(),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, this.shutdownTimeoutMs); timer.unref?.(); }),
-      ]);
-    } catch (error) {
-      firstError ??= error;
+      for (const [hook, label] of this.shutdownHooks) await run(label, hook);
+      this.shutdownHooks.clear();
+      await run("providers", () => this.conversation.stopAll());
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timer!);
     }
-
     if (firstError) throw firstError;
   }
 }

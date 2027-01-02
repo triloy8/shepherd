@@ -1,3 +1,4 @@
+import { restarting } from "./reconnect.js";
 import { WEB_MESSAGE_MAX_BODY_BYTES } from "./browser_image_input.js";
 import type { SurfaceAdapter, SurfaceAdapterContext } from "../../core/surface_api.js";
 import type { WebConfig } from "./browser_config.js";
@@ -60,7 +61,7 @@ export function createWebAdapter(context: SurfaceAdapterContext, config: WebConf
             if (!allowedHosts.has(url.host) || (origin !== null && !activeConfig.origins.includes(origin))) {
               return Response.json({ error: { code: "origin_denied", message: "Host or origin is not allowed." } }, { status: 403, headers: { "cache-control": "no-store" } });
             }
-            if (context.isQuiescing() || stopped) return new Response(null, { status: 503 });
+            if (context.isQuiescing() || stopped) return restarting(request);
             const remote = url.pathname.startsWith("/api/fleet");
             if (remote && !options.extension) return Response.json({ error: { message: "Fleet disabled." } }, { status: 404 });
             if (url.pathname === "/api/fleet/connect")

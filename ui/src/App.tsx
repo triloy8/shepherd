@@ -8,6 +8,7 @@ import { initialDevice, selectionKeyFor, threadKey } from "./device";
 import { useFleet } from "./fleet";
 import type { ProviderDescriptor } from "../../shared/protocol/providers";
 import { createDraftStore, type ThreadDraft } from "./drafts";
+import { pendingHostOperation } from "./components/HostControls";
 import { ControlCentre } from "./components/ControlCentre";
 import { ConversationControls } from "./components/ConversationControls";
 import { ConversationMenu } from "./components/ConversationMenu";
@@ -340,6 +341,21 @@ function Workspace({ initial, failure, fleet, switchTo, draftFor }: {
       if (version === selectionVersion.current) setResuming(false);
     }
   }
+  // Host controls already handle restarts requested from this tab. For an
+  // external restart, resume only the same thread on a confirmed new instance.
+  useEffect(() => {
+    const previous = controller.lostInstance;
+    if (!selected || !previous || detaching || pendingHostOperation(deviceId)) return;
+    const version = selectionVersion.current;
+    const abort = new AbortController();
+    void api.host(abort.signal).then(status => {
+      if (abort.signal.aborted || version !== selectionVersion.current ||
+          !status.instanceId || status.instanceId === previous || pendingHostOperation(deviceId)) return;
+      void openThread(selected.threadId, deviceId, true);
+    }).catch(() => { /* Keep manual resume available if identity cannot be verified. */ });
+    return () => abort.abort();
+  }, [selected?.id, controller.lostInstance, deviceId, api, detaching]);
+
   const [providerRevision, retryProviders] = useState(0);
   const [providers, setProviders] = useState<ProviderDescriptor[]>([]);
   const [provider, setProvider] = useState("");

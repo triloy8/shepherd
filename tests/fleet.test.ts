@@ -357,7 +357,14 @@ test("headless node routes conversation, streams, steering, disappears and redis
     membership.set(seenByHub);
     network.set(seenByNode);
     await waitForNode();
-    await adapter.stop();
+    // A restart can arrive while a browser is still streaming through Fleet.
+    const active = await call(path + "/events");
+    const open = active.body!.getReader();
+    try {
+      expect(new TextDecoder().decode((await open.read()).value)).toContain(": connected");
+      await adapter.stop();
+      expect(adapter.url()).toBeNull();
+    } finally { await open.cancel().catch(() => {}); }
   } finally {
     await node?.stop();
     await adapter.stop();

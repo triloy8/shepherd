@@ -134,7 +134,10 @@ export function useFleet() {
             return;
           }
           if (isFleetUnavailable(error)) retryDiscovery();
-          else setRosterError(explainError(error));
+          else if (!(error instanceof ApiError) || error.status >= 500) {
+            unavailable.current = true;
+            setRosterError("Reconnecting to Shepherd…");
+          } else setRosterError(explainError(error));
         }
         timer = setTimeout(poll, 5000);
       }

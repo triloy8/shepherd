@@ -111,6 +111,17 @@ bun run service:logs
 
 After reboot, WSL shutdown or Android terminating the chroot, reopen your Linux shell and repeat `bun run service:run`. No login scripts or scheduled tasks are needed. While tmux runs, the supervisor restarts Shepherd after a deploy or crash. Repeated failures back off from two seconds to one minute. The log rotates at startup above 5 MiB and retains one previous file.
 
+Once a requested restart has drained active work, the runtime gives shutdown
+hooks and provider cleanup a shared four-second deadline. If a step hangs,
+the log names it and the runtime starts any remaining cleanup before exiting.
+The supervisor then starts a new process. This deadline leaves the normal
+30-minute work drain unchanged.
+
+An explicit `bun run service:stop` bypasses the work drain. The supervisor
+sends TERM and allows about seven seconds for cleanup before forcing its
+own unresponsive child to exit. Use a graceful restart for routine updates.
+Changes to the supervisor script take effect on the next service stop/start.
+
 Status reports the supervisor. Check `logs/shepherd.log` or `bun run service:logs`
 for the current role and check the dashboard for connected devices. Disconnected workers retry discovery. Dashboard commands are never queued offline. [Agent messages](web-teams.md#across-fleet-devices) have a separate durable queue. An interrupted agent turn may need to be resumed manually.
 

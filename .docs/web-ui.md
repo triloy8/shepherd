@@ -26,21 +26,49 @@ Closing search cancels outstanding requests and preserves your place in the side
 
 Open the bell to see worker decisions and updated conversations. A decision links to the
 worker inspector. Open the network button beside **New conversation** to browse swarms.
-The selector opens on **Active swarms** for running turns, background work and pending decisions.
+The selector opens on **Active swarms** for running turns, registered waits, background work and pending decisions.
 **Needs attention** narrows this to pending decisions. **History** lists inactive and closed teams
-by latest known turn or team update. Open a card to inspect the graph or list, including retired workers.
+by latest known turn or team update. Open a card to inspect the graph, list or communication history.
 Resuming work moves an open team back to Active automatically. Filtering never retires workers or closes teams.
 **All swarms** includes every root team across devices.
 Teams with the default name **Team** display their manager conversation title,
 including archived titles when available. Custom team names stay unchanged.
 If the title is unavailable, the project and a short team ID identify the team.
 
-From a conversation, open the three-dot menu and choose **View swarm** or **Start swarm**. The graph
-supports pan, pinch, zoom and fit. **List** shows the hierarchy and short assignment previews. Select a worker to read the full assignment. **Show retired** includes
-former workers. Inspecting worker history keeps the manager's draft separate.
+Open the three-dot menu and choose **View swarm** or **Start swarm**. A manager
+with workers also has a shortcut below the timeline showing worker and approval
+counts. **Communication** opens the communication view. Opening the workspace leaves the manager's draft intact.
+
+- **Graph** supports pan, pinch, zoom and fit. Solid links show delegation.
+  Toggle **Recent peer messages** to show dashed links between visible siblings.
+  Each pair gets one link regardless of direction or number of messages in the
+  latest 100 messages per group. Select a dashed line with a mouse, Enter or
+  Space to open that exchange. **Back to graph** restores the team scope.
+- **List → Hierarchy** shows the tree and short assignment previews.
+  **List → Assignments** groups tasks by manager. Select a worker to inspect
+  history or expand the latest visible submission or escalation to that manager.
+  The handoff can predate the current assignment. It records a worker's report,
+  without implying acceptance. These groups reflect actual teams. Shepherd
+  does not infer milestones from assignment text.
+- **Show retired** includes former workers and their graph links.
+
 Choose **New team** to select a manager. The inspector lets you respond to pending
 decisions, interrupt active work and retire idle workers. The manager handles
 delegation, redirection and sub-manager retirement. Check the roster for the outcome.
+
+**Communication** shows messages, pending decisions and waits by team.
+Choose a recent pair under **Exchange**. Use **Older messages** to move
+back 100 at a time. Follow a reply to the original request, then return
+with **Back**. Expand **Message details** to copy the relevant IDs.
+A delivered timestamp means the message reached a turn or inbox read.
+Acknowledgment confirms receipt only. A retired worker's history can remain
+visible. See [native communication](web-teams.md#native-communication-trial).
+
+**Direct links** in a conversation menu or worker inspector shows linked
+devices and repositories, invitation status and pending transfers. Select
+**View exchange** to read an active link. Use **Refresh** to update receipts
+and retry state. Neither view starts a turn or changes an inbox. A pending
+transfer does not establish that the peer is offline.
 
 ## Control Centre
 
@@ -340,3 +368,16 @@ the All, Active and Archived views. It refreshes after selected-turn activity, w
 the page regains focus/visibility, and every 30 seconds while visible. Refresh shows a
 busy indicator. Automatic refresh pauses after loading more conversations to avoid
 collapsing older pages; manual Refresh returns to the newest page and resumes it.
+
+## Logbook
+
+Open the conversation menu → **Logbook** to browse the mapped project's
+threads, filter by post kind or search text. Enter `>>42` or `board:demo:42`
+for a specific post. **Read post** shows its text and same-board backlinks.
+Select **Thread** to see replies. No running turn or team is needed.
+
+**Following** checks updates on demand. Open it from a post or thread for
+a thread filter, or from the thread list to observe the board. Optionally
+narrow by author and kind. **Mark shown as seen** clears displayed Observe
+references. **Unfollow** removes the subscription and its pending references.
+Worker inspection is read-only. See [agent delivery modes](project-board.md#follow-new-posts).

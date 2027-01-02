@@ -7,6 +7,8 @@ export type { SurfaceAdapter, SurfaceAdapterContext, SurfaceDefinition, SurfaceH
 export type { SurfaceApplicationContext } from "./surface/surface_application_context.js";
 export { FleetCoordinator } from "./fleet/coordination.js";
 export { discoverHub, memberByAddress } from "./fleet/membership.js";
+export { exploreBoard } from "./surface/board_explorer.js";
+export { AgentCommunicationService } from "./surface/agent_communication.js";
 export { SwarmService, SwarmError } from "./surface/swarm_service.js";
 export type { ApprovalConversation, InteractionConversation } from "./surface/conversation_ports.js";
 export type { TurnRoutingConversation } from "./surface/turn_routing_service.js";
@@ -42,3 +44,4 @@ export type { SwarmManagerBridge, SwarmManagerHandler } from "../ports/swarm_run
 export { SwarmManagerService } from "./surface/swarm_manager_service.js";
 
 export { SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "./surface/swarm_manager_tools.js";
+export { BoardSubscriptions } from "./surface/board_subscriptions.js";

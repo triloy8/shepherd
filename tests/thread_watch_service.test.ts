@@ -441,3 +441,50 @@ describe("ThreadWatchService", () => {
     }
   });
 });
+
+test("waiting sub-managers keep sibling completions batched until the real handoff", async () => {
+  const h = harness();
+  let waiting = true;
+  const settled: string[] = [];
+  h.service.swarmWaits = {
+    waiting: (_, group, child) => group === "swarm-1" && child === "child-1" && waiting,
+    settled: (owner, group) => settled.push(owner + "/" + group),
+  };
+  await h.call("watch_threads", { ...watchTwo, mode: "settled" });
+  h.emit("child-1", "turn.completed", { turnId: "yield" });
+  h.emit("child-2", "turn.completed", { turnId: "sibling" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(0);
+  h.emit("child-1", "turn.started", { turnId: "handoff" });
+  waiting = false;
+  h.emit("child-1", "turn.completed", { turnId: "handoff" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(1);
+  expect(JSON.stringify(h.accepted[0])).not.toContain('"yield"');
+  expect(settled).toEqual(["parent/swarm-1"]);
+});
+
+test("waiting does not hide a decision request or failure", async () => {
+  const h = harness();
+  h.service.swarmWaits = { waiting: () => true, settled() {} };
+  await h.call("watch_threads", { ...watchTwo, mode: "settled" });
+  h.emit("child-1", "approval.requested", { kind: "question" });
+  h.emit("child-1", "turn.failed", { message: "Failed" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(2);
+});
+
+test("restored idle watches retain pending waits when a sibling finishes", async () => {
+  const h = harness();
+  let asleep = true;
+  h.service.swarmWaits = { waiting: (_, __, child) => child === "child-1" && asleep, settled() {} };
+  await h.call("watch_threads", { ...watchTwo, mode: "settled" });
+  h.emit("child-2", "turn.completed", { turnId: "sibling" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(0);
+  asleep = false;
+  h.emit("child-1", "turn.started", { turnId: "resumed" });
+  h.emit("child-1", "turn.completed", { turnId: "resumed" });
+  await h.flush();
+  expect(h.accepted).toHaveLength(1);
+});

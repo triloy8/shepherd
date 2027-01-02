@@ -401,3 +401,65 @@ test("remote lifecycle requires local supervision, targets only the worker and n
     expect((await call("/api/limits/reset", {})).status).toBe(403);
   } finally { requests.close(); remote.close(); worker.api.dispose(); }
 });
+
+test("Fleet mail relays between nodes and the hub over real sockets, binding each source to its connection", async () => {
+  const desktop = machine("desktop", "100.65.0.4", "shepherd-desktop");
+  const machines = { phone, laptop, desktop };
+  const membership = (self: typeof phone) => watch(networkView({ ...status, Self: self, Peer: machines }));
+  const hubView = membership(phone);
+  const local = webHarness();
+  const hub = new FleetHub(hubView.source);
+  const server = createWebAdapter(local.context, { ...local.config, origins: [seenByHub.self.origin], port: 0 }, undefined, assets, { extension: hub });
+  type Frame = import("../server/ports/agent_mail.js").MailFrame;
+  const received: Frame[] = [];
+  let sendHub!: (frame: Frame) => void;
+  hub.bindMail({ connectMail: send => { sendHub = send; }, receiveMail: frame => received.push(frame) });
+  const nodes: ReturnType<typeof fleetNode>[] = [];
+  const wait = async (condition: () => boolean) => {
+    for (let i = 0; i < 80 && !condition(); i++) await Bun.sleep(20);
+    expect(condition()).toBe(true);
+  };
+  async function connect(self: typeof phone) {
+    const h = webHarness();
+    let socket!: WebSocket;
+    let send: ((frame: Frame) => void) | undefined;
+    const inbox: Frame[] = [];
+    const node = fleetNode(h.context, Object.assign(h.api, {
+      receiveMail: (frame: Frame) => inbox.push(frame),
+      connectMail: (fn: (frame: Frame) => void) => { send = fn; },
+    }), membership(self).source, false, () => {
+      socket = new WebSocket(server.url()!.replace("http:", "ws:") + "/api/fleet/connect", {
+        headers: { Host: "shepherd-host.example.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": self.TailscaleIPs[0]! },
+      });
+      return socket;
+    });
+    nodes.push(node);
+    await node.start();
+    await wait(() => !!send);
+    return { send: send!, socket, inbox };
+  }
+  try {
+    await server.start();
+    const a = await connect(laptop), b = await connect(desktop);
+    const frame: Frame = { source: "laptop", destination: "desktop", linkId: "link:" + crypto.randomUUID(),
+      id: crypto.randomUUID(), event: { kind: "accept" } };
+    a.socket.send("shepherd-mail-v1:" + JSON.stringify({ ...frame, source: "phone" }));
+    a.send(frame);
+    await wait(() => b.inbox.length > 0);
+    expect(b.inbox).toEqual([frame]);
+    expect(received).toEqual([]);
+    b.send({ ...frame, source: "desktop", destination: "phone" });
+    await wait(() => received.length === 1);
+    sendHub({ ...frame, source: "phone", destination: "laptop" });
+    await wait(() => a.inbox.length === 1);
+    expect(a.inbox[0]?.source).toBe("phone");
+    hubView.set(null);
+    sendHub({ ...frame, source: "phone", destination: "laptop" });
+    await Bun.sleep(30);
+    expect(a.inbox).toHaveLength(1);
+  } finally {
+    for (const node of nodes) await node.stop();
+    await server.stop();
+    local.api.dispose();
+  }
+}, 10000);

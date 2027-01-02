@@ -53,4 +53,5 @@ export { default as Workflow } from "lucide-react/dist/esm/icons/workflow.js";
 export { default as Wrench } from "lucide-react/dist/esm/icons/wrench.js";
 export { default as X } from "lucide-react/dist/esm/icons/x.js";
 export { default as Bell } from "lucide-react/dist/esm/icons/bell.js";
+export { default as MessagesSquare } from "lucide-react/dist/esm/icons/messages-square.js";
 export { default as MessageSquarePlus } from "lucide-react/dist/esm/icons/message-square-plus.js";

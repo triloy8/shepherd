@@ -187,8 +187,15 @@ test("team management is composed into web and not unrelated surfaces", async ()
     await h.host.start();
     expect(contexts.get("web")!.swarmManager).toBeDefined();
     expect(contexts.get("discord")!.swarmManager).toBeUndefined();
+    expect(contexts.get("discord")!.connectBoard).toBeUndefined();
+    const disconnectBoard = contexts.get("web")!.connectBoard!({
+      resolve: () => undefined,
+      search: async () => ({ posts: [], has_more: false, next_cursor: 0 }),
+      read: async () => { throw new Error("Unexpected read"); },
+    }, () => undefined);
     const disconnect = contexts.get("web")!.swarmManager!.connect(async () => ({ workers: [] }));
     expect(typeof disconnect).toBe("function");
     disconnect();
+    disconnectBoard();
   } finally { await h.host.stop(); }
 });

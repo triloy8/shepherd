@@ -51,6 +51,16 @@ export class SwarmManagerService {
     const result = await this.options.bridge.watch(params, group.id, active.map(({ m, i }) => ({ threadId: m.threadId, label: `${m.role === "manager" ? "manager" : "worker"}-${m.name.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 45) || "worker"}-${i + 1}` })));
     if (!result.success) throw new Error(result.contentItems.filter(c => c.type === "text").map(c => c.text).join(" "));
   }
+  async watchChildren(params: DynamicToolCallParams, group: SwarmGroup) {
+    await this.withManagerLock(params.threadId, async () => {
+      if (group.managerThreadId !== params.threadId || !this.options.managerConversation(params.threadId)) {
+        throw new Error("Only an active manager can wait for children.");
+      }
+      this.assertActive(params, group);
+      await this.watch(params, group);
+      this.assertActive(params, group);
+    });
+  }
   private assertActive(params: DynamicToolCallParams, group?: SwarmGroup) {
     if (!this.options.isAvailable() || (group && this.groups.read(group.id).lifecycle !== "active") || this.options.ingress.getThreadState(params.threadId).activeTurnId !== params.turnId) throw new Error("The manager turn ended or the swarm closed before this operation could continue.");
   }

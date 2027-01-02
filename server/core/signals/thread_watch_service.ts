@@ -172,6 +172,8 @@ export class ThreadWatchService {
   private changeSequence = 0;
   private disposed = false;
 
+  swarmWaits?: import("../../ports/swarm_runtime.js").SwarmWaitHooks;
+
   constructor(private readonly options: ThreadWatchServiceOptions) {
     this.capacity = options.capacity ?? DEFAULT_THREAD_WATCH_CAPACITY;
     this.groupCapacity = options.groupCapacity ?? DEFAULT_THREAD_WATCH_GROUP_CAPACITY;
@@ -440,6 +442,9 @@ export class ThreadWatchService {
       default:
         return;
     }
+    // A worker yielding for a reply or its own team hasn't finished the assignment.
+    // Keep siblings batched. Failures and decisions still bypass the batch.
+    if (watch.state === "completed" && this.isWaiting(watch)) return;
     this.signal(watch);
   }
 
@@ -468,8 +473,17 @@ export class ThreadWatchService {
     this.dispatchChanges(ownerThreadId, group, target, combined.slice(overflow), (pending?.omittedChanges ?? 0) + overflow);
   }
 
+  private isWaiting(watch: Watch): boolean {
+    try { return this.swarmWaits?.waiting(watch.ownerThreadId, watch.group, watch.threadId) ?? false; }
+    catch (error) {
+      // If the wait store is unavailable, preserve normal completion notices.
+      this.onError(error);
+      return false;
+    }
+  }
+
   private hasRunning(ownerThreadId: string, group: string): boolean {
-    return this.groupWatches(ownerThreadId, group).some((entry) => entry.state === "running");
+    return this.groupWatches(ownerThreadId, group).some((entry) => entry.state === "running" || ((entry.state === "completed" || entry.state === "watching") && this.isWaiting(entry)));
   }
 
   private flushIfSettled(ownerThreadId: string, group: string): void {
@@ -489,6 +503,9 @@ export class ThreadWatchService {
       if (this.disposed) return;
       const signal = this.buildSignal(ownerThreadId, group, target, enriched, omittedChanges);
       void this.options.dispatcher.accept(signal).then((result) => {
+        if ((result.type === "accepted" || result.type === "coalesced") && !this.hasRunning(ownerThreadId, group)) {
+          this.swarmWaits?.settled(ownerThreadId, group);
+        }
         if (result.type === "target-unavailable") {
           // Drop watches still bound to the unavailable delivery target.
           for (const entry of this.groupWatches(ownerThreadId, group)) if (entry.target === target) this.remove(entry);
@@ -496,7 +513,7 @@ export class ThreadWatchService {
         } else if (result.type === "saturated") {
           this.onError(new Error(`Signal queue is full; dropped a thread watch notice for group ${group}.`));
         }
-      }, this.onError);
+      }).catch(this.onError);
     };
     const needsSummary = readSummary && changes.some((c) => c.state === "completed" && c.turnId && c.summary === undefined);
     if (!needsSummary) {

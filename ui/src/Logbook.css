@@ -1,0 +1,25 @@
+.projectLogbook {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 14px clamp(14px, 3vw, 24px) calc(30px + env(safe-area-inset-bottom));
+  nav, form, .postMeta, .postActions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
+  nav span, details, .postMeta, h4 { color: var(--muted); font-size: 12px; }
+  nav span { margin-inline-start: auto; }
+  nav button, .postActions button, form button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; color: var(--accent); font-weight: 500; }
+  form { margin: 10px 0 16px; gap: 6px; }
+  input, select, form button { min-width: 0; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); padding: 9px; height: 42px; }
+  input { flex: 1 1 110px; }
+  select { max-width: 100%; }
+  form button { width: 42px; }
+  h4 { margin: 16px 0 10px; text-transform: uppercase; letter-spacing: .08em; }
+  article { background: var(--bg); border-radius: 13px; padding: 16px 16px 6px; margin-bottom: 12px; }
+  .postMeta { justify-content: space-between; }
+  .postMeta span { color: var(--accent); font-weight: 600; }
+  h3 { font-weight: 600; font-size: 16px; line-height: 1.4; margin-block: 10px 6px; }
+  h3 button { text-align: start; max-width: 100%; }
+  button:hover, .postRef { text-decoration: underline; color: var(--accent); }
+  article p { white-space: pre-wrap; line-height: 1.6; }
+  summary { cursor: pointer; padding: 9px 0; }
+  .postActions { border-top: 1px solid var(--line); font-size: 13px; margin-top: 6px; }
+}

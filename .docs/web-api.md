@@ -556,6 +556,48 @@ Conversation model discovery uses the attached session. Model/effort selection d
 
 Token input/output/total counts may be null. `last` and `total` token breakdowns may each be null; cumulative-only reports remain usable. Thread IDs exposed to clients are application identities, not native provider handles. Provider-local IDs are scoped at registration; approval IDs are scoped to their thread.
 
+### Swarm communication
+
+`GET /api/swarms/{groupId}` includes a `communication` snapshot alongside
+`group`, `manager` and `workers`. The web user can inspect the last 100 messages
+in append order and current waits for that team. The roster refreshes after
+a `swarm` event. A message carries sender and recipient conversation IDs,
+kind, delivery mode, body, request ID, creation time and optional reply and
+delivery information. A required receipt adds `acknowledgment: "required"`
+and, once confirmed, `acknowledgedAt`. An unfulfilled receipt can carry an
+`acknowledgmentUnavailable` reason when the route closes. A wait names the
+conversation and condition (`reply` or `acknowledgment` with a message ID,
+or `children`). See the
+[wire types](../shared/protocol/agent_communication.ts).
+
+Reading the snapshot leaves delivery receipts unchanged. Agent inbox reads
+and sends require the active conversation's native tools. Automatically
+started message turns use the `agent_message` source.
+
+### Read-only communication history
+
+`GET /api/swarms/{groupId}/messages` returns the latest 100 team messages in
+append order, current team waits and `teamContact` for current team eligibility.
+Retirement still restricts individual contact. Pass both `a` and `b` as thread
+IDs to restrict messages to a pair in either direction. A request carries a
+`replies` count across the full route. When earlier rows exist, pass the
+returned `before` message ID to fetch the preceding page. Use `request` with
+the original message ID to get the scoped request and a page of its replies.
+The root stays visible on older reply pages. IDs cannot select another route.
+
+`GET /api/conversations/{handle}/links` lists direct links for an open,
+eligible endpoint. A link includes peer address, repository, status, direction
+and optional queue information. The transfer describes the head of the queue
+and the total pending count. `retryAt` uses Unix milliseconds. Zero attempts
+means queued. The response omits queued frame contents.
+
+Pass `link` with the link ID for history. Only active links involving the
+selected endpoint allow this read. Missing or inaccessible links return 404.
+The same `before` and `request` parameters apply. Routes use `self` and `peer`
+relative to this handle, including when both hosts have the same provider
+thread ID. Only the selected conversation's waits are returned. This read
+does not collect messages, confirm receipt or resume a conversation.
+
 ### Worker actions
 
 The web surface accepts POST requests to `/api/swarms/{groupId}/worker-interrupt`,
@@ -566,3 +608,17 @@ and, for a question being answered, validated `answers`. Retirement requires
 an idle leaf worker with no unresolved requests or pending dispatch.
 These endpoints recheck membership under the manager lock. They do not grant
 ordinary conversation writes to hidden workers.
+
+## Project Logbook
+
+Under `/api/conversations/{id}/logbook`, GET lists threads by default.
+Pass `post` for a post with backlinks, `thread` for a discussion, or `q`
+and/or `kind` for a search. Use the returned `next` as `cursor` on the same
+query. The host resolves the project and strips unrelated backlinks.
+
+GET `/api/conversations/{id}/logbook/subscriptions` checks one page and
+returns subscriptions, pending IDs by mode and `more`. It can persist
+new matches without consuming them. POST JSON to the same route with
+`action` set to `observe` (optional numeric root `thread`, `author`, `kinds`),
+`seen` (inclusive `through` ID for Observe), or `remove` (subscription `id`).
+Managed workers allow GET only. These routes never publish or start turns.

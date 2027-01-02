@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // Local browser-test fixture. Never imported by production entrypoints.
 import { createWebChatAdapter } from "../../server/adapters/web/server.js";
-import { FileSwarmStore } from "../../server/storage/swarm_store.js";
+import { SqliteSwarmStore } from "../../server/storage/swarm_store.js";
 import { ConversationSignalExecutor } from "../../server/core/signals/conversation_signal_executor.js";
 import { SignalDispatcher } from "../../server/core/signals/signal_dispatcher.js";
 import { ThreadWatchService } from "../../server/core/signals/thread_watch_service.js";
@@ -26,7 +26,7 @@ if (swarmDirectory) h.context.swarmManager = {
 };
 const makeAdapter = () => {
   const config = { ...h.config, port: Number(process.env.UI_TEST_PORT ?? 8799), origins: [...h.config.origins, ...(process.env.UI_TEST_ORIGIN ? [process.env.UI_TEST_ORIGIN] : [])] };
-  return createWebChatAdapter(h.context, config, new FileSwarmStore(swarmDirectory));
+  return createWebChatAdapter(h.context, config, new SqliteSwarmStore(swarmDirectory));
 };
 Object.assign(h.application.conversation, { async readThread(threadId: string) { return { thread: { id: threadId } }; } });
 installWebSettings(h);

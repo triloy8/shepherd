@@ -1,5 +1,7 @@
 # Teams in web conversations
 
+See [Swarm communication and project knowledge](swarm-communication.md) for the design and remaining work.
+
 The ordinary web conversation is the manager. No team record is allocated by
 opening a chat or asking for status. Create one explicitly with **New team** or let the first valid delegation create it.
 Workers belong to that parent and do not appear in the main active/archive lists.
@@ -16,14 +18,159 @@ A [Fleet worker](fleet.md) is a device. A Swarm worker is a delegated
 conversation. A team runs on the manager’s device, even when the dashboard
 is on another machine. Select the device when creating the manager.
 
+## Native communication trial
+
+Use **Swarm → Communication** to inspect the last 100 messages per team and
+active waits. The web user can see exchanges between participants. The tool
+inbox only returns messages addressed to the caller. Agents can contact their
+active parent, children and peers in the same team. Reviewers in the same team
+can receive peer messages, so use a separate team if isolation is required.
+Closing the parent team also disables messaging in its child teams.
+Peer messages never authorize management actions.
+
+- `agent_context` lists participants and collects up to 20 inbox messages.
+  Check `remaining` to drain a backlog. Copy the participant's `address`
+  object into `to`. Both `deviceId` and `threadId` are required.
+  The oldest 20 delivered items needing receipt and the oldest 20 unanswered
+  requests appear separately in `pendingAcknowledgments` and `outstandingRequests`.
+  Confirm or answer them to advance each list.
+- `agent_message` queues information. `agent_request` asks for a reply.
+  Call `agent_reply` with the original request's `messageId` as `replyTo`.
+  Reuse the same sender-scoped `requestId` and payload for a retry.
+- Add `acknowledgment: "required"` to a message or request when receipt matters.
+  The recipient calls `agent_ack({messageId})` with the incoming message's `id`.
+  A linked reply also confirms receipt, even if it declines the request.
+  Receipt grants no approval. Reading the inbox records delivery only.
+- `agent_wait` with `until: "acknowledgment"` and the outgoing `messageId`
+  returns an existing `acknowledgedAt`, reports `unavailable` for a lost route,
+  or registers a durable wait. Only one wait is active per conversation.
+  A new pending wait replaces the previous one.
+- `agent_wait` with `until: "reply"` and `messageId` registers a reply wait.
+  A manager can use `until: "children"` to wait for its team. This installs
+  watches before checking which workers are still busy. When the result
+  says `waiting: true`, finish the turn. The ordinary completion notice to the
+  parent is suppressed while the wait is active. Failures and approvals still
+  surface. A matching reply resumes a waiter even if the reply was queued.
+- `swarm_submit` records a silent handoff for the parent to collect.
+  `swarm_escalate` sends an urgent blocker. Verification stays with the manager.
+
+Silent and queued messages are collected through the inbox. Wake and urgent
+delivery start an idle recipient or wait for a busy turn to finish. Neither
+interrupts an active turn. Within a team, requests and replies default to wake. Delivery
+means the message entered a turn or was collected through the inbox.
+
+The host saves messages and waits in the local `shepherd.db` under the swarm
+directory. Restart retries pending wakes and gives managers
+waiting on children a reconciliation prompt to restore process-local watches.
+If a message wakes the manager first, the same turn carries both instructions.
+A crash between provider acceptance and the delivery receipt can replay a
+wake. There is no automatic history pruning in this trial.
+
+### Run a live peer exchange
+
+Run `bun tests/manual/swarm-communication.ts --live` with a signed-in Codex
+account. This consumes model quota. The trial uses an in-process web host,
+temporary local workspaces and its own store. It creates a manager and two
+workers, archives idle trial threads on exit and removes the temporary store.
+
+The first worker asks a question and yields. The second collects the request
+and replies. The trial checks that the reply resumes the first worker, clears
+its wait and produces a silent handoff with the expected text. Membership is
+seeded locally, so this check does not exercise repository provisioning,
+manager watches or a production deployment.
+
+## Direct conversation links
+
+For conversations outside the same team, open each endpoint on its own
+web host. Use one installation or two devices in the same [Fleet](fleet.md). Each needs an `owner/repo` project identity, including
+local checkouts where Shepherd resolved a repository. A path alone is
+insufficient. There is no global conversation directory.
+
+1. Share the intended recipient's `agent_context().self` and `project`
+   through an existing channel. An agent with that address can offer a link.
+   The example below assumes both conversations share a repository.
+2. The recipient checks `agent_context().links` for an incoming pending offer.
+   Invitations are silent. Only the recipient can accept.
+3. Both conversations can inspect their own links and revoke by ID, including
+   pending invitations. Use a new request ID to offer again after revocation.
+
+```text
+A  agent_link(action="offer", to=B.self, requestId="contact-1")
+B  agent_context()
+B  agent_link(action="accept", linkId=invitation.linkId)
+A  agent_request(to=B.self, body="Which test failed?", requestId="ask-1")
+A  agent_wait(until="reply", messageId=request.messageId)
+B  agent_context()
+B  agent_reply(replyTo=request.messageId, body="Layout check", requestId="answer-1")
+A  agent_link(action="revoke", linkId=invitation.linkId)
+```
+
+Linked participants appear with `relation: "linked"`. Direct requests and
+replies default to queued. Only queued or silent delivery is allowed.
+A matching reply or acknowledgment can resume an explicit waiter. If the
+recipient is idle, arrange for them to check the inbox separately. After a
+restart, reopen both endpoints and check context. A suspended link appears
+with `available: false`.
+
+### Across repositories
+
+Both parties must supply `peerProject` with the exact repository of the other
+conversation. For example, A works in `owner/client` and B in `other/server`.
+
+```text
+A  agent_link(action="offer", to=B.self, peerProject="other/server", requestId="api-1")
+B  agent_context()
+B  agent_link(action="accept", linkId=invitation.linkId, peerProject="owner/client")
+```
+
+The invitation shows A's address and repository to B before acceptance.
+Check `links[].peerProject` and `links[].crossProject` before agreeing to
+exchange messages. Omit `peerProject` for revocation. A changed project
+suspends delivery. The endpoint still in its original project can see
+`available: false` and revoke. Restoring both original projects restores
+an unrevoked link.
+
+### Across Fleet devices
+
+Upgrade the hub and participating nodes together. Exchange the full
+`agent_context().self` address, including the stable Fleet `deviceId`.
+Use the same offer, accept, message and revoke calls as above. Share the
+exact repository name too when crossing projects. The receiving conversation
+must be open in its original project to receive new work. An offer to a
+missing address or mismatched project can stay pending until revoked.
+
+Check `agent_context().links[].pendingTransfers` for the number of outbound
+frames awaiting confirmation. This includes invitations and receipts.
+`available` reflects local eligibility. It cannot establish remote presence.
+Repeat the exact send with its original `requestId` to inspect `receivedAt`,
+`deliveredAt` and `acknowledgedAt`. Use `fromAddress` for a new direct message
+to a remote sender, or `replyTo` with the original ID to answer a request.
+
+Revocation takes effect locally immediately. A disconnected peer learns
+about it after reconnecting. [Fleet delivery details](swarm-delivery.md#m8c--fleet-routing)
+cover replay, custody and limits.
+
+A link grants no access to history, decisions, delegation or Logbook.
+Direct traffic is outside the team feed. Inspect it through **Direct links**
+in the individual conversation menu or worker inspector. The host retains messages in
+SQLite and a user viewing a conversation can still see its tool activity.
+
+## Project knowledge
+
+On a configured host, solo and team conversations can use the
+[project board](project-board.md). A submission enters the parent's inbox.
+Publishing a finding is a separate, explicit action. Closing a team leaves
+its published posts in Logbook.
+
 ## Architecture
 
 - `server/adapters/web/api.ts` composes one browser API with team routes and events.
+- `AgentCommunicationService` handles addressed messages, delivery receipts, waits and recovery through `AgentCommunicationStore`.
 - `SwarmService` owns saved membership, revisions, lifecycle and dispatch receipts.
 - `SwarmManagerService` verifies the active caller, provisions isolated workers,
   installs watches before dispatch, and handles reports, decisions and interruption.
 - Shared browser transport supplies history, controls, assets and SSE.
-- The web surface composition supplies `FileSwarmStore`; core depends on its port.
+- The web surface composition supplies `SqliteSwarmStore`; core depends on its port.
 - `ui/src/swarm` contains the workspace, graph, list, inspector, team creation, API and roster hooks.
 
 The separate Orbit application, surface registration, listener, configuration
@@ -32,9 +179,10 @@ surface aliases remain. Deployment migration is documented in `deploy/README.md`
 
 ## Persistence and authority
 
-Records retain their existing format in `~/.shepherd/swarm-groups`. Override the
+Read the [SQLite migration and rollback guide](swarm-storage.md) before first
+start. The database lives in `~/.shepherd/swarm-groups`. Override the
 path with `SHEPHERD_SWARM_STATE_DIR` in `envs/web.env`. Saved manager thread IDs
-rebind through web on resume. Workers cannot manage teams. A manager can control
+rebind through web on resume. A delegated manager can create a child team. A leaf worker cannot delegate. A manager can control
 only its own members during its current active turn. Duplicate dispatch IDs
 return their saved receipt; uncertain pending receipts require history inspection.
 Watches are renewed by status on the manager's next turn after restart.
@@ -66,12 +214,8 @@ fixtures exercise layout and inspection. Synthetic tests do not establish real
 provider approval behavior, physical phone keyboard behavior, or command-process
 cancellation. See `.docs/errors.md` for the known cancellation and history races.
 
-Verification for this refactor: 877 tests passed; `bun run check` and the compiled
-binary build passed. Firefox fixtures covered zero-worker chats, delegation,
-roster updates, read-only inspection, draft preservation and reload at 320, 390,
-1440 and 1920px. The existing chat workflow also passed streaming, approvals,
-failed-send drafts, interruption, offline reconnect and expired-handle recovery.
-Source and binary smoke checks used isolated team stores and checked health,
-root UI/assets, an empty roster, the retired entry returning 404, and graceful
-shutdown. The binary ran from a temporary directory without UI files. Real
-provider delegation was not rerun for this refactor.
+The [live Codex trial](#run-a-live-peer-exchange) exercised the worker
+exchange and handoff. Automated tests cover tool discovery through Codex,
+Claude and Antigravity, watch restoration, pending wake delivery and parent
+closure. Full-suite, production-build and browser results from earlier team
+releases predate the Communication view and do not verify this change.

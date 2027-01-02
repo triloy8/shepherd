@@ -1,28 +1,27 @@
 # Thread watches (experimental)
 
-A conversation can hand work to other Shepherd conversations and be woken when that
-work needs it. The agent tells Shepherd which conversations to watch. Shepherd then
-observes their turns itself and starts a new turn in the watching conversation when a
-watched turn ends or waits for a decision. The delegated agents do not report back,
-so one that crashes, is interrupted, or forgets still wakes its watcher.
+Shepherd observes conversation events and can wake a watching conversation
+on completion, failure or a decision request. Managers use this mechanism
+through [native swarm tools](web-teams.md#native-communication-trial).
+The optional generic tools below also support standalone workflows.
 
-The main use is the shared `swarm` skill in
-[`triloy8/shepherd-skills`](https://github.com/triloy8/shepherd-skills), which opens
-several agent conversations through the [web API](web-api.md), gives each a task, and
-watches them as one group.
+A managed child wait installs watches before checking for unfinished work.
+A worker yielding for a reply or its own children suppresses its ordinary
+completion notice. Sleeping workers keep the batch open even after watches
+are restored. Failures and decision requests still surface immediately.
 
 Watches reuse the [signal callback](volatile-webhook-signals.md) dispatcher and its
 per-conversation queue. They wait for the active turn to end and collect changes
 for the same group until delivery. They need no callback URL or webhook listener.
 
-## Enable
+## Enable the generic watch tools
 
 ```env
 SHEPHERD_THREAD_WATCH_ENABLED=true
 ```
 
 The setting belongs in `envs/common.env` or the process environment and is read at
-startup. It is off by default and independent of `SHEPHERD_SIGNAL_WEBHOOK_ENABLED`.
+startup. Managed swarm watches work independently of this setting. The flag is off by default and independent of `SHEPHERD_SIGNAL_WEBHOOK_ENABLED`.
 
 ## Tools
 
@@ -56,7 +55,7 @@ Each entry in `watching` and `agents` is
 | --- | --- | --- |
 | watch created on an idle thread | `watching` | no |
 | `turn.started` | `running` | no |
-| `turn.completed` | `completed` | yes |
+| `turn.completed` | `completed` | yes, unless the managed worker is waiting |
 | `turn.completed` with `interrupted` | `interrupted` | yes |
 | `turn.failed` once no turn is active | `failed`, with the message | yes |
 | `session.error` | `failed`, with the message | yes |
@@ -88,6 +87,8 @@ the notice in the transcript as a **Watched thread update** card.
   Watching the same conversation in two groups consumes two entries.
 - Watches are process-local. A restart or deploy clears them, along with the web
   handles of the watched conversations. Resume the conversations and watch them again.
+  For a persisted child wait, Shepherd prompts the manager to restore its
+  watches with `swarm_status`. The prompt can accompany a pending wake.
   A Claude conversation that never had a turn is not stored yet and cannot be resumed;
   open a new one instead.
 - Removing the watched conversation from its surface (closing its web handle)

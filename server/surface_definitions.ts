@@ -7,11 +7,11 @@ export function createSurfaceRegistry(fleet?: import("./ports/fleet.js").FleetDi
     [
       "web",
       async () => {
-        const [{ createWebSurface }, { FileSwarmStore }] = await Promise.all([
+        const [{ createWebSurface }, { SqliteSwarmStore }] = await Promise.all([
           import("./adapters/web/server.js"),
           import("./storage/swarm_store.js"),
         ]);
-        return createWebSurface((directory) => new FileSwarmStore(directory), fleet, supervised);
+        return createWebSurface((directory) => new SqliteSwarmStore(directory), fleet, supervised);
       },
     ],
     ["discord", () => import("./adapters/discord/bot.js").then((module) => module.discordSurface)],

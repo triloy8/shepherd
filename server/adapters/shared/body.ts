@@ -3,7 +3,7 @@ export class BodyTooLargeError extends Error {
   constructor(message: string, readonly maxBytes: number) { super(message); }
 }
 
-export async function readBoundedJson(request: Request, maxBodyBytes: number): Promise<unknown> {
+export async function readBoundedJson(request: Pick<Request, "headers" | "body">, maxBodyBytes: number): Promise<unknown> {
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
     const parsedLength = Number(declaredLength);

@@ -1,3 +1,4 @@
+import { SqliteSwarmStore } from "../server/storage/swarm_store.js";
 import { expect, test } from "bun:test";
 import { WebChatApi } from "../server/adapters/web/api.js";
 import type { SwarmGroup } from "../shared/protocol/swarm.js";
@@ -15,8 +16,10 @@ function group(managerThreadId: string, ...members: string[]): SwarmGroup {
 function fixture() {
   const h = webHarness();
   const groups: SwarmGroup[] = [];
+  const store = new SqliteSwarmStore(null);
   let reads = 0;
   const api = new WebChatApi(h.context, h.config, {
+    watches: store.watches, communication: store.communication, close: () => store.close(),
     list() { reads++; return structuredClone(groups); },
     read: id => groups.find(g => g.id === id) ?? null,
     save() { throw new Error("Unexpected write"); },
@@ -33,7 +36,7 @@ function fixture() {
     expect(reads - before).toBe(expectedReads);
     return (await response.json())[path].map((row: { threadId: string }) => row.threadId);
   }
-  return { h, api, request, groups, listing, dispose() { api.dispose(); h.api.dispose(); } };
+  return { h, api, request, groups, listing, dispose() { api.dispose(); store.close(); h.api.dispose(); } };
 }
 
 test("both listings read membership once, including retired workers, closed teams and nested managers", async () => {

@@ -10,7 +10,8 @@
       "DOM.Iterable"
     ],
     "types": [
-      "node"
+      "node",
+      "bun-types/sqlite"
     ],
     "skipLibCheck": true,
     "esModuleInterop": true,

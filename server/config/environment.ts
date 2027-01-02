@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 
-function parseEnvFile(contents: string): Record<string, string> {
+export function parseEnvFile(contents: string): Record<string, string> {
   const result: Record<string, string> = {};
   for (const rawLine of contents.split(/\r?\n/)) {
     const line = rawLine.trim();

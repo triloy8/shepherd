@@ -24,9 +24,9 @@ person who needed it?
 ### What shipped on the draft branch
 
 - Select a dashed peer edge or use **Communication → Exchange**. A manager
-  can open the swarm below chat and select **Communication**. The graph and picker
-  use the latest 100 messages per team. Contacts and historical traffic
-  have separate labels. The picker covers the current window.
+  can choose **View swarm** from the conversation menu, then **Communication**.
+  The graph and picker use the latest 100 messages per team. Contacts and
+  historical traffic have separate labels.
 - Read older pages by message ID. The server filters an exchange in both
   directions before applying the page limit. Open a request from any reply,
   even when the request predates the page. The original comes first,

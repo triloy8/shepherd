@@ -33,8 +33,9 @@ async page => {
     await view.waitFor();
     await page.keyboard.press('Escape');
     await view.waitFor({ state: 'hidden' });
-    if (await page.locator('.chat-scroll').getByRole('button', { name: /View worker activity|3 workers/ }).count())
-      throw Error('Redundant swarm card in chat');
+    const shortcuts = page.locator('.chat-scroll').getByRole('button', { name: /View worker activity|Swarm ·/ });
+    await page.locator('.chat-scroll').getByRole('button', { name: 'Swarm · 3 workers', exact: true }).waitFor();
+    if (await shortcuts.count() !== 1) throw Error('Expected one swarm shortcut in chat');
   }
   await checkMenu();
   if (detailReads) throw Error('Closed panel fetched worker observations for the count');

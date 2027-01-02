@@ -1,16 +1,8 @@
 # Swarm communication and project knowledge
 
-**Handoff · 2027-01-01.** [M6 storage](swarm-storage.md) and [M7 local receipts](swarm-delivery.md)
-are on the draft branch alongside [M8 local and Fleet links](web-teams.md#direct-conversation-links).
-[M9 communication inspection](web-ui.md) is available on the branch.
-The [two-device trial](swarm-trial.md#two-device-fleet-trial) verified receipts
-and revocation. The [recipient restart trial](swarm-trial.md#recipient-restart-during-delivery)
-verified replay after a lost confirmation. Rehearse migration before deployment.
-[M10](project-board.md) adds the Logbook explorer and
-on-demand subscriptions. The [M11 handoff trial](swarm-trial.md#m11-replacement-trial) supports deferring native tasks. The baseline is [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161)
-and [skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38).
-Both were drafts at handoff. Check the actual branch and running host before
-assuming a capability is deployed.
+See the [delivery status and next steps](swarm-roadmap.md) for the draft PRs,
+trial results and rollout sequence. The [Section F proposal](swarm-workspace-plan.md)
+covers the next interface experiment.
 
 Shepherd persists the minimum state needed to deliver messages, track
 commitments and resume work. Agents decide whom to consult, how to divide

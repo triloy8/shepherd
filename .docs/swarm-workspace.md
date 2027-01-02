@@ -5,6 +5,8 @@ M10 adds exploration and on-demand subscriptions to the [board adapter](project-
 M11 tested replacement handoffs. Native tasks remain deferred. Current operation does not require subscriptions,
 persistent tasks or a skill.
 
+For the next cross-device interface experiment see the [Section F proposal](swarm-workspace-plan.md).
+
 ## M9 Make coordination inspectable
 
 A user should be able to answer three questions without interrupting an
@@ -22,7 +24,7 @@ person who needed it?
 ### What shipped on the draft branch
 
 - Select a dashed peer edge or use **Communication → Exchange**. A manager
-  can also open **Messages & receipts** below chat. The graph and picker
+  can open the swarm below chat and select **Communication**. The graph and picker
   use the latest 100 messages per team. Contacts and historical traffic
   have separate labels. The picker covers the current window.
 - Read older pages by message ID. The server filters an exchange in both
@@ -51,8 +53,7 @@ verified recipient recovery over the wire. Still verify the UI with an offline r
 a hub restart and a pending decision. A queued transfer alone cannot
 distinguish an offline device from an unavailable project or conversation.
 A failed read shows its error. Direct history requires a fresh read to
-observe revocation. Knowledge references and structured task evidence
-remain in the following milestones.
+observe revocation. M10 adds knowledge references. M11 leaves structured task records deferred.
 
 ## M10 Expand Logbook access
 

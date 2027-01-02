@@ -63,9 +63,9 @@ tests.
 
 ## Swarm
 
-Use the [coordination roadmap](swarm-communication.md#implementation-roadmap)
-for upcoming work and acceptance criteria. The current [web teams workflow](web-teams.md)
-already supports retiring individual workers and inspecting their history.
+See the [swarm roadmap](swarm-roadmap.md) for delivery status, rollout checks
+and deferred decisions. The [workspace proposal](swarm-workspace-plan.md)
+describes the next cross-device interface experiment.
 
 ## Future 002 — Centralize provider configuration and reduce global CLI reliance
 

@@ -65,7 +65,9 @@ tests.
 
 See the [swarm roadmap](swarm-roadmap.md) for delivery status, rollout checks
 and deferred decisions. The [workspace proposal](swarm-workspace-plan.md)
-describes the next cross-device interface experiment.
+describes the next cross-device interface experiment. The [UI audit](web-workspace-audit.md)
+and [M5a plan](swarm-resources.md) connect the interface to quota awareness
+and optional, bounded continuation of long-running goals.
 
 ## Future 002 — Centralize provider configuration and reduce global CLI reliance
 

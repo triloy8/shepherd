@@ -1,6 +1,6 @@
 # Shepherd Swarms — where we stand
 
-**2027-01-02 · Draft branch snapshot.** Shepherd now provides native communication
+**2027-01-02 · Deployment and planning snapshot.** Shepherd now provides native communication
 infrastructure. Agents retain the freedom to organise their work. The trials
 support that division of responsibility, particularly the experiment where
 a small change in inbox guidance improved a handoff.
@@ -24,8 +24,9 @@ delegation, direct communication and project knowledge fit together.
 
 ## 2. What we’ve implemented
 
-Implementation status here refers to the draft branches. See section 6 for
-deployment status.
+The core release is deployed. The next tracks are [resource awareness and
+long-running goals](swarm-resources.md) and the [workspace audit](web-workspace-audit.md).
+See section 6 for installed revisions and outstanding PRs.
 
 ### M1 — Native communication
 
@@ -71,13 +72,13 @@ by default.
 
 ### M3 — Skills restructuring
 
-The [skills draft](https://github.com/triloy8/shepherd-skills/pull/38)
+The [skills update](https://github.com/triloy8/shepherd-skills/pull/38)
 simplifies Swarm. General collaboration strategies stay in Swarm. Experiment
 design and research strategies move into Research. Shepherd handles delivery
 and recovery. The skills explain when to check the inbox, acknowledge
 decisions, establish direct contact and leave evidence for a successor.
 
-The updated skills have yet to be merged and installed.
+Both hosts have the updated skills installed.
 
 ### M4 — Swarm interface
 
@@ -88,8 +89,8 @@ workers’ history.
 
 ### M5 — Resource management and permissions
 
-Deliberately deferred. M5a covers host resources and M5b covers broader
-permissions and isolation. Existing authorization checks remain in force.
+**M5a is active** and starts with provider quota awareness. M5b remains
+deferred for broader permissions and isolation. Existing authorization checks remain in force.
 Sections 4B and 4C describe the open questions.
 
 ### M6 — SQLite persistence
@@ -243,8 +244,8 @@ dispatch the wake again. **Universal exactly-once execution remains unproven.**
 - Decide expiration and retention rules for old messages, subscriptions and
   unreachable transfers. Preserve pending waits, replay protection and a
   visible reason when delivery becomes impossible.
-- Rehearse production migration and rollback on representative private copies
-  from both devices before upgrading either service.
+- Verify the next hub upgrade with an independent recovery route. Repeat the
+  private migration rehearsal for future storage changes.
 
 ### B. Resource awareness — M5a
 
@@ -252,11 +253,15 @@ The phone crash under memory pressure and recent provider quota consumption
 illustrate two different constraints. A laptop may have memory to spare
 while its provider has little usage remaining.
 
-**Expose information to agents before imposing hard limits.** If M5a is
-reopened, start with available RAM, system pressure, active agent counts,
-device capacity and provider usage windows where available. Mark unavailable
-or stale readings explicitly. Give managers enough context to suggest a
-better device for an assignment.
+**M5a is open.** Give an agent a read-only view of its provider’s shared
+allowance first. Then test a fixed goal that can checkpoint, end the turn,
+set a durable alarm and resume after a fresh quota check. An alarm wakes
+the host to check eligibility before any model turn begins. See the
+[M5a design and acceptance tests](swarm-resources.md).
+
+Add available RAM, system pressure and active turns where measurable.
+Mark stale or missing readings explicitly. Give managers enough context
+to suggest a better device for an assignment.
 
 Compare those signals with real failures before considering optional
 concurrency budgets. One agent can launch several build processes. Agent
@@ -340,23 +345,23 @@ build covers the current interface. This unified view remains future work.
 
 ### Phase 1 — Ship what we have
 
-**Immediate priority.** The following is a release plan. Deployment and
-merge still require approval.
-
-- [ ] Review [Shepherd #161](https://github.com/triloy8/shepherd/pull/161) and
-  [Skills #38](https://github.com/triloy8/shepherd-skills/pull/38) together.
+- [x] Review and merge [Shepherd #161](https://github.com/triloy8/shepherd/pull/161)
+  and [Skills #38](https://github.com/triloy8/shepherd-skills/pull/38).
 - [x] Complete the production UI build on the laptop.
-- [ ] Follow [Before first start](swarm-storage.md#before-first-start).
-  Rehearse migration on isolated private copies from phone and laptop with
-  writers stopped and live dispatch isolated. Compare group IDs, revisions,
-  retired workers, dispatches, waits and message counts without bodies.
-- [ ] Restore the untouched backup. Older binaries reject v6 and there is no
-  reverse importer. Identify any newer writes a rollback would lose.
-- [ ] Verify the existing service upgrade path, including pending wakes that
-  may resume on startup, Fleet reconnection and recovery after a failed start.
-- [ ] After approval, merge and coordinate the phone and laptop rollout.
-  Verify local and remote messaging, receipts, pending waits, links and UI.
-- [ ] Install and verify the updated skills separately. Record deployed revisions.
+- [x] Rehearse migration and restore private copies. The phone copy contained
+  45 teams, 192 members and 314 dispatches. The laptop had no legacy records.
+  See [storage recovery](swarm-storage.md) before considering a rollback.
+- [x] Upgrade both devices and install the skills. Verify the live hub database,
+  original teams, communication snapshot, 135 UI files and Fleet reconnection.
+- [ ] Verify a graceful upgrade with the restart fixes and repeat the live
+  request, acknowledgment, reply and wait checks on the deployed pair.
+
+**Incident.** During the first rollout the old hub stopped serving requests
+but shutdown did not complete. The recovery script timed out stopping the
+supervisor. A manual stop/start restored service. SQLite v6 integrity checks
+passed and all original team IDs were present. The exact blocking operation
+remains unknown. Plan the next upgrade with independent access to the hub.
+The running supervisor needs a full stop/start to load changes to its script.
 
 ### Phase 2 — Use it for real work
 
@@ -379,7 +384,9 @@ for independent review.
 That requires separate decisions about capacity reporting, cross-device
 delegation and worker placement. Cross-device communication works today.
 Automatic distribution of swarm workers across devices remains future work.
-M5a stays deferred until explicitly reopened.
+Start M5a alongside Phase 2 with read-only quota snapshots and a
+[Details link to Usage & limits](web-workspace-audit.md). Prototype pauses
+with fixtures while the durable wake path is tested separately.
 
 ### Phase 4 — Evolve from evidence
 
@@ -393,11 +400,11 @@ as guidance so agents can choose their own methods.
 
 | Component | Status at the snapshot |
 | --- | --- |
-| [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161) | Open draft with implementation and live trials. Implementation and test baseline at `7362a7c`. |
-| [Shepherd Skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38) | Open draft at `9796d7e`. Simplified skills and updated hygiene await installation. |
-| Production UI build | Complete for the existing interface |
-| Production deployment | Pending migration rehearsal, service verification and approval |
-| Existing phone and laptop services | Unchanged by this work |
+| [Shepherd PR #161](https://github.com/triloy8/shepherd/pull/161) | Merged. Phone hub and laptop running `bd8bcba`. |
+| [Skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38) | Merged. Installed at `0665096` on both hosts. |
+| [Restart reliability #162](https://github.com/triloy8/shepherd/pull/162) | Draft tested in isolation. Live upgrade pending. |
+| [Chat cleanup #163](https://github.com/triloy8/shepherd/pull/163) | Draft removes both redundant transcript shortcuts. |
+| [M5a](swarm-resources.md) and [Section F](swarm-workspace-plan.md) | Active design. Quota-aware pause and automatic continuation remain proposals. |
 
 Shepherd is approaching a general-purpose collaboration layer that works
 across providers, devices, hierarchies and methodologies. The opportunity

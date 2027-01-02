@@ -1,6 +1,6 @@
 # Swarm communication and project knowledge
 
-See the [delivery status and next steps](swarm-roadmap.md) for the draft PRs,
+See the [delivery status and next steps](swarm-roadmap.md) for the release,
 trial results and rollout sequence. The [Section F proposal](swarm-workspace-plan.md)
 covers the next interface experiment.
 
@@ -13,16 +13,16 @@ teach collaboration practices. Logbook preserves project knowledge.
 
 | Sequence | Outcome | Evidence required to move on |
 | --- | --- | --- |
-| [M6 · SQLite](swarm-storage.md) | Implemented on the branch. SQLite replaces file snapshots on each host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
-| [M7 · Delivery](swarm-delivery.md) | Implemented on the branch. Conversations use local addresses, optional acknowledgments and durable waits. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
+| [M6 · SQLite](swarm-storage.md) | Deployed. SQLite replaces file snapshots on each host. | Import and reopen representative fixtures without losing receipts, waits or authority boundaries. Demonstrate rollback. |
+| [M7 · Delivery](swarm-delivery.md) | Deployed. Conversations use local addresses, optional acknowledgments and durable waits. | Handle both arrival orders, duplicate sends, restart and refusal. Keep approval separate. |
 | [M8 · Routing](swarm-delivery.md#m8-extend-reach-in-stages) | Direct links work locally and through Fleet, with durable retries and explicit consent across repositories. | Test offline replay and revocation without widening access or duplicating inbox entries. |
-| [M9 · Workspace](swarm-workspace.md) | Implemented on the branch. Inspect requests, replies, decisions, receipts and pending transfers. | Trace a handoff on phone and desktop without waking agents. |
+| [M9 · Workspace](swarm-workspace.md) | Deployed. Inspect requests, replies, decisions, receipts and pending transfers. | Trace a handoff on phone and desktop without waking agents. |
 | [M10 · Knowledge](swarm-workspace.md#m10-expand-logbook-access) | Browse Logbook and opt into filtered updates. | Observe, Digest and Notify are available. Resolve wake policy before enabling automatic turns. |
 | [M11 · Optional tasks](swarm-workspace.md#m11-decide-whether-a-task-needs-its-own-identity) | Evaluate a work ID that survives reassignment. | Four scripted handoffs survived reopen. The [guided live trial](swarm-trial.md#laptop-results-2027-01-01) recovered both decisions. Revisit competing revisions of the same job. |
 
-M5a and M5b are separate policy tracks. Neither blocks local storage work.
-The interface remains the first presentation priority. Build it on observable
-delivery events so it can distinguish confirmed receipts from assumptions.
+Work on [M5a](swarm-resources.md) and [Section F](swarm-workspace-plan.md)
+together. Use observed quota and delivery data to distinguish a resource
+pause from a missing reply. M5b remains a separate policy decision.
 
 **For the next contributor.** Read the relevant milestone guide, the
 [current web behavior](web-teams.md) and [trial evidence](swarm-trial.md).
@@ -33,13 +33,13 @@ instructions in the relevant surface guide.
 
 ## Implementation boundaries
 
-The following describes M1, M2, M4 and M6 in the Shepherd draft. M3 guidance
+The following describes M1, M2, M4 and M6 in the deployed release. M3 guidance
 lives in the companion skills repository. See the [tool reference](web-teams.md#native-communication-trial),
 [Logbook configuration](project-board.md) and [workspace controls](web-ui.md).
 
-| Area | On the branch | Still open |
+| Area | In the release | Still open |
 | --- | --- | --- |
-| Persistence | M6 imports web team records, messages and waits into local SQLite. | Live rollout, retention policy and provider crash reconciliation. |
+| Persistence | M6 imports web team records, messages and waits into local SQLite. | Retention policy and provider crash reconciliation. |
 | Identity and reach | Device and conversation IDs across Fleet. Teams stay on their original host. | Isolation within a team, transfer expiry and the provider wake crash window. |
 | Visibility | The web user can inspect team messages. An agent's inbox contains only its own incoming messages. | A blinded review policy. Same-team peers can currently address the reviewer. |
 | Coordination | Acknowledgment, reply and child waits, silent submissions and urgent escalations. The manager verifies outcomes. | Durable tasks, acceptance decisions, artifact waits and reassignment. |
@@ -50,10 +50,15 @@ lives in the companion skills repository. See the [tool reference](web-teams.md#
 
 ## M5 policy proposal
 
-**M5a is deferred by request.** Existing trials used the laptop for heavy work.
+**M5a is active.** See [resource awareness and long-running goals](swarm-resources.md).
 M5b is deferred pending further evidence. Existing authority checks still apply.
 
 ### M5a — Host resource management
+
+Start with shared provider quota visibility. A conversation may eventually
+checkpoint a fixed goal, pause until a scheduled check and resume only
+after the host verifies allowance and authority. A quota pause must preserve
+existing message waits. Board subscriptions remain independent.
 
 The phone ran out of memory during parallel work. For now, run fewer agents
 on the phone and start heavy builds and tests on

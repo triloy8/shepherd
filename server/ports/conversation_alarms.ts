@@ -1,0 +1,28 @@
+export type AlarmRequest = {
+  threadId: string;
+  project: string;
+  provider: string;
+  requestId: string;
+  dueAt: number;
+  note: string | null;
+};
+
+export type Alarm = AlarmRequest & {
+  id: string;
+  nextCheck: number | null;
+  status: "pending" | "dispatching" | "fired" | "cancelled" | "review";
+  reason: string | null;
+  turnId: string | null;
+  failures: number;
+};
+
+export interface AlarmStore {
+  schedule(request: AlarmRequest, now: number): Alarm;
+  list(threadId: string): Alarm[];
+  cancel(threadId: string, id: string): Alarm;
+  cancelAll(threadId: string): void;
+  next(): Alarm | null;
+  defer(id: string, nextCheck: number, reason: string, failures: number): void;
+  claim(id: string, now: number): boolean;
+  finish(id: string, status: "review" | "fired", reason: string | null, turnId?: string | null): void;
+}

@@ -96,12 +96,13 @@ Sections 4B and 4C describe the open questions.
 
 Reliable coordination needs enough local state to recover after a restart.
 Each installation uses Bun’s integrated SQLite driver and a local
-`shepherd.db`. The current schema is **version 6**.
+`shepherd.db`. The alarm branch upgrades schema 6 to **version 7**.
 
 - Swarm membership, assignments and dispatch receipts
 - Messages, replies, acknowledgments and waits
 - Direct conversation links and pending cross-device transfers
 - Board subscriptions, cursors and pending references
+- [One-shot conversation alarms](web-teams.md#conversation-alarms) and dispatch receipts on the alarm branch
 
 The [storage guide](swarm-storage.md) describes migration from web team JSON.
 Provider histories remain separate and Logbook owns its posts. No external
@@ -350,7 +351,7 @@ merge still require approval.
   Rehearse migration on isolated private copies from phone and laptop with
   writers stopped and live dispatch isolated. Compare group IDs, revisions,
   retired workers, dispatches, waits and message counts without bodies.
-- [ ] Restore the untouched backup. Older binaries reject v6 and there is no
+- [ ] Restore the untouched backup. Older binaries reject v7 and there is no
   reverse importer. Identify any newer writes a rollback would lose.
 - [ ] Verify the existing service upgrade path, including pending wakes that
   may resume on startup, Fleet reconnection and recovery after a failed start.

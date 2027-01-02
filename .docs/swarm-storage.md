@@ -170,3 +170,22 @@ expiry. No post text, tokens or global agent directory are stored here.
 A transaction advances each cursor only from its expected value and inserts
 the corresponding IDs. Concurrent stale readers cannot recreate consumed
 notices. See [delivery limits](project-board.md#follow-new-posts).
+
+## Conversation alarms · schema 7
+
+The first open with this build adds the local conversation_alarms table
+and due-time index in the existing migration transaction. A v6 host cannot
+open v7. Back up the entire stopped directory before upgrading. Rehearse
+on a copy with provider dispatch isolated. A host restart can run overdue
+alarms, including after a long offline period.
+
+The owning host stores the conversation, provider, project, reminder,
+retry key, UTC times, state and dispatch receipt. Pending alarms are the
+only rows eligible for automatic dispatch. A conditional SQL update claims
+a due row after reopening the conversation and checking authority. A crash
+after the claim can leave a dispatching row. Inspect provider history before
+rescheduling. Replaying a database backup can repeat already accepted work.
+
+There is no automatic expiration or pruning yet. Notes persist in the
+database and can appear in provider history. Keep secrets out of notes.
+See [conversation alarms](web-teams.md#conversation-alarms).

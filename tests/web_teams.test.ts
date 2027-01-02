@@ -1521,3 +1521,19 @@ test("team history pages by append order, filters both directions and follows ol
     expect(h.store.communication.read()).toEqual(original);
   } finally { h.dispose(); }
 });
+
+test("a solo web conversation arms a one-shot wake without creating a team", async () => {
+  const h = harness(memoryStore(), true);
+  try {
+    const { threadId } = await (await h.request("/conversations", "POST", { project: "owner/repo" })).json();
+    h.active.set(threadId, "manager-turn");
+    const dueAt = new Date(Date.now() + 200).toISOString();
+    await h.manage(threadId, "agent_schedule", { dueAt, requestId: "solo" });
+    expect(await h.manage(threadId, "agent_schedules")).toMatchObject([{ status: "pending" }]);
+    h.active.set(threadId, null);
+    for (let i = 0; i < 100 && !h.active.get(threadId); i++) await Bun.sleep(10);
+    expect(h.store.alarms.list(threadId)[0]).toMatchObject({ status: "fired", turnId: "turn-1" });
+    expect(h.calls.filter(c => c === "submit:" + threadId)).toHaveLength(1);
+    expect(h.store.list()).toEqual([]);
+  } finally { h.dispose(); }
+});

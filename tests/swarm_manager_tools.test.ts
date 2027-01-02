@@ -11,6 +11,9 @@ import { codexToolResponse, codexToolSpecs } from "../server/providers/codex/too
 const turn = { threadId: "self", turnId: "active" };
 const message = { body: "Review", requestId: "operation" };
 const calls = {
+  agent_schedule: { dueAt: "2027-01-03T17:00:00Z", requestId: "once" },
+  agent_schedules: {},
+  agent_cancel_schedule: { id: "alarm" },
   agent_context: {},
   agent_link: { action: "accept" },
   agent_message: { to: { deviceId: "local", threadId: "other" }, ...message },
@@ -49,6 +52,7 @@ test("Codex exposes strict Shepherd communication schemas and preserves the orig
       properties.requestId = { type: "string" };
       properties.linkId = { type: "string" };
     }
+    if (tool === "agent_schedule") properties.note = { type: "string" };
     if (tool === "agent_wait") {
       properties.until = { type: "string", enum: ["reply", "acknowledgment", "children"] };
       properties.messageId = { type: "string" };

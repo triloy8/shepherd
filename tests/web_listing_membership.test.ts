@@ -19,7 +19,7 @@ function fixture() {
   const store = new SqliteSwarmStore(null);
   let reads = 0;
   const api = new WebChatApi(h.context, h.config, {
-    watches: store.watches, communication: store.communication, close: () => store.close(),
+    alarms: store.alarms, watches: store.watches, communication: store.communication, close: () => store.close(),
     list() { reads++; return structuredClone(groups); },
     read: id => groups.find(g => g.id === id) ?? null,
     save() { throw new Error("Unexpected write"); },

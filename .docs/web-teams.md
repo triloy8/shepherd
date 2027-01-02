@@ -79,6 +79,30 @@ its wait and produces a silent handoff with the expected text. Membership is
 seeded locally, so this check does not exercise repository provisioning,
 manager watches or a production deployment.
 
+## Conversation alarms
+
+On the alarm branch, an active web conversation can schedule its own
+one-shot model turn. Solo conversations, managers and workers use the same
+tools. No team or task record is needed.
+
+| Tool | Use |
+| --- | --- |
+| `agent_schedule({dueAt, requestId, note?})` | Choose a future UTC timestamp such as `2027-02-01T04:00:00Z`. Save the returned alarm ID. Reuse the request ID with identical input on retry. |
+| `agent_schedules({})` | Inspect this conversation's times, notes, reasons and receipts. |
+| `agent_cancel_schedule({id})` | Cancel a pending alarm. Check the returned status because a claimed turn cannot be recalled. |
+
+Scheduling returns immediately. End the turn if waiting. Incoming messages,
+manual turns and existing waits remain independent. Time-only alarms can
+consume allowance. They do not check provider quotas yet. Use them only
+within user authorization. A reminder grants no additional permission.
+
+The owning host checks overdue alarms after restart. Busy sessions and
+pending approvals delay a wake. Repeated open failures or changed authority
+require review. Starting a web archive attempt cancels pending alarms even
+if the archive later fails. A fired receipt records submission, not work
+completion. For dispatching or uncertain receipts, inspect history before
+trying again. See [schema 7](swarm-storage.md#conversation-alarms--schema-7).
+
 ## Direct conversation links
 
 For conversations outside the same team, open each endpoint on its own

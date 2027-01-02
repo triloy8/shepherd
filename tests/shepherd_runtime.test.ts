@@ -109,3 +109,17 @@ describe("ShepherdRuntime", () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 });
+
+test("restart reaches provider cleanup and exits once even if a surface never stops", async () => {
+  const calls: string[] = [];
+  const runtime = makeRuntime({ shutdownTimeoutMs: 40, restartDelayMs: 1,
+    exitProcess: code => calls.push("exit:" + code) });
+  runtime.registerShutdownHook(() => new Promise<void>(() => {}));
+  runtime.registerShutdownHook(() => { calls.push("next"); });
+  runtime.conversation.stopAll = async () => { calls.push("providers"); };
+  await runtime.lifecycle.restart({ announce: async () => {} });
+  for (let i = 0; i < 50 && !calls.includes("exit:0"); i++) await Bun.sleep(10);
+  expect(calls).toEqual(["next", "providers", "exit:0"]);
+  await runtime.shutdown();
+  expect(calls).toHaveLength(3);
+});

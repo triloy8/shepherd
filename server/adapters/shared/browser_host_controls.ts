@@ -16,7 +16,7 @@ function outcome(result: RuntimeLifecycleResult): string {
 
 /** Small bounded operation journal; the shared orchestrator owns lifecycle decisions. */
 export class WebHostControls {
-  private readonly instanceId = randomUUID();
+  readonly instanceId = randomUUID();
   private readonly startedAt = new Date().toISOString();
   private operation: WebHostOperation | null = null;
   private busy = false;

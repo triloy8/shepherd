@@ -11,6 +11,9 @@ const readPending = (key: string): Pending | null => {
   try { const value = JSON.parse(sessionStorage.getItem(key) ?? "null"); return typeof value?.instanceId === "string" && typeof value?.requestId === "string" ? value : null; } catch { return null; }
 };
 
+const operationKey = (id: string) => "shepherd.host-operation" + (id ? "." + id : "");
+export const pendingHostOperation = (id: string) => readPending(operationKey(id));
+
 export type ControlsProps = {
   devices: Device[]; current: string; onRecovered: (id: string) => Promise<void>;
   onOpen?: () => void; onClosed?: () => void;
@@ -52,7 +55,7 @@ function DeviceControls({ id, name, connected, open, sending, setSending, onReco
   onRecovered: ControlsProps["onRecovered"];
 }) {
   const [api] = useState(() => apiFor(id));
-  const key = "shepherd.host-operation" + (id ? "." + id : "");
+  const key = operationKey(id);
   const [status, setStatus] = useState<WebHostStatus | null>(null);
   const [pending, setPending] = useState<Pending | null>(() => readPending(key));
   const [confirmation, setConfirm] = useState<{ action: "restart" | "deploy" | "rollback"; instanceId: string; checkout?: string; commit?: string } | null>(null);

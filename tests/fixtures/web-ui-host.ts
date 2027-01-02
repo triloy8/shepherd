@@ -365,11 +365,15 @@ h.context.approvals.applyApprovalDecision = async (threadId, id, decision) => {
 let fixtureCheckout = "fixture-initial";
 let fixtureRunning = fixtureCheckout;
 let fixtureDeploying = false;
-const restartFixture = () => later(250, () => { void (async () => {
-  await adapter.stop(); fixtureRunning = fixtureCheckout;
-  adapter = makeAdapter();
-  await adapter.start();
-})(); });
+function restartFixture() {
+  h.context.isQuiescing = () => true;
+  later(1500, () => { void (async () => {
+    await adapter.stop(); fixtureRunning = fixtureCheckout;
+    h.context.isQuiescing = () => false;
+    adapter = makeAdapter();
+    await adapter.start();
+  })(); });
+}
 h.application.runtimeLifecycle = {
   async runningCommit() { return fixtureRunning; },
   async deploymentStatus() { return { deployedCommit: fixtureCheckout, matchingRemoteRefs: ["origin/main"], deploymentInProgress: fixtureDeploying }; },

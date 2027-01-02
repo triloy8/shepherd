@@ -26,6 +26,7 @@ export function useConversation(conversation: SurfaceConversation | null) {
   const [busy, setBusy] = useState(false);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [lostInstance, setLostInstance] = useState<string>();
   const [stateId, setStateId] = useState(conversation?.id);
   const refreshRef = useRef<() => Promise<boolean>>(async () => false);
   const replaceRef = useRef(refreshRef.current);
@@ -56,6 +57,7 @@ export function useConversation(conversation: SurfaceConversation | null) {
   useEffect(() => {
     setSyncError(null);
     actionEpoch.current++;
+    setLostInstance(undefined);
     setStateId(conversation?.id);
     historyEpoch.current++; historyRevision.current = null;
     setChat(emptyChat()); setCapabilities(null); setModelCapabilities(null); setApprovals([]); setError(null); setHistoryCursor(null);
@@ -80,9 +82,11 @@ export function useConversation(conversation: SurfaceConversation | null) {
     window.addEventListener("online", online);
     document.addEventListener("visibilitychange", visible);
     let turnRevision = 0;
+    let instance: string | undefined;
     const missing = (error: unknown) => {
       if (!current()) return false;
       if (error instanceof ApiError && error.code === "conversation_not_found") {
+        setLostInstance(instance);
         setConnection("detached"); setError(explainError(error)); olderRequest.current?.abort(); abort.abort(); return true;
       }
       return false;
@@ -91,8 +95,9 @@ export function useConversation(conversation: SurfaceConversation | null) {
       const revision = turnRevision;
       const epoch = historyEpoch.current;
       const valid = () => current() && !signal.aborted;
-      const stateRequest = api.state(id, signal).then(({ state }) => {
+      const stateRequest = api.state(id, signal).then(({ state, hostInstanceId }) => {
         if (!valid()) return;
+        instance = hostInstanceId;
         setCapabilities(state.capabilities ?? null);
         if (revision === turnRevision) setChat(chat => valid() && revision === turnRevision && chat.activeTurnId !== state.activeTurnId
           ? { ...chat, activeTurnId: state.activeTurnId } : chat);
@@ -242,7 +247,7 @@ export function useConversation(conversation: SurfaceConversation | null) {
   // Selection renders before effect cleanup/reset; never show the previous
   // conversation's messages or enabled controls under the new chat's title.
   const selected = stateId === conversation?.id;
-  return { capabilities: selected ? capabilities : null, modelCapabilities: selected && capabilities?.modelCatalog ? (chat.activeTurnId ? modelCapabilities?.current : modelCapabilities?.next) ?? null : null, chat: selected ? chat : emptyChat(), approvals: selected ? approvals : [], connection: selected ? connection : "connecting" as Connection,
+  return { lostInstance: selected ? lostInstance : undefined, capabilities: selected ? capabilities : null, modelCapabilities: selected && capabilities?.modelCatalog ? (chat.activeTurnId ? modelCapabilities?.current : modelCapabilities?.next) ?? null : null, chat: selected ? chat : emptyChat(), approvals: selected ? approvals : [], connection: selected ? connection : "connecting" as Connection,
     error: selected ? error ?? syncError ?? olderError : null, busy: selected && busy, historyCursor: selected ? historyCursor : null, loadingHistory: selected && loadingHistory, send, loadOlder,
     interrupt: () => action((id) => api.interrupt(id)),
     decide: (approvalId: string, decision: string, answers?: UserQuestionAnswers, reason?: string) => action((id) => api.decide(id, approvalId, decision, answers, reason)),

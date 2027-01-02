@@ -13,7 +13,7 @@ export type WebApprovalRequest = ApprovalDecisionRequest;
 export type WebOkResponse = { ok: true };
 export type WebHealthResponse = WebOkResponse;
 export type WebMessageResponse = { type: "submit" | "steer"; threadId: string; turnId: string | null };
-export type WebConversationState = SurfaceConversation & { state: GetThreadStateResponse };
+export type WebConversationState = SurfaceConversation & { hostInstanceId?: string; state: GetThreadStateResponse };
 export type ConversationActivity = {
   activity?: "running" | "waiting" | "review" | "background" | "failed";
   workers?: number;

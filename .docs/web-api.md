@@ -116,7 +116,7 @@ protocol files. Error responses are `{ "error": { "code": "...", "message": "...
 | GET | `/threads?cursor=...&limit=20&archived=false` | Stored thread summaries and pagination cursors; archived defaults to false |
 | GET | `/conversations` | `{ conversations: [{ id, threadId, project, provider?, name?, activity? }] }` with optional `review`, `waiting`, `failed`, `running` or `background` activity and team counts |
 | POST | `/conversations` | `{ project, provider? }` creates a thread (provider defaults to the configured default provider); `{ threadId }` resumes its saved workspace/provider; 201 with `{ id, threadId, project }` |
-| GET | `/conversations/:id` | Handle summary plus `state` with active-turn/session state |
+| GET | `/conversations/:id` | Handle summary, `hostInstanceId` matching the owning host’s `/host` instance ID, and `state` with active-turn/session state |
 | DELETE | `/conversations/:id` | Detaches the handle and closes streams; `{ ok: true }` |
 | POST | `/conversations/:id/rename` | `{ name }`; rename through shared controls, `{ ok: true }` |
 | POST | `/conversations/:id/archive` | `{}`; archive and detach the web handle, `{ ok: true }` |

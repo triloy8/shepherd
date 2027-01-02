@@ -14,6 +14,16 @@ stop() {
   trap - TERM INT HUP
   if [[ -n "$child" ]]; then
     kill -TERM "$child" 2>/dev/null || true
+    # Bound an explicit service stop even if the child cannot run its timers.
+    # Stay below manage.sh's ten-second timeout. Never target a process group.
+    for ((i=0; i<35; i++)); do
+      kill -0 "$child" 2>/dev/null || break
+      sleep 0.2 9>&-
+    done
+    if kill -0 "$child" 2>/dev/null && grep -qx "PPid:[[:space:]]*$$" "/proc/$child/status"; then
+      printf '%s Shepherd child %s ignored TERM. Sending KILL.\n' "$(date -Is)" "$child" >> "$log"
+      kill -KILL "$child" 2>/dev/null || true
+    fi
     wait "$child" || true
   fi
   exit 0

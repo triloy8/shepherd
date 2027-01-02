@@ -114,3 +114,32 @@ exec /bin/sleep 30
     await rm(dir, { recursive: true, force: true });
   }
 }, 15000);
+
+test.skipIf(process.platform !== "linux")("explicit stop reaps an unresponsive child and releases the service lock", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "shepherd-stuck-"));
+  const env = { ...process.env, PATH: dir + ":" + process.env.PATH, XDG_STATE_HOME: dir, SHEPHERD_LOG_DIR: dir };
+  await writeFile(join(dir, "bun"), `#!/bin/bash
+trap '' TERM
+echo $$ > "$XDG_STATE_HOME/child"
+exec /bin/sleep 15
+`, { mode: 0o700 });
+  await writeFile(join(dir, "sleep"), "#!/bin/bash\nexit 0\n", { mode: 0o700 });
+  const worker = Bun.spawn(["bash", join(root, "deploy/service/supervisor.sh")], { env });
+  try {
+    let child = 0;
+    for (let i = 0; i < 80 && !child; i++) {
+      await Bun.sleep(20);
+      child = Number(await readFile(join(dir, "child"), "utf8").catch(() => ""));
+    }
+    expect(child).toBeGreaterThan(1);
+    worker.kill("SIGTERM");
+    expect(await Promise.race([worker.exited, Bun.sleep(3000).then(() => "stuck")])).toBe(0);
+    expect(() => process.kill(child, 0)).toThrow();
+    expect(await readFile(join(dir, "shepherd.log"), "utf8")).toContain("ignored TERM");
+    expect(await Bun.file(join(dir, "shepherd-service/supervisor.pid")).exists()).toBe(false);
+  } finally {
+    if (worker.exitCode === null) worker.kill();
+    await worker.exited;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

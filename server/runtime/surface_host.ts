@@ -58,7 +58,7 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
   };
   let signals: HostSignals | undefined;
   // Stop ingress before adapters, then ShepherdRuntime stops conversations.
-  shepherd.registerShutdownHook(async () => { await signals?.stop(); });
+  shepherd.registerShutdownHook(async () => { await signals?.stop(); }, "signal server");
 
   async function start() {
     try {
@@ -109,7 +109,7 @@ export function createSurfaceHost(options: SurfaceHostOptions) {
         shepherd.registerShutdownHook(async () => {
           try { await adapter.stop(); }
           finally { report(prepared.id, { state: "stopped" }); }
-        });
+        }, prepared.id + " surface");
         await adapter.start();
         if (shepherd.isQuiescing()) throw new Error("Shepherd stopped during surface startup.");
         if (health.get(prepared.id)?.state === "starting") report(prepared.id, { state: "ready" });

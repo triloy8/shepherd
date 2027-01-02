@@ -332,6 +332,16 @@ retained for manual recovery. Check running/checkout commits to verify a deploym
 restart alone does not establish success. Detailed operation logs are not persisted
 across host restarts; full output remains in host logs.
 
+If another tab or operator restarts the host, a missing conversation handle
+triggers an identity check. A changed host instance lets the tab resume that
+thread on the same device. If the identity is unchanged or unavailable,
+use **Resume conversation**. Recovery never resends a message or approval.
+
+Opening the dashboard while the listener is shutting down shows a reconnect
+page. It checks health every three seconds and reloads after a successful
+response. If the listener is already offline when you first open the URL,
+the browser may show its own error page. Retry once the service returns.
+
 Existing tabs reconnect without a full page reload. Reload the page when you want
 to load newly deployed web UI assets; in-memory unsent drafts do not survive a page
 reload.

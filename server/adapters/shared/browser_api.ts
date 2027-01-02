@@ -296,7 +296,7 @@ export class WebSurfaceApi {
       const threadId = entry.threadId;
       const action = match[2];
       if (match[3] && action !== "approvals" && action !== "images") return fail(404, "not_found", "Route not found.");
-      if (!action && request.method === "GET") return json(200, { ...this.summary(entry), state: this.context.ingress.getThreadState(threadId) });
+      if (!action && request.method === "GET") return json(200, { ...this.summary(entry), hostInstanceId: this.host.instanceId, state: this.context.ingress.getThreadState(threadId) });
       if (!action && request.method === "DELETE") {
         await this.mutate(entry, async () => {
           const { id: _id, ...summary } = this.summary(entry);

@@ -35,9 +35,9 @@ Teams with the default name **Team** display their manager conversation title,
 including archived titles when available. Custom team names stay unchanged.
 If the title is unavailable, the project and a short team ID identify the team.
 
-Open the three-dot menu and choose **View swarm** or **Start swarm**. A manager
-with workers also has a shortcut below the timeline showing worker and approval
-counts. **Communication** opens the communication view. Opening the workspace leaves the manager's draft intact.
+Open the three-dot menu and choose **View swarm** or **Start swarm**.
+Select **Communication** inside the swarm to inspect messages and receipts.
+Opening the workspace leaves the manager's draft intact.
 
 - **Graph** supports pan, pinch, zoom and fit. Solid links show delegation.
   Toggle **Recent peer messages** to show dashed links between visible siblings.

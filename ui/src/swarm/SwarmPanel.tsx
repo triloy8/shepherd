@@ -36,7 +36,6 @@ type Selection = { key: string; id?: string; conversation: SurfaceConversation }
 type WorkspaceProps = {
   manager?: string | null;
   workerId?: string;
-  communication?: boolean;
   devices?: Device[];
   rows?: ConversationRow[];
   close: () => void;
@@ -47,11 +46,11 @@ const labels = { active: "Active swarms", attention: "Needs attention", history:
 type View = keyof typeof labels;
 const filters = Object.keys(labels) as View[];
 
-export function SwarmWorkspace({ manager = null, workerId, communication, devices, rows = [], openManager, close }: WorkspaceProps) {
+export function SwarmWorkspace({ manager = null, workerId, devices, rows = [], openManager, close }: WorkspaceProps) {
   const local = useApi();
   const sources = useDeviceRosters(manager === null ? devices : devices?.filter(d => d.id === local.deviceId));
   const [scope, focus] = useState("");
-  const [layout, setLayout] = useState<"graph" | "list" | "communication">(communication ? "communication" : "graph");
+  const [layout, setLayout] = useState<"graph" | "list" | "communication">("graph");
   const [exchange, inspect] = useState<Exchange>();
   const [view, setView] = useState<View>("active");
   const [showRetired, setShowRetired] = useState(false);

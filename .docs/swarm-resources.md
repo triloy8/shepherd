@@ -1,7 +1,9 @@
 # M5a · Resource awareness and conversation alarms
 
-**Active design · 2027-01-02.** Start with read-only information. Durable
-alarms and their controls are proposed follow-ups. See the [roadmap](swarm-roadmap.md)
+**Draft implementations · 2027-01-02.** [PR #165](https://github.com/triloy8/shepherd/pull/165)
+exposes local resource snapshots. [PR #166](https://github.com/triloy8/shepherd/pull/166)
+implements one-shot alarms and optional allowance checks through schema 8.
+Neither PR is deployed. Human-facing controls are next. See the [roadmap](swarm-roadmap.md)
 and [interface audit](web-workspace-audit.md).
 
 Agents decide how to use their allowance, organise work and leave context.
@@ -38,9 +40,9 @@ to running work. Memory utilisation alone cannot establish memory pressure.
 Later compare Fleet snapshots with explicit device, scope and sample age.
 Remote placement, process limits and scheduling workers are separate decisions.
 
-## Next slice · one-shot alarms
+## One-shot alarms and optional allowance checks
 
-| Proposed tool | Behaviour |
+| Tool | Behaviour |
 | --- | --- |
 | `agent_schedule` | Set a future time for this conversation with an optional free-form note and optional minimum remaining allowance. Retry with the same request ID to recover the receipt. |
 | `agent_schedules` | Inspect this conversation's alarms, due times, conditions, next checks and outcomes. |
@@ -68,6 +70,13 @@ Recover due rows on startup. A sleeping or offline device checks after return.
   or flag for review. Avoid blind replay. Cancellation after dispatch cannot
   undo a running turn. Make the race outcome visible.
 
+The draft uses `minRemainingPercent` from 1 to 100. Omitting it skips quota
+checks. A fresh provider report must confirm ordinary usage and enough
+remaining allowance in every reported window. Separate model pools can
+therefore delay each other. Recheck at the latest blocking reset or after
+1, 2, 4 and 8 minutes without a usable reset. Five blocked checks trigger
+review. These defaults are open to revision after live trials.
+
 ## Acceptance and decisions
 
 1. Test caller isolation, shared concurrent reads, stale and partial reports,
@@ -79,7 +88,7 @@ Recover due rows on startup. A sleeping or offline device checks after return.
 3. Add Scheduled wakes to Details and [workspace fixtures](swarm-workspace-plan.md).
    Show who can cancel, the next check and why a paid turn might start.
    Keep the chat uncluttered. Test a user intervening before the due time.
-4. Before enabling wakes, settle opt-in controls, retry bounds, retention and
+4. Before deployment, review opt-in controls, retry bounds, retention and
    handling multiple due alarms. Trial one consenting conversation first.
    Keep collaboration advice in skills. Revisit M11 only with evidence of a
    coordination failure that needs independent task identity.

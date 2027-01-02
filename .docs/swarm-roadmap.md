@@ -404,7 +404,7 @@ as guidance so agents can choose their own methods.
 | [Skills PR #38](https://github.com/triloy8/shepherd-skills/pull/38) | Merged. Installed at `0665096` on both hosts. |
 | [Restart reliability #162](https://github.com/triloy8/shepherd/pull/162) | Draft tested in isolation. Live upgrade pending. |
 | [Chat cleanup #163](https://github.com/triloy8/shepherd/pull/163) | Draft removes both redundant transcript shortcuts. |
-| [M5a](swarm-resources.md) and [Section F](swarm-workspace-plan.md) | Active design. Conversation alarms and conditional checks remain proposals. |
+| [M5a](swarm-resources.md) and [Section F](swarm-workspace-plan.md) | Resource snapshots and conditional alarms are in draft PRs #165 and #166. Human controls are next. |
 
 Shepherd is approaching a general-purpose collaboration layer that works
 across providers, devices, hierarchies and methodologies. The opportunity

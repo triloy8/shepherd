@@ -97,12 +97,15 @@ Sections 4B and 4C describe the open questions.
 
 Reliable coordination needs enough local state to recover after a restart.
 Each installation uses Bun’s integrated SQLite driver and a local
-`shepherd.db`. The current schema is **version 6**.
+`shepherd.db`. The alarm branch upgrades schema 6 to **version 8**.
+Older binaries cannot open v8. Keep a verified pre-upgrade backup and
+reconcile new dispatches before any rollback.
 
 - Swarm membership, assignments and dispatch receipts
 - Messages, replies, acknowledgments and waits
 - Direct conversation links and pending cross-device transfers
 - Board subscriptions, cursors and pending references
+- [One-shot conversation alarms](web-teams.md#conversation-alarms) and dispatch receipts on the alarm branch
 
 The [storage guide](swarm-storage.md) describes migration from web team JSON.
 Provider histories remain separate and Logbook owns its posts. No external

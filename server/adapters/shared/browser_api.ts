@@ -105,6 +105,7 @@ export class WebSurfaceApi {
       visible?: (threadId: string) => boolean;
       teams?: () => SwarmGroup[];
       hiddenThreadIds?: (teams?: SwarmGroup[]) => ReadonlySet<string>;
+      beforeArchive?: (threadId: string) => void;
       mutationAllowed?: (threadId: string) => boolean;
       maxConversations?: number;
       route?: (request: Request, api: WebSurfaceApi) => Promise<Response | null>;
@@ -314,6 +315,7 @@ export class WebSurfaceApi {
             throw new WebRequestError(409, "conversation_active", "Stop the current turn and resolve pending approvals before archiving or forking.");
           }
           if (action === "fork") return json(201, await this.create(entry.project, undefined, threadId, entry.id));
+          if (action === "archive") this.options.beforeArchive?.(threadId);
           await webControl(this.application, action === "rename"
             ? { type: "thread.rename", surfaceId: entry.id, name }
             : { type: "thread.archive", surfaceId: entry.id });
@@ -553,6 +555,9 @@ export class WebSurfaceApi {
       return this.summary(entry);
     } catch (error) { this.remove(entry); throw error; }
     finally { if (threadId) this.resuming.delete(threadId); }
+  }
+  isMutating(threadId: string) {
+    return [...this.entries.values()].some(entry => entry.threadId === threadId && entry.busy);
   }
   private async mutate<T>(entry: Entry, operation: () => Promise<T>, internal = false): Promise<T> {
     this.available();

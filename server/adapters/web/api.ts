@@ -3,7 +3,7 @@ import type { ProjectBoard } from "../../ports/project_board.js";
 import type { SurfaceAdapterContext } from "../../core/surface_api.js";
 import { randomUUID } from "node:crypto";
 import { toTextUserInput } from "../../../shared/protocol/user_input.js";
-import { BoardSubscriptions, exploreBoard, AgentCommunicationService, findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "../../core/surface_api.js";
+import { ConversationAlarms, BoardSubscriptions, exploreBoard, AgentCommunicationService, findThreadTurn, SwarmService, SwarmError, SwarmManagerService, SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "../../core/surface_api.js";
 import type { SwarmStore } from "../../ports/swarm_store.js";
 import type { SwarmDispatchObservation, SwarmGroup, SwarmMember, SwarmMemberRole, SwarmObservation, SwarmSnapshot, SwarmEventData } from "../../../shared/protocol/swarm.js";
 import type { SurfaceConversation } from "../../../shared/protocol/conversation.js";
@@ -51,6 +51,7 @@ export class WebChatApi {
   private readonly dispatchHistory = new Map<string, { turnId: string; expiresAt: number; read: Promise<DispatchHistory | null> }>();
   private readonly communication: AgentCommunicationService;
   private disposed = false;
+  private readonly alarms: ConversationAlarms;
   private readonly manager: SwarmManagerService;
   private readonly subscriptions?: BoardSubscriptions;
   private readonly unregisterBoard?: () => void;
@@ -62,6 +63,7 @@ export class WebChatApi {
     this.browser = new WebSurfaceApi(context, config, {
       maxConversations: 96,
       instructions: threadId => this.instructionsFor(threadId),
+      beforeArchive: id => store.alarms.cancelAll(id),
       mutationAllowed: threadId => !this.isManagedChild(threadId),
       hiddenThreadIds: groups => this.reconcileReservations(groups),
       teams: () => this.groups.list(),
@@ -117,6 +119,21 @@ export class WebChatApi {
       observe: threadId => this.observe(threadId), snapshot: group => this.snapshot(group),
       onChange: groupId => this.feed.publish("swarm", { groupId }),
     });
+    this.alarms = new ConversationAlarms({
+      store: store.alarms,
+      readAllowance: provider => this.browser.application.conversation.readAccount(provider, true),
+      stopping: () => this.stopping(),
+      open: async id => { await this.open(id); },
+      owner: id => {
+        const project = this.activeProject(id);
+        if (!project) return;
+        const state = context.ingress.getThreadState(id);
+        return { project, provider: state.provider, activeTurnId: state.activeTurnId,
+          busy: this.browser.isMutating(id) || !!state.backgroundTaskCount ||
+            context.approvals.listApprovals(id).some(a => a.status === "pending") };
+      },
+      submit: (id, prompt) => context.ingress.submitTurn(id, { input: [toTextUserInput(prompt)], source: "agent_message" }),
+    });
     this.communication = new AgentCommunicationService({
       projects: () => new Map(this.browser.listConversations()
         .filter(c => !this.pendingWorkers.has(c.threadId)).map(c => [c.threadId, c.project])),
@@ -146,7 +163,7 @@ export class WebChatApi {
     if (board?.tip && board.origin) this.subscriptions = new BoardSubscriptions(board, store.watches);
     if (board) this.unregisterBoard = context.connectBoard?.(board, (threadId, turnId) => {
       if (this.stopping() || context.ingress.getThreadState(threadId).activeTurnId !== turnId) return;
-      return this.boardProject(threadId);
+      return this.activeProject(threadId);
     }, this.subscriptions);
     this.unregisterManager = context.swarmManager?.connect(async params => {
       if (!params.tool.startsWith("agent_") && !["swarm_submit", "swarm_escalate"].includes(params.tool)) {
@@ -155,11 +172,14 @@ export class WebChatApi {
       if (this.stopping() || !this.browser.listConversations().some(c => c.threadId === params.threadId)) {
         throw new Error("Agent conversation unavailable.");
       }
+      if (["agent_schedule", "agent_schedules", "agent_cancel_schedule"].includes(params.tool)) {
+        return this.alarms.handle(params);
+      }
       const result = await this.communication.handle(params);
       this.flushCommunication();
       if (params.tool === "agent_context" && result && typeof result === "object" && this.subscriptions && params.turnId) {
         const current = () => context.ingress.getThreadState(params.threadId).activeTurnId === params.turnId
-          ? this.boardProject(params.threadId) : undefined;
+          ? this.activeProject(params.threadId) : undefined;
         const project = current();
         if (project && board?.resolve(project)) {
           try {
@@ -184,6 +204,7 @@ export class WebChatApi {
       },
     }) ?? (() => {});
     if (context.swarmManager) queueMicrotask(() => {
+      this.alarms.arm();
       if (!this.stopping()) void this.communication.recover().then(() => this.pumpMail()).catch(error => console.error("Agent recovery failed", error));
     });
   }
@@ -218,7 +239,7 @@ export class WebChatApi {
     } catch { /* Invalid or interrupted exchanges never produce a success receipt. */ }
   }
 
-  private boardProject(threadId: string) {
+  private activeProject(threadId: string) {
     if (this.stopping() || this.pendingWorkers.has(threadId)) return;
     const member = this.memberOf(threadId);
     if (member && (member.member.retiredAt || member.group.lifecycle !== "active" ||
@@ -298,7 +319,7 @@ export class WebChatApi {
   }
   fetch(request: Request) { return this.browser.fetch(request); }
   presentSignal(signal: Parameters<WebSurfaceApi["presentSignal"]>[0]) { this.browser.presentSignal(signal); }
-  dispose() { this.disposed = true; clearTimeout(this.mailTimer); this.unregisterBoard?.(); this.unregisterManager(); this.feed.close(); this.browser.dispose(); }
+  dispose() { this.disposed = true; this.alarms.stop(); clearTimeout(this.mailTimer); this.unregisterBoard?.(); this.unregisterManager(); this.feed.close(); this.browser.dispose(); }
   private async open(threadId: string, instructions?: string): Promise<SurfaceConversation> {
     this.reconcileReservations();
     const existing = this.browser.listConversations().find(c => c.threadId === threadId);
@@ -384,10 +405,16 @@ export class WebChatApi {
     for (let i = 0; i < group.members.length; i += 4) workers.push(...await Promise.all(group.members.slice(i, i + 4).map(member => this.observeWorker(member))));
     return { group, manager: await this.observe(group.managerThreadId), workers };
   }
+  private cancelAlarm(threadId: string, data: Record<string, unknown>) {
+    const result = this.alarms.cancel(threadId, text(data, "id", 64));
+    if (!result) throw new WebRequestError(404, "alarm_not_found", "Scheduled wake unavailable.");
+    return json(200, result);
+  }
+
   // The web user may act on a specific worker in this roster. Do not expose
   // general conversation mutations, impersonate an active turn or accept tool calls.
   private async workerAction(request: Request, group: SwarmGroup, action: string) {
-    const fields = action === "worker-interrupt" ? ["turnId"] : action === "worker-decide" ? ["approvalId", "decision", "answers"] : [];
+    const fields = action === "worker-cancel-schedule" ? ["id"] : action === "worker-interrupt" ? ["turnId"] : action === "worker-decide" ? ["approvalId", "decision", "answers"] : [];
     const data = await body(request, ["revision", "managerThreadId", "threadId", ...fields]);
     const manager = text(data, "managerThreadId", 256);
     const threadId = text(data, "threadId", 256);
@@ -404,6 +431,10 @@ export class WebChatApi {
     check();
     try {
       return await this.manager.withManagerLock(manager, async () => {
+        if (action === "worker-cancel-schedule") {
+          check();
+          return this.cancelAlarm(threadId, data);
+        }
         await this.open(threadId);
         const member = check();
         const active = this.context.ingress.getThreadState(threadId).activeTurnId;
@@ -449,14 +480,14 @@ export class WebChatApi {
     const logbook = /^\/api\/conversations\/([^/]+)\/logbook$/.exec(path);
     if (logbook && request.method === "GET") {
       const conversation = this.browser.listConversations().find(c => c.id === logbook[1]);
-      const project = conversation && this.boardProject(conversation.threadId);
+      const project = conversation && this.activeProject(conversation.threadId);
       const board = this.board;
       const scope = project && board?.resolve(project);
       if (!conversation || !project || !board || !scope) throw new WebRequestError(404, "no_board", "No Logbook available for this project.");
       let page;
       try { page = await exploreBoard(board, scope, params); }
       catch { throw new WebRequestError(502, "board_unavailable", "Logbook could not load this view. Check the reference or try again."); }
-      if (this.boardProject(conversation.threadId) !== project || board.resolve(project) !== scope) {
+      if (this.activeProject(conversation.threadId) !== project || board.resolve(project) !== scope) {
         throw new WebRequestError(403, "board_changed", "Project access changed.");
       }
       return json(200, page);
@@ -476,16 +507,29 @@ export class WebChatApi {
       const conversation = this.browser.listConversations().find(c => c.id === mutation[1]);
       if (conversation && this.isManagedChild(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker conversations are read-only. Ask their manager to act.");
     }
+    const schedules = /^\/api\/conversations\/([^/]+)\/schedules(\/cancel)?$/.exec(path);
+    if (schedules) {
+      if (request.method !== (schedules[2] ? "POST" : "GET"))
+        throw new WebRequestError(405, "method_not_allowed", "Unsupported schedule operation.");
+      const data = schedules[2] ? await body(request, ["id"]) : undefined;
+      const conversation = this.browser.listConversations().find(c => c.id === schedules[1]);
+      if (!conversation || !this.activeProject(conversation.threadId))
+        throw new WebRequestError(404, "not_found", "Conversation unavailable.");
+      if (!data) return json(200, this.alarms.inspect(conversation.threadId));
+      if (this.isManagedChild(conversation.threadId))
+        throw new WebRequestError(403, "worker_read_only", "Use the worker inspector to cancel a wake.");
+      return this.cancelAlarm(conversation.threadId, data);
+    }
     const following = /^\/api\/conversations\/([^/]+)\/logbook\/subscriptions$/.exec(path);
     if (following && (request.method === "GET" || request.method === "POST")) {
       const data = request.method === "POST" ? await body(request, ["action", "thread", "author", "kinds", "through", "id"]) : undefined;
       const conversation = this.browser.listConversations().find(c => c.id === following[1]);
-      const project = conversation && this.boardProject(conversation.threadId);
+      const project = conversation && this.activeProject(conversation.threadId);
       if (!conversation || !project || !this.board?.resolve(project) || !this.subscriptions) {
         throw new WebRequestError(404, "no_board", "No subscriptions available for this project.");
       }
       if (data && this.isManagedChild(conversation.threadId)) throw new WebRequestError(403, "worker_read_only", "Worker is read-only.");
-      const watches = this.subscriptions.forConversation(conversation.threadId, () => this.boardProject(conversation.threadId));
+      const watches = this.subscriptions.forConversation(conversation.threadId, () => this.activeProject(conversation.threadId));
       try {
         if (!data) return json(200, await watches.read());
         if (data.action === "observe") await watches.subscribe({ ...data, mode: "observe" });
@@ -526,7 +570,7 @@ export class WebChatApi {
         }
         throw new WebRequestError(405, "method_not_allowed", "Method is not supported for this route.");
       }
-      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(messages|members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide))?$/.exec(path);
+      const match = /^\/api\/swarms\/([A-Za-z0-9_-]{1,64})(?:\/(messages|members|open|close|interrupt|rename|worker-interrupt|worker-retire|worker-decide|worker-cancel-schedule))?$/.exec(path);
       if (!match) throw new WebRequestError(404, "not_found", "Route not found.");
       const group = this.groups.read(match[1]!);
       if (match[2] === "messages") {

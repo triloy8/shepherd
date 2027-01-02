@@ -45,3 +45,4 @@ export { SwarmManagerService } from "./surface/swarm_manager_service.js";
 
 export { SWARM_MANAGER_INSTRUCTIONS, SWARM_SUBMANAGER_INSTRUCTIONS, SWARM_WORKER_INSTRUCTIONS } from "./surface/swarm_manager_tools.js";
 export { BoardSubscriptions } from "./surface/board_subscriptions.js";
+export { ConversationAlarms } from "./surface/conversation_alarms.js";

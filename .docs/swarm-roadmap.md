@@ -97,6 +97,8 @@ Sections 4B and 4C describe the open questions.
 Reliable coordination needs enough local state to recover after a restart.
 Each installation uses Bun’s integrated SQLite driver and a local
 `shepherd.db`. The alarm branch upgrades schema 6 to **version 8**.
+Older binaries cannot open v8. Keep a verified pre-upgrade backup and
+reconcile new dispatches before any rollback.
 
 - Swarm membership, assignments and dispatch receipts
 - Messages, replies, acknowledgments and waits
@@ -351,7 +353,7 @@ merge still require approval.
   Rehearse migration on isolated private copies from phone and laptop with
   writers stopped and live dispatch isolated. Compare group IDs, revisions,
   retired workers, dispatches, waits and message counts without bodies.
-- [ ] Restore the untouched backup. Older binaries reject v8 and there is no
+- [ ] Restore the untouched backup. Older binaries reject v6 and there is no
   reverse importer. Identify any newer writes a rollback would lose.
 - [ ] Verify the existing service upgrade path, including pending wakes that
   may resume on startup, Fleet reconnection and recovery after a failed start.
